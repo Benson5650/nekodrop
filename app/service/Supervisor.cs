@@ -767,18 +767,20 @@ public sealed class Supervisor : IDisposable
 
     /// <summary>Whether the awdld at <paramref name="exe"/> accepts the high-throughput
     /// flags. The released binary does; one built from the pinned winawdl source does
-    /// not, and launched with -H it prints its usage and exits. An unknown option makes
-    /// awdld print that usage before it touches the card, so the first start probes once
-    /// and caches the answer.</summary>
+    /// not, and launched with -H it prints its usage and exits. The probe passes -H and -M
+    /// before an unknown -Z, so awdld stops at the first option it does not know before it
+    /// touches the card: "unknown option -- H" (or M) means it lacks them. The released
+    /// usage line does not list -H, so only that complaint counts; a probe that fails or
+    /// prints anything else keeps the flags, as before. The answer is cached.</summary>
     static bool AwdldTakesHighThroughput(string exe)
     {
         lock (_probeLock)
         {
             if (_awdldTakesHighThroughput is { } known) return known;
-            bool takes = false;
+            bool takes = true;
             try
             {
-                var info = new ProcessStartInfo(exe, "-Z")
+                var info = new ProcessStartInfo(exe, "-H -M 1500 -Z")
                 {
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
@@ -794,7 +796,9 @@ public sealed class Supervisor : IDisposable
                     {
                         try { probe.Kill(true); } catch (Exception) { }
                     }
-                    takes = (err.GetAwaiter().GetResult() + outp.GetAwaiter().GetResult()).Contains("-H");
+                    string said = err.GetAwaiter().GetResult() + outp.GetAwaiter().GetResult();
+                    takes = !said.Contains("option -- H", StringComparison.Ordinal) &&
+                            !said.Contains("option -- M", StringComparison.Ordinal);
                 }
             }
             catch (Exception) { }
