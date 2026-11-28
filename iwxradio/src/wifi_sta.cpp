@@ -258,6 +258,7 @@ void WifiStation::stop() {
 /* Nothing from one join may leak into the next (Codex review #7, round 2 #8). */
 void WifiStation::reset_join_state() {
   _ap_heard_us = _silence_probe_us = 0;
+  _action_logged = 0;
   _ap_heard_running = false;
   _keys_installed = _ptk_ready = _replay_valid = _rekey = _ptk_installed = _m4_unsent = false;
   _install_at = 0;
@@ -723,6 +724,13 @@ void WifiStation::handle_mgmt(const RxFrame &in) {
     return;
   }
   if (std::memcmp(f.data + 4, _addr.data(), 6) != 0) return;
+  if (sub == 0xd0 && f.len >= 26 && _action_logged < 40) {
+    _action_logged++;
+    char b[128];
+    std::snprintf(b, sizeof(b), "station: action frame from the AP: category %u action %u, %zu bytes%s", f.data[24],
+                  f.data[25], f.len, (in.data[1] & 0x40) ? ", protected" : "");
+    _log(b);
+  }
   if (sub == 0xb0 && _state == State::Authenticating && f.len >= 30) {
     const uint16_t alg = le16(f.data + 24), seq = le16(f.data + 26), status = le16(f.data + 28);
     if (alg == 3 && _akm == Akm::Sae) return handle_sae(seq, status, f.data + 30, f.len - 30);
@@ -1682,6 +1690,8 @@ void WifiStation::tick(uint64_t now_us) {
           req[27] |= 0x01; /* A-MSDU supported */
           if (_pmf && _keys_installed) req[1] |= 0x40;
           if (_addba_answers.size() < 8) _addba_answers.push_back(std::move(req));
+          _log("station: asking the access point for TX Block Ack on TID 0 (try " + std::to_string(_tx_ba_tries) +
+               ", token " + std::to_string(_tx_ba_token) + (_pmf ? ", protected" : "") + ")");
         }
       }
     }

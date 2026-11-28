@@ -2840,6 +2840,7 @@ int IwxDevice::transmit_on(TxRing &ring, const uint8_t *frame, size_t len, const
   if (!hdrlen || len - hdrlen > kTxPayloadSlot || hdrlen > 64) return -1;
   if (ring.queued >= ring.count - 2) {
     if (&ring == &_dataq) _tx_stats.dropped_full++;
+    else if (&ring == &_staq) _sta_ring_full++;
     return -1;
   }
   const unsigned idx = ring.cur & (ring.count - 1);
@@ -3340,6 +3341,9 @@ void IwxDevice::handle_tx_resp(const uint8_t *payload, size_t len, unsigned slot
         if ((le16toh(r->frame_ctrl) & 0x000c) == 0x0008)
           _sta_tx_last_rate = le32toh(r->initial_rate);
       }
+      _sta_tx_media_us += le16toh(r->wireless_media_time);
+      _sta_tx_retries += r->failure_frame;
+      _sta_tx_rts_fail += r->failure_rts;
     }
     uint32_t ssn;
     std::memcpy(&ssn, reinterpret_cast<const uint8_t *>(&r->status) + r->frame_count * sizeof(r->status),

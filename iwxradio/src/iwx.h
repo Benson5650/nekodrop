@@ -165,6 +165,11 @@ public:
   bool sta_rate_control();
   bool sta_tlc() const { return _sta_tlc; }
   unsigned sta_tx_acked() const { return _sta_tx_acked; }
+  uint64_t sta_tx_media_us() const { return _sta_tx_media_us; }
+  uint64_t sta_tx_retries() const { return _sta_tx_retries; }
+  uint64_t sta_tx_rts_fail() const { return _sta_tx_rts_fail; }
+  uint64_t sta_ring_full() const { return _sta_ring_full; }
+  unsigned sta_ring_queued() const { return _staq.queued; }
   unsigned sta_tx_failed() const { return _sta_tx_failed; }
   unsigned sta_tx_submitted() const { return _sta_tx_submitted; }
   uint32_t sta_tx_last_rate() const { return _sta_tx_last_rate; }
@@ -193,6 +198,7 @@ public:
   bool sta_pause(bool pause);
   bool sta_paused() const { return _sta_paused; }
   unsigned sta_pause_dropped() const { return _sta_pause_dropped; }
+
   bool sta_active() const { return _sta_mac_added; }
   const StaParams &sta_params() const { return _sta; }
   /* Experimental Wi-Fi 6 station: an HE radio (not a Wireless-AC "jf" one)
@@ -445,6 +451,7 @@ private:
        _sta_assoc = false, _sta_tlc = false, _sta_session_prot = false, _sta_mfp = false,
        _sta_paused = false;
   unsigned _sta_pause_dropped = 0;
+  uint64_t _sta_tx_media_us = 0, _sta_tx_retries = 0, _sta_tx_rts_fail = 0, _sta_ring_full = 0;
   uint16_t _sta_aid = 0;
   uint8_t _sta_dtim = 1, _sta_ba_tids = 0, _sta_gtk_mask = 0, _sta_igtk_id = 0;
   uint32_t _sta_ptk_flags = 0;

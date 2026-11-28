@@ -943,6 +943,8 @@ int main(int argc, char **argv) {
     }
     listen_ms = GetTickCount64();
     std::thread tap_thread;
+    std::atomic<uint64_t> tap_reads{0}, tap_inbox_full{0};
+    std::atomic<size_t> inbox_high{0};
     if (sta) {
       std::string err;
       if (!sta->start(sta_cfg, err)) {
@@ -957,7 +959,12 @@ int main(int argc, char **argv) {
               Sleep(50);
               continue;
             }
-            if (!eth.empty() && inbox.size() < 4096) inbox.push({kStaEthernet, eth});
+            if (eth.empty()) continue;
+            tap_reads++;
+            const size_t depth = inbox.size();
+            if (depth > inbox_high) inbox_high = depth;
+            if (depth < 4096) inbox.push({kStaEthernet, eth});
+            else tap_inbox_full++;
           }
         });
       }
@@ -1221,6 +1228,7 @@ int main(int argc, char **argv) {
       }
     };
     uint64_t idle_rounds = 0, last_report = GetTickCount64(), last_health = 0, last_rejoin = 0;
+    uint64_t loop_rounds = 0, loop_us_max = 0, loop_us_sum = 0, loop_mark = now_us();
     std::deque<std::pair<uint64_t, uint64_t>> stall_hist; /* station packets in, out at each report */
     WifiStation::State published_wifi = WifiStation::State::Idle;
     Request req;
@@ -1740,6 +1748,13 @@ int main(int argc, char **argv) {
       }
       if (pump()) busy = true;
       if (inflight > 0 || !uq.empty() || !agg.wait.empty() || agg_queued() > 0) busy = true;
+      {
+        const uint64_t t_end = now_us(), d = t_end - loop_mark;
+        loop_mark = t_end;
+        loop_rounds++;
+        loop_us_sum += d;
+        if (d > loop_us_max) loop_us_max = d;
+      }
       if (busy) {
         idle_rounds = 0;
       } else if (++idle_rounds > 200) {
@@ -1889,6 +1904,15 @@ int main(int argc, char **argv) {
           std::snprintf(txr, sizeof(txr), "0x%08x", sta_tx_rate);
           /* "N submitted" here, no longer in the "tx:" line (#11): those
            * frames are the station's, not AWDL's. */
+          const auto sta_air = [&]() -> std::string {
+            if constexpr (std::is_same_v<Dev, IwxDevice>)
+              return "air " + std::to_string(dev.sta_tx_media_us()) + " us, retries " +
+                     std::to_string(dev.sta_tx_retries()) + ", RTS fails " + std::to_string(dev.sta_tx_rts_fail()) +
+           "; ring full " + std::to_string(dev.sta_ring_full()) + ", queued " + std::to_string(dev.sta_ring_queued()) +
+           ", paused drops " + std::to_string(dev.sta_pause_dropped()) + "; ";
+            else
+              return std::string();
+          };
           log_line(std::string("wifi: ") + sta->state_name() + ", " + std::to_string(sta->rx_packets()) +
                    " packets in, " + std::to_string(sta->tx_packets()) + " out; frames to the AP " +
                    std::to_string(sta_submitted) + " submitted, " +
@@ -1902,7 +1926,11 @@ int main(int argc, char **argv) {
                    std::to_string(ws.drops) + ", failed " +
                    std::to_string(ws.failed) + ", write avg " +
                    std::to_string(ws.writes ? ws.total_us / ws.writes : 0) +
-                   " us, max " + std::to_string(ws.max_us) + " us; TX wait " +
+                   " us, max " + std::to_string(ws.max_us) + " us; " + sta_air() + "TAP reads " + std::to_string(tap_reads.load()) +
+                   ", inbox high " + std::to_string(inbox_high.exchange(0)) + ", inbox full " +
+                   std::to_string(tap_inbox_full.load()) + "; loop " + std::to_string(loop_rounds) + " rounds, avg " +
+                   std::to_string(loop_rounds ? loop_us_sum / loop_rounds : 0) + " us, max " +
+                   std::to_string(loop_us_max) + " us; TX wait " +
                    std::to_string(sta->tx_wait_queued()) + " queued, " +
                    std::to_string(sta->tx_wait_dropped()) + " dropped; RX reorder " +
                    std::to_string(sta->rx_reorder_timeouts()) + " timeouts, " +
@@ -1910,6 +1938,7 @@ int main(int argc, char **argv) {
                    std::to_string(sta->rx_reorder_resyncs()) + " resyncs; last rate 0x" +
                    std::to_string(r.last_rate) + " width " + std::to_string(r.last_rate_width) +
                    ", mcs " + std::to_string(r.last_rate_mcs));
+          loop_rounds = loop_us_sum = loop_us_max = 0;
           /* Stall watchdog: Windows keeps sending but nearly nothing comes
            * back while the link still looks fine (hardware, 2026-11-17:
            * after ~40 minutes, 300-600 packets a minute out against 50-100
