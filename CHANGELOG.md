@@ -6,6 +6,20 @@
 
 ---
 
+## v2.4.1 (Preview / 预览版)
+
+### 中文
+
+- **Intel AX210 / AX211 / AX411 电脑 → iPhone 大幅提速**：A-MPDU 聚合发送此前在这一代网卡上从未真正生效（对端答应了聚合，但一个 Block Ack 都没收到，每帧单独等 ACK），根因是聚合发送环只有 128 项，固件攒不出聚合帧。现改为 256 项（与固件上限一致）。两台 AX211 真机实测：电脑 → iPhone 从 0.3–4 MB/s 提升到约 20 MB/s 和 **58 MB/s**。感谢 [@sh17632](https://github.com/sh17632) 定位并提交修复（[#133](https://github.com/zheznanohana/nekodrop/pull/133)，相关 [#132](https://github.com/zheznanohana/nekodrop/issues/132)、[#136](https://github.com/zheznanohana/nekodrop/issues/136)、[#109](https://github.com/zheznanohana/nekodrop/issues/109)）。只影响 AX210 家族的聚合发送环；其他 Intel 网卡原本就是 256，不受影响。内存紧张时聚合环分配失败会像以前一样退回单帧发送。
+- **使用说明新增「设备列表里看不到对方」排查顺序**：电脑能看到手机、手机也能发给电脑，但手机列表里没有电脑时，先重启那台苹果设备，再试关开蓝牙／Wi-Fi 等（[#135](https://github.com/zheznanohana/nekodrop/pull/135)，感谢 [@sh17632](https://github.com/sh17632)）。
+
+### English
+
+- **Much faster PC → iPhone on Intel AX210 / AX211 / AX411:** A-MPDU sending never actually worked on this family (the peer agreed to aggregation but no Block Ack ever came back, so every frame waited for its own ACK). The aggregation ring had only 128 entries, too shallow for the firmware to build an aggregate; it now has 256, the firmware maximum. On two AX211 machines PC → iPhone went from 0.3–4 MB/s to about 20 MB/s and **58 MB/s**. Thanks to [@sh17632](https://github.com/sh17632) for finding and fixing it ([#133](https://github.com/zheznanohana/nekodrop/pull/133); see also [#132](https://github.com/zheznanohana/nekodrop/issues/132), [#136](https://github.com/zheznanohana/nekodrop/issues/136), [#109](https://github.com/zheznanohana/nekodrop/issues/109)). Only the AX210 family's aggregation ring changes; other Intel cards already used 256. If memory is too tight for the larger ring, sending falls back to single frames as before.
+- **New troubleshooting steps for "a device does not appear in the list"** in the usage guide: when the PC sees the phone and the phone can send to the PC but never lists the PC, restart the Apple device first ([#135](https://github.com/zheznanohana/nekodrop/pull/135), thanks [@sh17632](https://github.com/sh17632)).
+
+---
+
 ## v2.4.0 (Preview / 预览版)
 
 ### 中文
