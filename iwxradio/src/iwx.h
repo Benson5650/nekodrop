@@ -297,6 +297,9 @@ private:
   int add_monitor_sta();
   int enable_monitor_queue();
   int monitor_smart_fifo(uint32_t state);
+  /* MCAST_FILTER_CMD, pass-all, for `bssid` (broadcast: no BSS); caller holds the NIC lock. */
+  static constexpr uint8_t kNoBss[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+  int mcast_filter(const uint8_t bssid[6]);
   /* MLD API (Bz / BE200) */
   int mld_mac_cmd(uint32_t action, const uint8_t *address = nullptr);
   int mld_link_add();

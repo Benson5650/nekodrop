@@ -473,6 +473,17 @@ bool IwxDevice::sta_associated(uint16_t aid, uint8_t dtim_period) {
     pm.keep_alive_seconds = htole16(25);
     send_cmd(IWX_MAC_PM_POWER_TABLE, &pm, sizeof(pm), false, nullptr);
   }
+  if (!err) {
+    /* The AP's group frames (IPv6 router advertisements, mDNS, IPv4
+     * multicast) reach us only through the multicast filter of the BSS it
+     * names. It named the broadcast address, the listener's: group frames
+     * then arrived only while the AWDL listener was promiscuous, and once an
+     * AirDrop peer's Block Ack turned that off they stopped for hours, until
+     * the IPv6 address and DNS server from the router advertisements expired
+     * (hardware, 2026-11-29: no DNS with ping still working). */
+    if (const int e = mcast_filter(_sta.bssid))
+      _log("station: multicast filter for the access point refused (" + std::to_string(e) + ")");
+  }
   nic_unlock();
   if (err) {
     _log("station: association update refused (" + std::to_string(err) + ")");
@@ -976,6 +987,8 @@ void IwxDevice::sta_leave() {
     return;
   }
   if (!_fw_error && nic_lock()) {
+    /* The multicast filter goes back to the listener's broadcast BSSID. */
+    if (_sta_assoc) mcast_filter(kNoBss);
     /* iwlwifi's teardown order: queue, station, quota, binding, MAC, PHY.
      * A station removed with its queue still enabled, or a time quota naming
      * a binding that is gone, asserts the firmware at the next join. */

@@ -1599,6 +1599,17 @@ bool IwxDevice::answer_country_notice(std::string *got) {
   return true;
 }
 
+/* The firmware applies the pass-all multicast filter to the BSS it names
+ * (iwlwifi's iwl_mvm_recalc_multicast sends the associated AP's BSSID). */
+int IwxDevice::mcast_filter(const uint8_t bssid[6]) {
+  alignas(4) uint8_t buf[roundup(sizeof(iwx_mcast_filter_cmd), 4)] = {};
+  auto *mc = reinterpret_cast<iwx_mcast_filter_cmd *>(buf);
+  mc->filter_own = 1;
+  mc->pass_all = 1;
+  std::memcpy(mc->bssid, bssid, sizeof(mc->bssid));
+  return send_cmd(IWX_MCAST_FILTER_CMD, buf, sizeof(buf), false, nullptr);
+}
+
 bool IwxDevice::set_promiscuous(bool on) {
   if (on == _promisc) return true;
   _promisc = on;
@@ -2686,12 +2697,7 @@ bool IwxDevice::start_monitor(uint8_t channel, unsigned width_mhz, const uint8_t
     /* MLD listeners already accept group frames in MAC_CONFIG. On MLD,
      * MCAST_FILTER_CMD is for an associated station with a real BSSID. */
     /* A byte buffer: the struct ends in a zero-size array. */
-    alignas(4) uint8_t buf[roundup(sizeof(iwx_mcast_filter_cmd), 4)] = {};
-    auto *mc = reinterpret_cast<iwx_mcast_filter_cmd *>(buf);
-    mc->filter_own = 1;
-    mc->pass_all = 1;
-    std::memset(mc->bssid, 0xff, sizeof(mc->bssid));
-    err = send_cmd(IWX_MCAST_FILTER_CMD, buf, sizeof(buf), false, nullptr);
+    err = mcast_filter(kNoBss);
     if (err) _log("multicast filter failed (" + std::to_string(err) + ")");
   }
   if (!err && !use_mld()) {

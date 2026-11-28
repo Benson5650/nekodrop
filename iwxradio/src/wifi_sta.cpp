@@ -981,9 +981,17 @@ void WifiStation::handle_data(const RxFrame &f) {
     /* Protected: the firmware decrypted it, or it is dropped. */
     if ((f.status & (kStaRxDecDone | kStaRxMicOk)) !=
         (kStaRxDecDone | kStaRxMicOk)) {
-      if (_rx.undecrypted++ < 5) {
-        char b[96];
-        std::snprintf(b, sizeof(b), "station: frame not decrypted (status 0x%04x, %zu bytes)", f.status, f.len);
+      const unsigned n = static_cast<unsigned>(_rx.undecrypted++);
+      /* The first few, then one in 64: which key the frame names tells a
+       * group key we lack from a frame meant for another station. */
+      if (n < 5 || (n & 63) == 0) {
+        const unsigned keyid = len >= 4 ? (body[3] >> 6) & 3 : 9;
+        char b[192];
+        std::snprintf(b, sizeof(b),
+                      "station: frame not decrypted (status 0x%04x, %zu bytes, %s to %02x:%02x:%02x:%02x:%02x:%02x, "
+                      "key %u, our group key %u%s, %u so far)",
+                      f.status, f.len, group ? "group" : "unicast", da[0], da[1], da[2], da[3], da[4], da[5], keyid,
+                      _gtk_index, _gtk_in_fw_valid ? "" : " (none installed)", n + 1);
         _log(b);
       }
       return;

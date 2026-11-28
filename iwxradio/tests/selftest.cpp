@@ -647,6 +647,22 @@ int main(int argc, char **argv) {
     ba.flush_expired(2000 + iwx::RxBaReorder::kStallTimeoutUs + 1, emit);
     CHECK(out.size() == 4 && out[3] == 14, "STA RX BA flushes stalled seq 14 after 40 ms timeout");
     CHECK(ba.timeouts() == 1, "STA RX BA counts a reorder timeout");
+    /* Head is 15 now. Within one window behind: a duplicate, dropped. */
+    auto f5 = make_qos(5, 0);
+    CHECK(ba.process(wrap(f5), 2100, emit) && out.size() == 4, "STA RX BA drops a duplicate within one window");
+    /* Far behind (the sender renumbered): delivered, and the window follows it. */
+    auto f3000 = make_qos(3000, 0), f3001 = make_qos(3001, 0);
+    CHECK(ba.process(wrap(f3000), 2200, emit) && out.size() == 5 && out[4] == 3000,
+          "STA RX BA resyncs to a frame far behind the window instead of dropping it");
+    CHECK(ba.process(wrap(f3001), 2300, emit) && out.size() == 6 && out[5] == 3001,
+          "STA RX BA continues in order after a resync");
+    CHECK(ba.resyncs() == 1, "STA RX BA counts the resync");
+    /* A session idle for over 5 s starts again at its next frame, even one
+     * that would look like a duplicate. */
+    auto f2990 = make_qos(2990, 0);
+    CHECK(ba.process(wrap(f2990), 2300 + iwx::RxBaReorder::kIdleResyncUs + 1, emit) && out.size() == 7 &&
+              out[6] == 2990,
+          "STA RX BA resyncs an idle session at its next frame");
     ba.on_delba(ap, 0, emit);
   }
 

@@ -1905,7 +1905,9 @@ int main(int argc, char **argv) {
                    " us, max " + std::to_string(ws.max_us) + " us; TX wait " +
                    std::to_string(sta->tx_wait_queued()) + " queued, " +
                    std::to_string(sta->tx_wait_dropped()) + " dropped; RX reorder " +
-                   std::to_string(sta->rx_reorder_timeouts()) + " timeouts; last rate 0x" +
+                   std::to_string(sta->rx_reorder_timeouts()) + " timeouts, " +
+                   std::to_string(sta->rx_reorder_duplicates()) + " duplicates, " +
+                   std::to_string(sta->rx_reorder_resyncs()) + " resyncs; last rate 0x" +
                    std::to_string(r.last_rate) + " width " + std::to_string(r.last_rate_width) +
                    ", mcs " + std::to_string(r.last_rate_mcs));
           /* Stall watchdog: Windows keeps sending but nearly nothing comes

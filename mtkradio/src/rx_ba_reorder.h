@@ -24,6 +24,9 @@ class RxBaReorder {
 public:
   static constexpr uint16_t kMaxWin = 64;
   static constexpr uint64_t kStallTimeoutUs = 40000; /* 40 ms */
+  /* A session silent this long starts again at its next frame (the sender
+   * may have ended it, or numbered on from elsewhere, while we were away). */
+  static constexpr uint64_t kIdleResyncUs = 5000000; /* 5 s */
   static constexpr size_t kMaxSessions = 8;
 
   struct BufferedFrame {
@@ -103,8 +106,19 @@ public:
     Session *s = find(src, tid);
     if (!s) return false;
 
+    const bool idle = s->last_used_us && now_us - s->last_used_us > kIdleResyncUs;
     s->last_used_us = now_us;
-    const uint16_t diff = seq_diff(seq, s->head_seq);
+    uint16_t diff = seq_diff(seq, s->head_seq);
+
+    /* Behind the window start is a duplicate only within one window of it
+     * (iwl_mvm_is_sn_less); further back the sender's numbering moved, and
+     * dropping those cut the TID off for 4096 frames (see iwx_rx_ba.h). */
+    if (idle || (diff >= 2048u && seq_diff(s->head_seq, seq) > s->win_size)) {
+      flush_all(*s, emit);
+      s->head_seq = seq;
+      diff = 0;
+      _resyncs++;
+    }
 
     /* Fast path: exact next sequence number. */
     if (diff == 0) {
@@ -197,6 +211,7 @@ public:
   uint64_t reordered() const { return _reordered; }
   uint64_t duplicates() const { return _duplicates; }
   uint64_t timeouts() const { return _timeouts; }
+  uint64_t resyncs() const { return _resyncs; }
 
 private:
   static uint16_t seq_diff(uint16_t a, uint16_t b) {
@@ -270,6 +285,7 @@ private:
   uint64_t _reordered = 0;
   uint64_t _duplicates = 0;
   uint64_t _timeouts = 0;
+  uint64_t _resyncs = 0;
 };
 
 } // namespace mtk
