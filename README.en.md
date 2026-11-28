@@ -34,6 +34,7 @@
 |---|---|---|---|
 | **Apple AirDrop** (native AWDL) | iPhone · iPad · Mac | ✅ Native | Appears directly in Apple's AirDrop sheet; **53 MB/s** both ways; supports **Contacts Only** (Apple ID sign-in or Mac cert import) and iOS / iPadOS 26.x |
 | **Android Mutual Transmission Alliance** (MTA v2, experimental) | OnePlus · OPPO · Xiaomi · vivo · Honor · realme, etc. | ✅ Native | BLE radar discovery & fast bidirectional LAN transfers on the same Wi-Fi, plus a privacy-redacted BLE diagnostic scanner (opt-in) |
+| **Google Quick Share** (experimental) | Pixel · Samsung · other Android phones with built-in Quick Share | ✅ Native | Bidirectional on the same LAN; verify the code on both devices before accepting. Set the phone's visibility to Everyone; no Wi-Fi Direct or contacts mode yet (opt-in; report your phone in [#128](../../issues/128)) |
 | **LocalSend** (v2, experimental) | Android · iOS · macOS · Windows · Linux | LocalSend app on peer | Universal LAN fallback with mutual TLS client certificates, sharing the same radar and send UI as AirDrop (opt-in) |
 | **Rule-Based Cross-Ecosystem Relay** (with flow diagram) | Any pair of AirDrop ⇄ Android MTA ⇄ LocalSend | — | Turn your Windows PC into a local zero-config bridge: define one-way or two-way per-device rules; only matching sources are auto-accepted and relayed |
 
@@ -56,6 +57,8 @@ Measured on Intel AX201, Windows 11, `v2.2.9+` with High-throughput mode (HE80 +
 |---|---|---|
 | PC → iPhone | **53.00 MB/s** (50.55 MiB/s) | 846 MB in 15.97 s, 99.85% Block Ack, 0 drops |
 | iPhone → PC | **53.28 MB/s** net (50.81 MiB/s) · 49.66 MB/s end-to-end | 846 MB in 15.84 s net / 17.00 s total, 0 drops |
+
+Intel AX211 (`v2.4.1+`, after the AX210-family A-MPDU fix): PC → iPhone **about 20–58 MB/s** in community tests (previously 0.3–4 MB/s; see [#133](../../pull/133)).
 
 Other verified numbers: Realtek RTL8852CE ~**24.5 MB/s** (on demand); MediaTek MT7902 ~**15 MB/s** RX with bidirectional A-MPDU; Intel Concurrent Wi-Fi multi-connection download **156–200 Mbps** with Data-plane acceleration enabled. How we measure: [docs/TESTING.md](docs/TESTING.md).
 

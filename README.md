@@ -34,6 +34,7 @@
 |---|---|---|---|
 | **Apple AirDrop**（原生 AWDL） | iPhone · iPad · Mac | ✅ 原生免装 | 直接出现在苹果隔空投送列表，实测双向 **53 MB/s**；支持「仅限联系人」（Apple ID / 导入 Mac 证书）与 iOS / iPadOS 26.x |
 | **安卓互传联盟**（MTA v2，实验性） | 一加 · OPPO · 小米 · vivo · 荣耀 · 真我等 | ✅ 原生免装 | 同局域网 Wi-Fi 下 BLE 雷达自动发现、双向高速收发，内置隐私脱敏 BLE 诊断扫描器（默认关闭，可在设置开启） |
+| **Google Quick Share**（实验性） | Pixel · 三星 · 其他内置快速分享的 Android | ✅ 原生免装 | 同局域网双向收发，接收前核对两端验证码；手机端接收范围需设为「所有人」，暂不支持 Wi-Fi Direct 与联系人模式（默认关闭，欢迎在 [#128](../../issues/128) 反馈机型） |
 | **LocalSend**（v2，实验性） | Android · iOS · macOS · Windows · Linux | 需对端安装 LocalSend | 同局域网全平台兜底，支持双向 TLS 客户端证书，与 AirDrop 共用同一套雷达与发送界面（默认关闭） |
 | **跨生态规则中继**（可视化流向图） | AirDrop ⇄ 安卓互传 ⇄ LocalSend 任意组合 | — | 将 Windows 电脑作为本地零配置桥接中转站：按设备配置单向/双向转发规则，仅规则内来源自动接收并无缝转发 |
 
@@ -56,6 +57,8 @@ Intel AX201、Windows 11、`v2.2.9+`，开启高吞吐模式（HE80 + MTU 1500�
 |---|---|---|
 | 电脑 → iPhone | **53.00 MB/s**（50.55 MiB/s） | 846 MB 用 15.97 秒，Block Ack 确认率 99.85%，0 丢包 |
 | iPhone → 电脑 | 净传输 **53.28 MB/s**（50.81 MiB/s）· 端到端 49.66 MB/s | 846 MB 净收 15.84 秒 / 总计 17.00 秒，0 丢包 |
+
+Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhone 社区实测 **约 20–58 MB/s**（此前 0.3–4 MB/s，见 [#133](../../pull/133)）。
 
 其他已验证参考：Realtek RTL8852CE 按需模式约 **24.5 MB/s**；MediaTek MT7902 双向 A-MPDU 接收约 **15 MB/s**；Intel 并发模式开启数据面加速后多线程 Wi-Fi 下行实测 **156–200 Mbps**。测试方法见 [docs/TESTING.md](docs/TESTING.md)。
 
