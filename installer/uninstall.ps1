@@ -15,6 +15,20 @@
 # #Requires -RunAsAdministrator, so -SelfTest can run without elevation.
 param([string]$Target = "$env:ProgramFiles\nekodrop", [switch]$Inno, [switch]$SelfTest)
 $ErrorActionPreference = 'Continue'
+
+# Started from PowerShell 7, Windows PowerShell inherits PS7's PSModulePath:
+# Microsoft.PowerShell.Security then loads a second time ("AuditToString is
+# already present") and Cert:\LocalMachine is unavailable, so the certificate
+# trust this script removes would stay behind. A Desktop edition gets its own
+# module path back.
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+  $env:PSModulePath = @(
+    (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules'),
+    (Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules'),
+    (Join-Path $PSHOME 'Modules')
+  ) -join ';'
+}
+
 $Service = 'NekoDropService'
 $CertSubject = 'CN=nekodrop driver (signed on this PC)'
 $UninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6C1F2E7A-4B8E-4E57-9C61-5E2B1D0A9F31}_is1'

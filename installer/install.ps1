@@ -20,6 +20,18 @@
 param([switch]$DryRun, [string]$Target = "$env:ProgramFiles\nekodrop", [switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
 
+# Started from PowerShell 7, Windows PowerShell inherits PS7's PSModulePath:
+# Microsoft.PowerShell.Security then loads a second time ("AuditToString is
+# already present") and the Cert: drive cannot be created, which the driver
+# signing below needs. A Desktop edition gets its own module path back.
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+  $env:PSModulePath = @(
+    (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules'),
+    (Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules'),
+    (Join-Path $PSHOME 'Modules')
+  ) -join ';'
+}
+
 # ------------------------------------------------ Wi-Fi card classification
 # Without a supported card the setup said only "no Intel Wi-Fi card nekodrop
 # supports", so an RTL8852CE owner did not learn that winawdl runs their card,
@@ -664,6 +676,11 @@ Step 'install and start NekoDropService (LocalSystem, automatic)' {
     New-Service -Name $Service -BinaryPathName "`"$exe`"" -DisplayName 'nekodrop AirDrop' `
       -Description 'AirDrop on the built-in Wi-Fi card: owns the card while AirDrop is on.' -StartupType Automatic | Out-Null
     sc.exe failure $Service reset= 86400 actions= restart/5000/restart/30000/""/0 | Out-Null
+  } else {
+    # Start-Service does not update the BinaryPathName of an existing service:
+    # reinstalling into another folder would keep starting the old copy.
+    sc.exe config $Service binPath= "`"$exe`"" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "sc.exe config $Service binPath exited $LASTEXITCODE" }
   }
   Start-Service $Service
 }
