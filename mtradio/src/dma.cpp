@@ -47,21 +47,48 @@ DmaPool::~DmaPool() {
 
 /* Batches of pages from Windows until `pages` of them lie below `below`;
  * the rest stay held while looking (so Windows hands out new ones) and are
- * returned at the end. */
-static std::vector<ULONG_PTR> lock_pages_below(size_t pages, uint64_t below) {
-  constexpr size_t kBatch = 8192; /* 32 MiB */
-  constexpr int kMostBatches = 64;
+ * returned at the end. On freshly booted 16-64 GiB PCs, Windows' free list
+ * starts above 4 GiB, so a fixed 2 GiB cap misses low pages (matching
+ * mtkradio/src/mtk_dma.cpp #87): scan up to 85% of available RAM with
+ * adaptive batch sizing and up to 3 attempts. */
+static std::vector<ULONG_PTR> lock_pages_below(size_t pages, size_t min_pages, uint64_t below) {
   const ULONG_PTR limit = static_cast<ULONG_PTR>(below / DmaPool::kPageBytes);
-  std::vector<ULONG_PTR> low, high;
-  for (int i = 0; i < kMostBatches && low.size() < pages; i++) {
-    std::vector<ULONG_PTR> batch(kBatch);
-    ULONG_PTR got = kBatch;
-    if (!AllocateUserPhysicalPages(GetCurrentProcess(), &got, batch.data()) || !got) break;
-    for (ULONG_PTR j = 0; j < got; j++)
-      (batch[j] < limit && low.size() < pages ? low : high).push_back(batch[j]);
+  MEMORYSTATUSEX ms{};
+  ms.dwLength = sizeof(ms);
+  size_t max_high_pages = 524288; /* 2 GiB fallback */
+  if (GlobalMemoryStatusEx(&ms) && ms.ullAvailPhys > (512ULL << 20)) {
+    const size_t avail_85 = static_cast<size_t>((ms.ullAvailPhys * 85 / 100) / DmaPool::kPageBytes);
+    if (avail_85 > max_high_pages) max_high_pages = avail_85;
   }
-  ULONG_PTR n = high.size();
-  if (n) FreeUserPhysicalPages(GetCurrentProcess(), &n, high.data());
+
+  constexpr size_t kMaxBatch = 65536; /* 256 MiB initial batch */
+  constexpr size_t kMinBatch = 1024;  /* 4 MiB fallback batch */
+  std::vector<ULONG_PTR> batch(kMaxBatch);
+  std::vector<ULONG_PTR> low, high;
+  low.reserve(pages);
+
+  for (int attempt = 0; attempt < 3 && low.size() < min_pages; attempt++) {
+    if (attempt > 0) Sleep(200);
+    size_t batch_pages = kMaxBatch;
+    for (int round = 0; round < 256 && low.size() < pages; round++) {
+      ULONG_PTR got = batch_pages;
+      if (!AllocateUserPhysicalPages(GetCurrentProcess(), &got, batch.data()) || !got) {
+        if (batch_pages > kMinBatch) {
+          batch_pages /= 2;
+          continue;
+        }
+        break;
+      }
+      for (ULONG_PTR j = 0; j < got; j++)
+        (batch[j] < limit && low.size() < pages ? low : high).push_back(batch[j]);
+      if (high.size() >= max_high_pages) break;
+    }
+    if (!high.empty()) {
+      ULONG_PTR n = high.size();
+      FreeUserPhysicalPages(GetCurrentProcess(), &n, high.data());
+      high.clear();
+    }
+  }
   return low;
 }
 
@@ -74,7 +101,7 @@ bool DmaPool::init(size_t pages, size_t min_pages, std::string &error, uint64_t 
   std::vector<ULONG_PTR> frames;
   ULONG_PTR got = 0;
   if (below) {
-    frames = lock_pages_below(pages, below);
+    frames = lock_pages_below(pages, min_pages, below);
     got = frames.size();
   } else {
     frames.resize(pages);
