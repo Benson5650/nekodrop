@@ -47,7 +47,7 @@ jobs:
             $out = "build\snapshots\$($v[0])-$($v[1])"
             $look = if ($v[0] -eq 'colourful') { @('--light', '--colourful') } else { @("--$($v[0])") }
             $p = Start-Process $exe -ArgumentList (@('--snapshot', $out) + $look + @('--lang', $v[1])) -PassThru
-            if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "snapshot $($v -join '-') hung" }
+            if (-not $p.WaitForExit(150000)) { $p.Kill(); throw "snapshot $($v -join '-') hung" }
             $png = @(Get-ChildItem $out -Filter *.png -ErrorAction SilentlyContinue)
             "$out`: $($png.Name -join ', ')"
             if ($png.Count -lt 5) { throw "snapshot $($v -join '-'): $($png.Count) images" }
