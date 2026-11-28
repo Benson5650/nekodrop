@@ -1404,11 +1404,11 @@ public sealed class Supervisor : IDisposable
         }
         /* A router that drops ICMP is not judged; one that answered before is. */
         if (!_gatewayAnswered && !_pingingGateways.Contains(gateway)) return;
-        Failed($"the gateway {gateway} does not answer");
+        Failed($"the gateway {gateway} does not answer", rememberedOnly: !_gatewayAnswered);
     }
 
     /// <summary>One more failed probe: four in a row rejoin, four more restart the radio.</summary>
-    void Failed(string why)
+    void Failed(string why, bool rememberedOnly = false)
     {
         _probeFails++;
         if (_probeFails == 4)
@@ -1423,6 +1423,10 @@ public sealed class Supervisor : IDisposable
             Say($"{why} after joining again; restarting the radio");
             _probeFails = 0;
             _rejoinAsked = false;
+            // Judged only from an earlier answer: one full recovery, then this
+            // gateway is treated as one that drops ICMP, so a router that later
+            // stopped answering pings does not restart the radio every 2 minutes.
+            if (rememberedOnly && _probeGateway is not null) _pingingGateways.Remove(_probeGateway);
             _ = Task.Run(() => Relaunch(_channel == 0 ? _cfg.StartChannel : _channel));
         }
     }
