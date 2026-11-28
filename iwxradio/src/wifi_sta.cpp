@@ -890,6 +890,15 @@ void WifiStation::handle_mgmt(const RxFrame &in) {
            ", agg_seq " + std::to_string(_dev.sta_tx_agg_seq()) + ")");
     } else {
       _tx_ba_state = TxBaState::Failed;
+      if (ans.status == 0 && ans.immediate) {
+        /* The AP accepted the session, but the local backend could not bring up
+         * its TX aggregation queue: send DELBA so the AP does not keep an orphan
+         * TID 0 receive Block Ack scoreboard and drop our unaggregated frames. */
+        std::vector<uint8_t> delba(awdl::kDelbaLength);
+        awdl::build_delba(delba.data(), _cfg.bssid, _addr.data(), _cfg.bssid, 0, true, ++_mgmt_seq);
+        if (_pmf && _keys_installed) delba[1] |= 0x40;
+        if (_addba_answers.size() < 8) _addba_answers.push_back(std::move(delba));
+      }
       _log("station: TX Block Ack on TID 0 refused (status " + std::to_string(ans.status) + ")");
     }
   } else if (sub == 0xd0 && f.len >= 33) {
@@ -1644,9 +1653,10 @@ void WifiStation::tick(uint64_t now_us) {
     break;
   case State::Running:
     /* Negotiate Station TX Block Ack (TID 0 A-MPDU) 1.5s after connecting (once
-     * AP authorization and DHCP settle), when DataPlaneAccel (block_ack=1) is on. */
-    if (_cfg.block_ack.value_or(false) && _keys_installed && _ap_wmm && (_ap_ht || _ap_vht) &&
-        _tx_unicast >= 4 && now_us >= _state_since + 1500000) {
+     * AP authorization and DHCP settle), when DataPlaneAccel (block_ack=1) is on
+     * and the radio backend implements TX aggregation. */
+    if (_cfg.block_ack.value_or(false) && _dev.sta_tx_agg_capable() && _keys_installed && _ap_wmm &&
+        (_ap_ht || _ap_vht) && _tx_unicast >= 4 && now_us >= _state_since + 1500000) {
       if (_tx_ba_state == TxBaState::Idle) {
         _tx_ba_state = TxBaState::Asking;
         _tx_ba_tries = 0;

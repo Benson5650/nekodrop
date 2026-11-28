@@ -37,6 +37,8 @@ bool MtStation::sta_join(const StaParams &p) {
   _ptk.clear();
   for (auto &k : _gtk) k.clear();
   _tx_pn = 0;
+  _tx_seq = 0;
+  _qos_seq = 0;
   std::memset(_rx_pn, 0, sizeof(_rx_pn));
   std::memset(_rx_group_pn, 0, sizeof(_rx_group_pn));
   _last_rx_seq[0] = _last_rx_seq[1] = -1;
@@ -147,13 +149,24 @@ int MtStation::sta_transmit(const uint8_t *frame, size_t len, const TxRate &rate
   if (!_active || len < 24) return -1;
   std::vector<uint8_t> f(frame, frame + len);
   const bool unicast_data = (f[0] & 0x0c) == 0x08 && !(f[4] & 1);
+  const bool plain_data = f[0] == 0x08;
+  const bool qos_data = f[0] == 0x88;
   /* Data at the firmware's rate goes through the AP's STA record, which
-   * takes QoS data: TID 0, best effort. */
-  const bool fw = _fw_sta && rate.kind == TxRate::Auto && f[0] == 0x08 && (f[1] & 0x03) == 0x01 && unicast_data;
+   * takes QoS data: TID 0, best effort. WifiStation already builds unicast
+   * data as QoS (0x88) when block_ack is enabled, so accept both 0x08 and
+   * 0x88 here and keep one monotonic TID 0 sequence counter. */
+  const bool fw =
+      _fw_sta && rate.kind == TxRate::Auto && (plain_data || qos_data) && (f[1] & 0x03) == 0x01 && unicast_data;
   if (fw) {
-    f[0] = 0x88;
-    const uint8_t qos[2] = {0, 0};
-    f.insert(f.begin() + 24, qos, qos + 2);
+    if (plain_data) {
+      f[0] = 0x88;
+      const uint8_t qos[2] = {0, 0};
+      f.insert(f.begin() + 24, qos, qos + 2);
+    }
+    _qos_seq = static_cast<uint16_t>((_qos_seq + 1) & 0xfff);
+    f[22] = static_cast<uint8_t>((f[22] & 0x0f) | (_qos_seq << 4));
+    f[23] = static_cast<uint8_t>(_qos_seq >> 4);
+  } else if (qos_data) {
     _qos_seq = static_cast<uint16_t>((_qos_seq + 1) & 0xfff);
     f[22] = static_cast<uint8_t>((f[22] & 0x0f) | (_qos_seq << 4));
     f[23] = static_cast<uint8_t>(_qos_seq >> 4);
@@ -197,7 +210,7 @@ int MtStation::sta_transmit(const uint8_t *frame, size_t len, const TxRate &rate
 bool MtStation::send_now(const std::vector<uint8_t> &f, uint16_t rate, bool data, bool fw) {
   int token;
   if (fw) {
-    token = _dev.transmit_sta(f.data(), f.size(), Mt7902::kApWcid, Mt7902::kStationOmac);
+    token = _dev.transmit_sta(f.data(), f.size(), Mt7902::kApWcid, Mt7902::kStationOmac, false);
   } else {
     /* The station is on 5 GHz only, where the card completes frames that
      * wait for an acknowledgement. */
