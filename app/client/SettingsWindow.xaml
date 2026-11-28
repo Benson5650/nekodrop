@@ -332,7 +332,12 @@
               <DockPanel>
                 <CheckBox x:Name="QuickShareOnBox" DockPanel.Dock="Right" Style="{StaticResource WinToggle}" Margin="12,0,0,0"/>
                 <StackPanel>
-                  <TextBlock Text="{local:T qs.on}" Style="{StaticResource T13S}" TextWrapping="Wrap"/>
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{local:T qs.on}" Style="{StaticResource T13S}"/>
+                    <Border Background="{DynamicResource WarnBg}" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                      <TextBlock Text="{local:T aid.experimental}" FontSize="11" Foreground="{DynamicResource Warn}"/>
+                    </Border>
+                  </StackPanel>
                   <TextBlock Text="{local:T qs.hint}" Style="{StaticResource Sub12}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                 </StackPanel>
               </DockPanel>

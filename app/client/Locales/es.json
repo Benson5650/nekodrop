@@ -437,7 +437,7 @@
   "mta.relay.keptLocal": "{0} · mantenido localmente en este PC",
   "mta.relay.noTargetTitle": "No se ha encontrado ningún dispositivo objetivo para relay",
   "mta.relay.noTargetBody": "Los archivos de {0} se salvaron localmente en este PC",
-  "qs.on": "Activar Quick Share (experimental)",
+  "qs.on": "Activar Quick Share (misma red)",
   "qs.hint": "Envía y recibe archivos con Quick Share de Android en la misma red local, sin instalar otra aplicación en el móvil. Comprueba el código en ambos dispositivos antes de aceptar. Usa la visibilidad «Todo el mundo». No se admiten los contactos, el texto ni Wi-Fi Direct.",
   "qs.pin": "Comprueba el código: {0}",
   "qs.ask": "{0} quiere enviar archivos mediante Quick Share"

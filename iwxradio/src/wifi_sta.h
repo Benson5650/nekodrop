@@ -170,6 +170,10 @@ private:
   /* set_yield: the null frame goes first, the link pauses at _yield_at. */
   bool _yield = false, _yield_paused = false, _yield_unsupported = false;
   uint64_t _yield_at = 0, _yield_dropped = 0;
+  /* Silence watchdog: the last frame from the AP, armed once one arrived
+   * while connected; a directed probe at 20 s of silence, a rejoin at 60 s. */
+  uint64_t _ap_heard_us = 0, _silence_probe_us = 0;
+  bool _ap_heard_running = false;
 
   /* Key management: AKM suite type in 00-0F-AC (0 = none, an open network). */
   enum class Akm : uint8_t { None = 0, Psk = 2, PskSha256 = 6, Sae = 8, Owe = 18 };

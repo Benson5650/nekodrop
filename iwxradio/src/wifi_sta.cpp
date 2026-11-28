@@ -24,6 +24,13 @@ constexpr uint8_t kRsnOui[3] = {0x00, 0x0f, 0xac};
 constexpr uint64_t kStepTimeoutUS = 400000;
 constexpr uint64_t kHandshakeTimeoutUS = 5000000;
 constexpr uint64_t kRejoinDelayUS = 5000000;
+/* The AP beacons ten times a second: 20 s without a single frame from it
+ * while the link is not paused for AirDrop earns a directed probe, 60 s a
+ * rejoin (an AP that changed channel overnight, or a deauthentication sent
+ * while the radio was on the AWDL channel, left the link "connected" with
+ * nothing coming back until Windows lost the internet). */
+constexpr uint64_t kSilenceProbeUS = 20000000;
+constexpr uint64_t kSilenceRejoinUS = 60000000;
 
 /* Key information bits (12.7.2). */
 constexpr uint16_t kKeyVersionMask = 0x0007, kKeyPairwise = 0x0008, kKeyInstall = 0x0040,
@@ -250,6 +257,8 @@ void WifiStation::stop() {
 
 /* Nothing from one join may leak into the next (Codex review #7, round 2 #8). */
 void WifiStation::reset_join_state() {
+  _ap_heard_us = _silence_probe_us = 0;
+  _ap_heard_running = false;
   _keys_installed = _ptk_ready = _replay_valid = _rekey = _ptk_installed = _m4_unsent = false;
   _install_at = 0;
   _gtk_len = 0;
@@ -368,6 +377,10 @@ bool WifiStation::owns(const RxFrame &f) const {
 
 void WifiStation::on_frame(const RxFrame &f) {
   const uint8_t type = f.data[0] & 0x0c;
+  if (f.len >= 16 && std::memcmp(f.data + 10, _cfg.bssid, 6) == 0) {
+    _ap_heard_us = _now;
+    if (_state == State::Running) _ap_heard_running = true;
+  }
   if (type == 0x00) {
     handle_mgmt(f);
   } else if (type == 0x08) {
@@ -1655,6 +1668,21 @@ void WifiStation::tick(uint64_t now_us) {
       }
     }
     flush_tx();
+    if (_yield || !_ap_heard_running) {
+      /* Paused for AirDrop (the radio is elsewhere) or not armed yet: the
+       * silence clock starts again when the link is back. */
+      _ap_heard_us = now_us;
+      _silence_probe_us = 0;
+    } else if (now_us - _ap_heard_us > kSilenceRejoinUS) {
+      fail("nothing heard from the access point for 60 s");
+      return;
+    } else if (now_us - _ap_heard_us > kSilenceProbeUS &&
+               (!_silence_probe_us || now_us - _silence_probe_us > 5000000)) {
+      if (!_silence_probe_us)
+        _log("station: nothing heard from the access point for 20 s; probing it");
+      _silence_probe_us = now_us;
+      send_probe();
+    }
     break;
   default:
     break;

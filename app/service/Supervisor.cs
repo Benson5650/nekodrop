@@ -1158,10 +1158,24 @@ public sealed class Supervisor : IDisposable
 
     async Task Watchdog(CancellationToken ct)
     {
+        var lastRound = DateTime.UtcNow;
         while (!ct.IsCancellationRequested)
         {
             await Task.Delay(2000, ct).ContinueWith(_ => { });
+            // A 2 s wait that took far longer: Windows slept. The card lost its
+            // firmware state while the radio process kept its view of the link,
+            // so Wi-Fi and AirDrop stayed dead after waking: start the radio again.
+            var slept = DateTime.UtcNow - lastRound > TimeSpan.FromSeconds(30);
+            lastRound = DateTime.UtcNow;
             if (!_wanted) continue;
+            if (slept && State is RadioState.On or RadioState.Error && _launchGate.CurrentCount > 0)
+            {
+                Say("Windows woke from sleep; restarting the radio");
+                _restarts = 0;
+                lock (_lock) { _probeFails = 0; _rejoinAsked = false; }
+                Relaunch(_channel == 0 ? _cfg.StartChannel : _channel);
+                continue;
+            }
             // Snapshots: Relaunch swaps the processes on another thread (Codex review #11).
             var radio = _radio;
             var awdld = _awdld;
@@ -1279,6 +1293,10 @@ public sealed class Supervisor : IDisposable
     static readonly TimeSpan YieldGrace = TimeSpan.FromSeconds(30);
     int _probeFails;
     bool _gatewayAnswered, _rejoinAsked;
+    /// <summary>Gateways that answered a ping at least once since the service started.
+    /// A rejoin or a radio restart used to forget it, so a link that came back
+    /// broken was never judged again (long idle: no internet until a reboot).</summary>
+    readonly HashSet<System.Net.IPAddress> _pingingGateways = [];
 
     /// <summary>
     /// The link can look connected while nothing comes back from the access
@@ -1361,6 +1379,7 @@ public sealed class Supervisor : IDisposable
             if (_probeFails >= 4) Say($"the gateway {gateway} answers again");
             _probeFails = 0;
             _gatewayAnswered = true;
+            _pingingGateways.Add(gateway);
             _rejoinAsked = false;
             if (station is not null)
                 lock (_lock)
@@ -1379,7 +1398,8 @@ public sealed class Supervisor : IDisposable
                     }
             return;
         }
-        if (!_gatewayAnswered) return; /* a router that drops ICMP is not judged */
+        /* A router that drops ICMP is not judged; one that answered before is. */
+        if (!_gatewayAnswered && !_pingingGateways.Contains(gateway)) return;
         Failed($"the gateway {gateway} does not answer");
     }
 

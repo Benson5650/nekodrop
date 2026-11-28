@@ -437,7 +437,7 @@
   "mta.relay.keptLocal": "{0} · このPCでローカルに保存",
   "mta.relay.noTargetTitle": "ターゲットデバイスはリリースには見つかりません。",
   "mta.relay.noTargetBody": "{0}のファイルがこのPCにローカルに保存されました。",
-  "qs.on": "Quick Shareを有効にする（試験機能）",
+  "qs.on": "Quick Share を有効にする（同じネットワーク）",
   "qs.hint": "同じLAN上でAndroid標準のQuick Shareとファイルを送受信できます。スマートフォンに追加アプリは不要です。受け入れる前に両方の端末でコードを照合してください。公開範囲は「すべての人」に設定してください。連絡先、テキスト、Wi-Fi Directには未対応です。",
   "qs.pin": "コードを照合してください：{0}",
   "qs.ask": "{0}がQuick Shareでファイルを送信しようとしています"

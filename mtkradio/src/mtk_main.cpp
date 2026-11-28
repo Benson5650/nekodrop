@@ -865,7 +865,7 @@ int main(int argc, char **argv) {
   uint64_t last_active_us = 0;
   constexpr uint64_t kSpinWindowUs = 5000; /* 5 ms active spin before Sleep(1) */
   auto last_report = Clock::now();
-  uint64_t rx_total = 0, rx_awdl = 0, rx_to_us = 0;
+  uint64_t rx_total = 0, rx_awdl = 0, rx_to_us = 0, rx_self = 0;
 
   while (!stopping()) {
     size_t tx_sent = 0;
@@ -998,6 +998,14 @@ int main(int argc, char **argv) {
         }
       }
 
+      /* Our own transmissions heard back (#137): taken as a peer, they made
+       * the node sync to itself and announce its own channel as the peer's,
+       * which moved the radio (a full WFSYS reset each time) and kept the
+       * real peers' frames out of the schedule. Nothing we sent is news. */
+      if (f.len >= 16 && std::memcmp(f.data + 10, own_mac.data(), 6) == 0) {
+        rx_self++;
+        return;
+      }
       const uint64_t heard = now_us();
       if (!no_block_ack && f.len >= 16 && f.channel == awdl_channel && on_awdl_ch) {
         const uint8_t *from = f.data + 10;
@@ -1195,9 +1203,9 @@ int main(int argc, char **argv) {
     }
 
     if (Clock::now() - last_report > std::chrono::seconds(10)) {
-      log_fmt("rx: %llu frames, %llu awdl, %llu addressed to us; tx: %llu acked, %llu failed",
+      log_fmt("rx: %llu frames, %llu awdl, %llu addressed to us, %llu our own echoes; tx: %llu acked, %llu failed",
               static_cast<unsigned long long>(rx_total), static_cast<unsigned long long>(rx_awdl),
-              static_cast<unsigned long long>(rx_to_us),
+              static_cast<unsigned long long>(rx_to_us), static_cast<unsigned long long>(rx_self),
               static_cast<unsigned long long>(awdl_tx_acked),
               static_cast<unsigned long long>(awdl_tx_failed));
       if (sta && sta_dev) {

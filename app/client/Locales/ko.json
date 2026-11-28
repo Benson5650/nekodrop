@@ -437,7 +437,7 @@
   "mta.relay.keptLocal": "{0} · 이 PC에서 현지적으로 유지",
   "mta.relay.noTargetTitle": "릴레이를 위한 대상 장치 찾을 수 없음",
   "mta.relay.noTargetBody": "{0}의 파일이 이 PC에 로컬로 저장되었습니다.",
-  "qs.on": "Quick Share 사용(실험적)",
+  "qs.on": "Quick Share 사용(같은 네트워크)",
   "qs.hint": "같은 로컬 네트워크에서 Android 기본 Quick Share와 파일을 주고받습니다. 휴대전화에 별도 앱을 설치할 필요가 없습니다. 수락하기 전에 두 기기의 코드를 비교하고 공개 범위를 모든 사용자로 설정하세요. 연락처, 텍스트, Wi-Fi Direct는 지원하지 않습니다.",
   "qs.pin": "코드를 확인하세요: {0}",
   "qs.ask": "{0}에서 Quick Share로 파일을 보내려고 합니다"
