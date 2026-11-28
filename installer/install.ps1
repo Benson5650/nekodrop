@@ -676,6 +676,11 @@ Step 'install and start NekoDropService (LocalSystem, automatic)' {
     New-Service -Name $Service -BinaryPathName "`"$exe`"" -DisplayName 'nekodrop AirDrop' `
       -Description 'AirDrop on the built-in Wi-Fi card: owns the card while AirDrop is on.' -StartupType Automatic | Out-Null
     sc.exe failure $Service reset= 86400 actions= restart/5000/restart/30000/""/0 | Out-Null
+  } else {
+    # Start-Service does not update the BinaryPathName of an existing service:
+    # reinstalling into another folder would keep starting the old copy.
+    sc.exe config $Service binPath= "`"$exe`"" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "sc.exe config $Service binPath exited $LASTEXITCODE" }
   }
   Start-Service $Service
 }
