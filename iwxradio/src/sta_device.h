@@ -40,6 +40,7 @@ public:
   virtual bool sta_add_rx_ba(unsigned tid, uint16_t ssn, uint16_t window) = 0;
   virtual bool sta_remove_rx_ba(unsigned tid) = 0;
   /* Optional Station TX A-MPDU / Block Ack on TID 0 (gated by StaConfig::block_ack). */
+  virtual bool sta_tx_agg_capable() const { return false; }
   virtual bool sta_tx_agg_setup() { return false; }
   virtual bool sta_tx_agg_enable(bool /*on*/) { return false; }
   virtual bool sta_tx_agg_flush() { return false; }
@@ -88,6 +89,7 @@ public:
     return _dev.sta_add_rx_ba(tid, ssn, window);
   }
   bool sta_remove_rx_ba(unsigned tid) override { return _dev.sta_remove_rx_ba(tid); }
+  bool sta_tx_agg_capable() const override { return true; }
   bool sta_tx_agg_setup() override { return _dev.sta_tx_agg_setup(); }
   bool sta_tx_agg_enable(bool on) override { return _dev.sta_tx_agg_enable(on); }
   bool sta_tx_agg_flush() override { return _dev.sta_tx_agg_flush(); }
