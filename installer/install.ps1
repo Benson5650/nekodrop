@@ -20,6 +20,18 @@
 param([switch]$DryRun, [string]$Target = "$env:ProgramFiles\nekodrop", [switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
 
+# Started from PowerShell 7, Windows PowerShell inherits PS7's PSModulePath:
+# Microsoft.PowerShell.Security then loads a second time ("AuditToString is
+# already present") and the Cert: drive cannot be created, which the driver
+# signing below needs. A Desktop edition gets its own module path back.
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+  $env:PSModulePath = @(
+    (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules'),
+    (Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules'),
+    (Join-Path $PSHOME 'Modules')
+  ) -join ';'
+}
+
 # ------------------------------------------------ Wi-Fi card classification
 # Without a supported card the setup said only "no Intel Wi-Fi card nekodrop
 # supports", so an RTL8852CE owner did not learn that winawdl runs their card,
