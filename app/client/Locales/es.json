@@ -437,6 +437,8 @@
   "mta.relay.keptLocal": "{0} · mantenido localmente en este PC",
   "mta.relay.noTargetTitle": "No se ha encontrado ningún dispositivo objetivo para relay",
   "mta.relay.noTargetBody": "Los archivos de {0} se salvaron localmente en este PC",
+  "hw.on": "Activar Huawei Share (misma red)",
+  "hw.hint": "Envía y recibe archivos con Huawei Share en teléfonos y tabletas Huawei y HarmonyOS de la misma red local, sin instalar apps en el teléfono. Para la primera transferencia, configura Huawei Share en el teléfono como «Todos». Basado en la implementación de Huawei Share de anDrop (GPL-3.0); aún no probado con un dispositivo Huawei en Windows. Usa UDP 5684.",
   "qs.on": "Activar Quick Share (misma red)",
   "qs.hint": "Envía y recibe archivos con Quick Share de Android en la misma red local, sin instalar otra aplicación en el móvil. Comprueba el código en ambos dispositivos antes de aceptar. Usa la visibilidad «Todo el mundo». No se admiten los contactos, el texto ni Wi-Fi Direct.",
   "qs.pin": "Comprueba el código: {0}",

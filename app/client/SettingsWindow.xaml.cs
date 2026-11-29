@@ -44,6 +44,7 @@ public partial class SettingsWindow : Window
         MtaOnBox.IsChecked = s.MtaOn;
         LocalSendOnBox.IsChecked = s.LocalSendOn;
         QuickShareOnBox.IsChecked = s.QuickShareOn;
+        HuaweiShareOnBox.IsChecked = s.HuaweiShareOn;
         MtaRelayBox.IsChecked = s.RelayOn;
         MtaRelayKeepLocalBox.IsChecked = s.MtaRelayKeepLocal;
         _relayRules = Relay.Load(s.RelayRules);
@@ -350,6 +351,7 @@ public partial class SettingsWindow : Window
         s.MtaOn = MtaOnBox.IsChecked == true;
         s.LocalSendOn = LocalSendOnBox.IsChecked == true;
         s.QuickShareOn = QuickShareOnBox.IsChecked == true;
+        s.HuaweiShareOn = HuaweiShareOnBox.IsChecked == true;
         s.RelayOn = MtaRelayBox.IsChecked == true;
         s.RelayRules = Relay.Save(_relayRules);
         s.MtaRelayKeepLocal = MtaRelayKeepLocalBox.IsChecked == true;

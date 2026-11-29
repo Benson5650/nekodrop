@@ -31,6 +31,7 @@ nekodrop 是在其他开源项目的基础上做的。这里写清楚哪些是**
 | winawdl 的 `airdrop/` | MIT | Python 写的 AirDrop 引擎：mDNS、HTTPS 接收端、发送端、蓝牙信标 | 放在 `airdrop\`，打了两个小补丁（`scripts/patch-engine.py`：固定实例名、备用端口） |
 | [JungyoKim/WirDrop](https://github.com/JungyoKim/WirDrop) | MIT | Apple ID 登录（`appleid`、`appleid-anisette`）：Apple 登录、向 aidc.apple.com 申请 AirDrop 证书、读取 iCloud 通讯录。`installer/nekodrop_identity.py` 参照了它的身份目录格式和 owly-airdrop（MIT）的确认记录 / 哈希处理 | `appleid\appleid.exe`、`appleid\appleid-anisette.exe`，从源码编译，打了一个补丁（`scripts/patch-appleid.py`：手机号默认 +86） |
 | [seemoo-lab/owl](https://github.com/seemoo-lab/owl) | GPL-3.0 | `awdld` 里的 AWDL 实现 | 经由 winawdl |
+| [TakeruF/androp](https://github.com/TakeruF/androp)（`e16323d`） | GPL-3.0-only | 华为分享（Huawei Share）的局域网实现：CoAP 发现、RSA 身份、AES-GCM、DFile 收发（`Sources/huawei_runtime.py`、`huawei_tcp.py`、`scripts/huawei-*.py`） | 原样放在 `huaweishare\androp\`，由 nekodrop 的 Windows 适配层（`installer/huaweishare/`，GPL-3.0）在独立进程里运行；许可证与声明在 `huaweishare\LICENSE.androp.txt`、`NOTICE.androp.md` |
 | [Wintun](https://www.wintun.net/) | Wintun 许可 | 虚拟网卡 `awdl0` | `awdl\wintun.dll`（预编译） |
 | [TAP-Windows6](https://github.com/OpenVPN/tap-windows6) | GPL-2.0 / OpenVPN | Windows 上网用的“nekodrop”虚拟以太网卡 | 安装时装上（OpenVPN 签名的安装程序） |
 
@@ -60,6 +61,7 @@ nekodrop 整体以 **GPL-2.0** 发布（见 [LICENSE](../LICENSE)），因为 `i
 - `driver/regproxy` 和 AirDrop 引擎：沿用 winawdl 的 MIT 许可。
 - `nekodrop-radio-rtl.exe`（`raph559/winawdl` `radio/` + `raph559/devourer`）：GPL-2.0（`licenses\devourer-GPL-2.0.txt`）。
 - `awdld`：GPL-3.0 或更新，来自 winawdl/OWL，是通过管道通信的独立程序。
+- 华为分享工作进程（`huaweishare\`）：GPL-3.0-only，anDrop 的华为分享代码加上 nekodrop 的 Windows 适配层，是通过 stdin/stdout 通信的独立程序，默认关闭。
 - iwlwifi 固件：Intel 再分发许可（`licenses\iwlwifi-firmware.txt`）。
 - Wintun 和 TAP-Windows：各按其许可。
 

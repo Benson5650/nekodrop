@@ -652,7 +652,7 @@ Step "nekodrop's own TAP adapter (DHCP) for Wi-Fi beside AirDrop" {
   try { & "$Source\setup-tap.ps1" -TapSetup "$Source\tap-windows.exe" | Out-Host }
   catch { "    TAP adapter not ready ($($_.Exception.Message)); concurrent mode will fall back to on-demand" }
 }
-Step 'firewall: AirDrop (link-local), Android Share and LocalSend (local subnet)' {
+Step 'firewall: AirDrop (link-local), Android Share, LocalSend, Quick Share and Huawei Share (local subnet)' {
   Get-NetFirewallRule -Group $FirewallGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   $common = @{ Group = $FirewallGroup; Direction = 'Inbound'; Action = 'Allow'; Profile = 'Any'; RemoteAddress = 'fe80::/64' }
   # Three separated ranges so a 100-port Hyper-V/WinNAT excluded block (#30) cannot cover all of them.
@@ -667,6 +667,9 @@ Step 'firewall: AirDrop (link-local), Android Share and LocalSend (local subnet)
   # Quick Share stays opt-in in the UI; the worker binds only a local IPv4 interface.
   New-NetFirewallRule @lan -DisplayName 'nekodrop Quick Share' -Protocol TCP -LocalPort 53318 | Out-Null
   New-NetFirewallRule @lan -DisplayName 'nekodrop Quick Share discovery' -Protocol UDP -LocalPort 5353 | Out-Null
+  # Huawei Share (experimental, opt-in): CoAP discovery and the worker's receive ports.
+  New-NetFirewallRule @lan -DisplayName 'nekodrop Huawei Share' -Protocol TCP -LocalPort '38790-38819' | Out-Null
+  New-NetFirewallRule @lan -DisplayName 'nekodrop Huawei Share discovery' -Protocol UDP -LocalPort 5684 | Out-Null
 }
 
 'Service'

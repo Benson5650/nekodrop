@@ -62,6 +62,8 @@ public sealed class Settings
     public bool LocalSendOn { get; set; }
     /// <summary>Experimental Google Quick Share on the same IPv4 LAN; off by default.</summary>
     public bool QuickShareOn { get; set; }
+    /// <summary>Experimental Huawei Share on the LAN (anDrop's runtime, its own worker).</summary>
+    public bool HuaweiShareOn { get; set; }
     /// <summary>
     /// Experimental relay: rules "files from device X go on to device Y"
     /// (Relay, RelayRule); everyone else's transfers are received as usual.

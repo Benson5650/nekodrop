@@ -437,6 +437,8 @@
   "mta.relay.keptLocal": "{0} · このPCでローカルに保存",
   "mta.relay.noTargetTitle": "ターゲットデバイスはリリースには見つかりません。",
   "mta.relay.noTargetBody": "{0}のファイルがこのPCにローカルに保存されました。",
+  "hw.on": "Huawei Share を有効にする（同じネットワーク）",
+  "hw.hint": "同じLAN上でHuawei・HarmonyOSのスマートフォンやタブレットの「Huawei Share」とファイルを送受信できます。スマートフォンに追加アプリは不要です。初回はスマートフォンのHuawei Shareで公開範囲を「すべての人」にしてください。anDropのHuawei Share実装（GPL-3.0）を使用しています。WindowsではまだHuawei端末で実機検証されていません。UDP 5684を使用します。",
   "qs.on": "Quick Share を有効にする（同じネットワーク）",
   "qs.hint": "同じLAN上でAndroid標準のQuick Shareとファイルを送受信できます。スマートフォンに追加アプリは不要です。受け入れる前に両方の端末でコードを照合してください。公開範囲は「すべての人」に設定してください。連絡先、テキスト、Wi-Fi Directには未対応です。",
   "qs.pin": "コードを照合してください：{0}",

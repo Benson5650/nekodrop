@@ -6,6 +6,20 @@
 
 ---
 
+## v2.4.3 (Preview / 预览版)
+
+### 中文
+
+- **新增华为分享（Huawei Share，实验性）**：在「设置 → 互传与中继」开启，默认关闭。和华为、鸿蒙手机及平板在同一局域网里双向收发文件，手机不需要另装应用；首次传输请在手机的华为分享中选择「所有人可见」，之后「仅分享过的设备可见」也可以。协议部分直接使用 [anDrop](https://github.com/TakeruF/androp)（GPL-3.0，作者在华为 Pura 70 / 鸿蒙 7 上实测双向传输）的华为分享代码，原样打包，由 nekodrop 新写的 Windows 适配层在独立进程里运行；感谢 anDrop 的作者。适配中修正了三处只在 Windows 上出现的问题（接收时对只读文件 fsync 失败、发送前文件快照永远判为"已改动"、子进程导入 asyncio 崩溃），anDrop 的协议测试在 Windows 上 61 项通过 60 项（剩下 1 项需要创建符号链接的权限）。**尚未在 Windows 上用华为设备实机验证**，有华为或鸿蒙设备的朋友欢迎反馈。新增防火墙规则：UDP 5684、TCP 38790–38819（仅本地子网）。
+- 内部：Quick Share 和华为分享共用同一套局域网工作进程框架。
+
+### English
+
+- **New: Huawei Share (experimental)**, in Settings → Sharing & Relay, off by default. Send and receive files with Huawei and HarmonyOS phones and tablets on the same LAN, no phone app needed; set Huawei Share on the phone to Everyone for the first transfer, after that "Devices shared with" works too. The protocol code is [anDrop](https://github.com/TakeruF/androp)'s Huawei Share implementation (GPL-3.0; its author tested both directions on a Huawei Pura 70 with HarmonyOS 7), shipped unchanged and run in its own process by a new Windows adaptation in nekodrop; thanks to anDrop's author. The adaptation fixes three Windows-only problems (fsync on a read-only handle when receiving, the pre-send snapshot always seeing the file as changed, the send worker crashing on importing asyncio); anDrop's protocol tests pass 60 of 61 on Windows (the last one needs the right to create symlinks). **Not yet tested with a Huawei device on Windows**; reports from Huawei/HarmonyOS owners are welcome. New firewall rules: UDP 5684 and TCP 38790–38819, local subnet only.
+- Internal: Quick Share and Huawei Share share one LAN worker framework.
+
+---
+
 ## v2.4.2 (Stable / 稳定版)
 
 ### 中文

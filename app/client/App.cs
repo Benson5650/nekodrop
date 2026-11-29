@@ -72,6 +72,12 @@ public sealed class App : Application
     public MtaEngine Mta { get; } = new();
     public LocalSendEngine LocalSend { get; } = new();
     public QuickShareEngine QuickShare { get; } = new();
+    public HuaweiShareEngine Huawei { get; } = new();
+    /// <summary>The out-of-process LAN engine a peer ID belongs to, if any.</summary>
+    BridgeEngine? BridgeForPeer(string id) =>
+        QuickShareEngine.IsPeer(id) ? QuickShare : HuaweiShareEngine.IsPeer(id) ? Huawei : null;
+    BridgeEngine? BridgeForRequest(string id) =>
+        QuickShareEngine.IsRequest(id) ? QuickShare : HuaweiShareEngine.IsRequest(id) ? Huawei : null;
     readonly Wake _wake = new();
     Forms.NotifyIcon? _tray;
     MainWindow? _window;
@@ -88,7 +94,7 @@ public sealed class App : Application
     readonly HashSet<string> _airDropActive = new(StringComparer.Ordinal);
 
     static bool IsAirDropRequestId(string id) => !MtaEngine.IsMtaRequest(id) && !LocalSendEngine.IsRequest(id) &&
-                                                  !QuickShareEngine.IsRequest(id);
+                                                  !QuickShareEngine.IsRequest(id) && !HuaweiShareEngine.IsRequest(id);
 
     void SyncMtaRadioYield()
     {
@@ -206,6 +212,8 @@ public sealed class App : Application
         LocalSend.Log += EngineLog;
         QuickShare.Event += o => Dispatcher.BeginInvoke(() => OnEngine(o));
         QuickShare.Log += EngineLog;
+        Huawei.Event += o => Dispatcher.BeginInvoke(() => OnEngine(o));
+        Huawei.Log += EngineLog;
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnQuickShareNetworkChanged;
         Model.LocalSendOn = Settings.LocalSendOn;
         Mta.IncomingHandshake += () => Dispatcher.BeginInvoke(() =>
@@ -217,6 +225,7 @@ public sealed class App : Application
         Mta.Apply(Settings);
         LocalSend.Apply(Settings);
         QuickShare.Apply(Settings);
+        Huawei.Apply(Settings);
         if (Settings.Discoverable) StartEngine();
         _wake.AirDropNearby += () => Dispatcher.BeginInvoke(() =>
         {
@@ -646,6 +655,7 @@ public sealed class App : Application
         Mta.Look(true);
         LocalSend.Look(true);
         QuickShare.Look(true);
+        Huawei.Look(true);
     }
 
     ResourceDictionary? _styles;
@@ -820,10 +830,12 @@ public sealed class App : Application
         if (Settings.LocalSendOn && (_send is not null || _window is { IsVisible: true })) LocalSend.Look(true);
         QuickShare.Apply(Settings);
         if (Settings.QuickShareOn && (_send is not null || _window is { IsVisible: true })) QuickShare.Look(true);
+        Huawei.Apply(Settings);
+        if (Settings.HuaweiShareOn && (_send is not null || _window is { IsVisible: true })) Huawei.Look(true);
     }
 
     void OnQuickShareNetworkChanged(object? sender, EventArgs e) =>
-        Dispatcher.BeginInvoke(() => QuickShare.Apply(Settings));
+        Dispatcher.BeginInvoke(() => { QuickShare.Apply(Settings); Huawei.Apply(Settings); });
 
     public void SetRelay(bool on)
     {
@@ -864,6 +876,7 @@ public sealed class App : Application
         Mta.Look(true);
         LocalSend.Look(true);
         QuickShare.Look(true);
+        Huawei.Look(true);
     }
 
     public void WindowClosed() { if (_send is null) StopLookingLater(); }
@@ -889,6 +902,7 @@ public sealed class App : Application
             Mta.Look(false);
             LocalSend.Look(false);
             QuickShare.Look(false);
+            Huawei.Look(false);
         };
         _lookTimer.Start();
     }
@@ -900,6 +914,7 @@ public sealed class App : Application
         LocalSend.Dispose();
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnQuickShareNetworkChanged;
         QuickShare.Dispose();
+        Huawei.Dispose();
         Engine.Dispose();
         Service.Dispose();
         if (_tray is not null) _tray.Visible = false;
@@ -964,7 +979,7 @@ public sealed class App : Application
             case "answer":
                 var id = q["id"] ?? "";
                 var accept = q["accept"] == "1";
-                if (accept && q["always"] == "1" && !QuickShareEngine.IsRequest(id) && _requests.TryGetValue(id, out var req))
+                if (accept && q["always"] == "1" && BridgeForRequest(id) is null && _requests.TryGetValue(id, out var req))
                 {
                     var key = $"{req.Sender}|{req.Model}";
                     if (!Settings.AlwaysAccept.Contains(key))
@@ -1073,7 +1088,7 @@ public sealed class App : Application
     {
         if (MtaEngine.IsMtaRequest(id)) Mta.Answer(id, accept);
         else if (LocalSendEngine.IsRequest(id)) LocalSend.Answer(id, accept);
-        else if (QuickShareEngine.IsRequest(id)) QuickShare.Answer(id, accept);
+        else if (BridgeForRequest(id) is { } bridge) bridge.Answer(id, accept);
         else
         {
             if (accept) _airDropActive.Add(id);
@@ -1096,7 +1111,8 @@ public sealed class App : Application
     void AttachAsk(Request r)
     {
         var protocol = MtaEngine.IsMtaRequest(r.Id) ? "mta2" : LocalSendEngine.IsRequest(r.Id) ? LocalSendEngine.ProtocolName :
-                       QuickShareEngine.IsRequest(r.Id) ? QuickShareEngine.Protocol : "airdrop";
+                       QuickShareEngine.IsRequest(r.Id) ? QuickShareEngine.Protocol :
+                       HuaweiShareEngine.IsRequest(r.Id) ? HuaweiShareEngine.Protocol : "airdrop";
         var d = Model.Devices.FirstOrDefault(x => x.Protocol == protocol && string.Equals(x.Name, r.Sender, StringComparison.OrdinalIgnoreCase) && x.Ask is null);
         if (d is null) Model.Devices.Add(d = new Device { Id = "ask:" + r.Id, Name = r.Sender, Model = r.Model, Protocol = protocol, ForAsk = true });
         d.Ask = r;
@@ -1119,7 +1135,7 @@ public sealed class App : Application
         {
             if (MtaEngine.IsMtaRequest(rx.Id)) Mta.Cancel(rx.Id);
             else if (LocalSendEngine.IsRequest(rx.Id)) LocalSend.Cancel(rx.Id);
-            else if (QuickShareEngine.IsRequest(rx.Id)) QuickShare.Cancel(rx.Id);
+            else if (BridgeForRequest(rx.Id) is { } bridge) bridge.Cancel(rx.Id);
             else Engine.Cancel(rx.Id);
             return;
         }
@@ -1128,7 +1144,7 @@ public sealed class App : Application
             if (info.DeviceId != d.Id) continue;
             if (MtaEngine.IsMtaPeer(d.Id)) Mta.Cancel(sendId);
             else if (LocalSendEngine.IsPeer(d.Id)) LocalSend.Cancel(sendId);
-            else if (QuickShareEngine.IsPeer(d.Id)) QuickShare.Cancel(sendId);
+            else if (BridgeForPeer(d.Id) is { } bridge) bridge.Cancel(sendId);
             else Engine.Cancel(sendId);
             break;
         }
@@ -1158,7 +1174,7 @@ public sealed class App : Application
         Service.Touch();
         if (MtaEngine.IsMtaPeer(d.Id)) Mta.SendFiles(id, d.Id, files);
         else if (LocalSendEngine.IsPeer(d.Id)) LocalSend.SendFiles(id, d.Id, files);
-        else if (QuickShareEngine.IsPeer(d.Id)) QuickShare.SendFiles(id, d.Id, files);
+        else if (BridgeForPeer(d.Id) is { } bridge) bridge.SendFiles(id, d.Id, files);
         else Engine.SendFiles(id, d.Id, files);
     }
 
@@ -1285,13 +1301,20 @@ public sealed class App : Application
         switch (ev)
         {
             case "qs-stopped":
-                foreach (var req in _requests.Keys.Where(QuickShareEngine.IsRequest).ToArray())
+            case "hw-stopped":
+            {
+                bool huawei = ev == "hw-stopped";
+                Func<string, bool> isRequest = huawei ? HuaweiShareEngine.IsRequest : QuickShareEngine.IsRequest;
+                Func<string, bool> isPeer = huawei ? HuaweiShareEngine.IsPeer : QuickShareEngine.IsPeer;
+                string protocol = huawei ? HuaweiShareEngine.Protocol : QuickShareEngine.Protocol;
+                foreach (var req in _requests.Keys.Where(isRequest).ToArray())
                     OnEngine(new() { ["event"] = "lost", ["id"] = req, ["reason"] = "cancelled" });
-                foreach (var tx in _sendInfo.Where(pair => QuickShareEngine.IsPeer(pair.Value.DeviceId)).Select(pair => pair.Key).ToArray())
+                foreach (var tx in _sendInfo.Where(pair => isPeer(pair.Value.DeviceId)).Select(pair => pair.Key).ToArray())
                     OnEngine(new() { ["event"] = "send", ["id"] = tx, ["state"] = "cancelled" });
-                foreach (var qs in Model.Devices.Where(d => d.Protocol == QuickShareEngine.Protocol).ToList())
-                    Model.Devices.Remove(qs);
+                foreach (var stale in Model.Devices.Where(d => d.Protocol == protocol).ToList())
+                    Model.Devices.Remove(stale);
                 break;
+            }
             case "pin":
                 if (_sendInfo.TryGetValue(id, out var pending) && QuickShareEngine.IsPeer(pending.DeviceId) &&
                     (string?)o["pin"] is { Length: 4 } code && code.All(char.IsAsciiDigit) &&
@@ -1328,6 +1351,9 @@ public sealed class App : Application
             {
                 Service.Touch();
                 var isQuickShare = QuickShareEngine.IsRequest(id);
+                /* LAN bridges (Quick Share, Huawei Share): names are self-asserted,
+                   so never auto-accepted, remembered or relayed by name. */
+                var isBridge = BridgeForRequest(id) is not null;
                 var sender = (string?)o["sender"] ?? L.T("dev.someone");
                 var model = (string?)o["model"] ?? "";
                 var files = o["files"] as JsonArray;
@@ -1347,7 +1373,7 @@ public sealed class App : Application
                 if (!string.IsNullOrEmpty(preview)) _askIcon[id] = preview;
                 var key = $"{sender}|{model}";
                 // Remembered for Settings > Always accept from > Add (#45).
-                if (!isQuickShare && Settings.RecentSenders.FirstOrDefault() != key)
+                if (!isBridge && Settings.RecentSenders.FirstOrDefault() != key)
                 {
                     Settings.RecentSenders.Remove(key);
                     Settings.RecentSenders.Insert(0, key);
@@ -1355,13 +1381,13 @@ public sealed class App : Application
                     Settings.Save();
                 }
                 /* Relay: only the two chosen devices; anyone else is a normal receive. */
-                var relayTo = isQuickShare ? null : Relay.TargetFor(WorkingRelayRules, Relay.ProtocolOf(id), (string?)o["peer"], sender);
+                var relayTo = isBridge ? null : Relay.TargetFor(WorkingRelayRules, Relay.ProtocolOf(id), (string?)o["peer"], sender);
                 if (relayTo is not null)
                 {
                     _relayTo[id] = relayTo;
                     EngineLog($"relay: a rule sends {sender}'s files on to {relayTo.Label}");
                 }
-                var autoAccept = !isQuickShare && (!waits ||
+                var autoAccept = !isBridge && (!waits ||
                                  relayTo is not null ||
                                  Settings.AutoAcceptMode == "everyone" ||
                                  (Settings.AutoAcceptMode == "contacts" && isContact) ||
@@ -1392,7 +1418,7 @@ public sealed class App : Application
                 }
                 else
                 {
-                    Shell.AskToast(id, sender, what, preview, allowAlways: !isQuickShare);
+                    Shell.AskToast(id, sender, what, preview, allowAlways: !isBridge);
                 }
                 break;
             }
@@ -1497,7 +1523,7 @@ public sealed class App : Application
                 if (state == "failed" && string.Equals(reason, "cancelled", StringComparison.OrdinalIgnoreCase))
                     state = "cancelled";
                 var isAirDropSend = !MtaEngine.IsMtaPeer(info.DeviceId) && !LocalSendEngine.IsPeer(info.DeviceId) &&
-                                    !QuickShareEngine.IsPeer(info.DeviceId);
+                                    BridgeForPeer(info.DeviceId) is null;
                 if (isAirDropSend && state is "sending" or "finishing" && _airDropActive.Add(id))
                     SyncMtaRadioYield();
                 var failure = state == "failed" ? SendRules.FailureStatus(reason, info.Files) : "";

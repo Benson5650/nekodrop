@@ -31,6 +31,7 @@ nekodrop is built on other open-source projects. This section says exactly what 
 | winawdl `airdrop/` | MIT | The AirDrop engine in Python: mDNS, the HTTPS receiver, the sender, the BLE beacon | shipped as `airdrop\` with two small patches (`scripts/patch-engine.py`: stable instance name, spare ports) |
 | [JungyoKim/WirDrop](https://github.com/JungyoKim/WirDrop) | MIT | Its Apple ID sign-in, `appleid` and `appleid-anisette`: Apple's sign-in, the AirDrop certificate from aidc.apple.com, the iCloud contacts. Its identity layout and the record / hash handling of owly-airdrop (MIT) guided `installer/nekodrop_identity.py` | `appleid\appleid.exe`, `appleid\appleid-anisette.exe`, built from source with one patch (`scripts/patch-appleid.py`: phone numbers default to +86) |
 | [seemoo-lab/owl](https://github.com/seemoo-lab/owl) | GPL-3.0 | The AWDL implementation inside `awdld` | through winawdl |
+| [TakeruF/androp](https://github.com/TakeruF/androp) (`e16323d`) | GPL-3.0-only | Huawei Share on the LAN: CoAP discovery, RSA identity, AES-GCM, DFile transfers (`Sources/huawei_runtime.py`, `huawei_tcp.py`, `scripts/huawei-*.py`) | shipped unchanged in `huaweishare\androp\`, run in its own process by nekodrop's Windows adaptation (`installer/huaweishare/`, GPL-3.0); licence and notice in `huaweishare\LICENSE.androp.txt`, `NOTICE.androp.md` |
 | [Wintun](https://www.wintun.net/) | Wintun license | The `awdl0` virtual interface | `awdl\wintun.dll` (prebuilt) |
 | [TAP-Windows6](https://github.com/OpenVPN/tap-windows6) | GPL-2.0 / OpenVPN | The "nekodrop" virtual Ethernet adapter for Windows' internet | installed by the setup (signed OpenVPN installer) |
 
@@ -60,6 +61,7 @@ nekodrop as a whole is **GPL-2.0** (see [LICENSE](../LICENSE)), because `iwxradi
 - `driver/regproxy` and the AirDrop engine: keep winawdl's MIT license.
 - `nekodrop-radio-rtl.exe` (`raph559/winawdl` `radio/` + `raph559/devourer`): GPL-2.0 (`licenses\devourer-GPL-2.0.txt`).
 - `awdld`: GPL-3.0-or-later, from winawdl/OWL. It is a separate program talking over a pipe.
+- The Huawei Share worker (`huaweishare\`): GPL-3.0-only, anDrop's Huawei Share code plus nekodrop's Windows adaptation. It is a separate program talking over stdin/stdout, off by default.
 - iwlwifi firmware: Intel's redistribution license (`licenses\iwlwifi-firmware.txt`).
 - Wintun and TAP-Windows: their own licenses.
 

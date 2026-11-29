@@ -437,6 +437,8 @@
   "mta.relay.keptLocal": "{0} · 檔案已保留在電腦本地",
   "mta.relay.noTargetTitle": "未找到可中繼的另一生態裝置",
   "mta.relay.noTargetBody": "來自 {0} 的檔案已安全儲存到電腦本地",
+  "hw.on": "啟用華為分享（同區域網路）",
+  "hw.hint": "與華為、鴻蒙手機和平板的「華為分享」在同一區域網路收發檔案，手機不需另外安裝應用程式。首次傳輸請在手機的華為分享中選擇「所有人可見」。基於 anDrop 的華為分享實作（GPL-3.0），尚未在 Windows 上以華為裝置實機驗證。使用 UDP 5684。",
   "qs.on": "啟用 Quick Share 互傳（同區域網路）",
   "qs.hint": "可在同一區域網路與 Android 系統 Quick Share 互傳檔案，手機不必另裝 App。接收前請在兩部裝置核對驗證碼。請選擇「所有人」可見；暫不支援聯絡人、文字或 Wi-Fi Direct。",
   "qs.pin": "請核對驗證碼：{0}",

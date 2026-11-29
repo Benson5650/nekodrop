@@ -3,6 +3,7 @@
 #   devourer        winawdl's Realtek RTL8852CE user-mode radio library (GPL-2.0)
 #   ForbiddenItlwm  iwlwifi firmware and its licence (GPL-2.0 / Intel redistribution)
 #   linux-firmware  the MediaTek MT7902/MT7921/MT7922 and Intel BE200 firmware and their licences
+#   anDrop          its Huawei Share runtime for the optional Huawei Share worker (GPL-3.0)
 #   WirDrop         its Apple ID sign-in (appleid.exe, appleid-anisette.exe) for Contacts Only (MIT)
 #   winlibs MinGW   GCC for awdld
 #   WDK (NuGet)     UMDF headers and tools, only when no WDK is installed
@@ -31,6 +32,7 @@ Get-Repo 'winawdl\upstream\devourer' https://github.com/raph559/devourer.git 8d9
 Get-Repo ForbiddenItlwm https://github.com/retropineaple/ForbiddenItlwm.git 96ff71e0211789239f6fbf6b64ac8e7fd22b41aa
 Get-Repo WirDrop https://github.com/JungyoKim/WirDrop.git 7c5308ca7fb9ee3d375e4c4ca93f7f9d6a7542a6
 Get-Repo quickshare-cli https://github.com/adityatelange/quickshare-cli-py.git 891c73b88720587470cec602bfe5a9cc321ef25a
+Get-Repo androp https://github.com/TakeruF/androp.git e16323d9adfc14af0683b5e8f602a14760516e45
 
 # Bz-hr firmware for the AX203 on Arrow Lake (8086:7740), which ForbiddenItlwm
 # does not carry: iwlwifi-bz-b0-hr-b0-100 (core 97, the newest for this RF; the
