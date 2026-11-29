@@ -11,30 +11,102 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Connectivity = Windows.Networking.Connectivity.NetworkInformation;
 
 namespace NekoDrop;
 
 public partial class WifiWindow : Window
 {
     static App A => App.Instance;
+    const string PortalUrl = "http://www.msftconnecttest.com/redirect";
     string? _expanded; /* the network whose password box is open */
+
+    (string Ip, string Gateway, bool Limited) _address = ("", "", false);
+    string _connectedSsid = "";
+    int _addressVersion;
+    bool _readingAddress, _closed;
+    readonly bool _watchConnectivity;
 
     public WifiWindow()
     {
         InitializeComponent();
         Native.Chrome(this);
+        NetworkChange.NetworkAddressChanged += OnAddressChanged;
+        try
+        {
+            Connectivity.NetworkStatusChanged += OnNetworkStatusChanged;
+            _watchConnectivity = true;
+        }
+        catch (Exception) { /* IP changes still refresh the connection when WinRT is unavailable. */ }
+        A.Service.Connected += OnServiceConnection;
         A.Service.State += OnState;
         A.Service.Reply += OnReply;
         Closed += (_, _) =>
         {
+            _closed = true;
+            A.Service.Connected -= OnServiceConnection;
+            NetworkChange.NetworkAddressChanged -= OnAddressChanged;
+            if (_watchConnectivity) Connectivity.NetworkStatusChanged -= OnNetworkStatusChanged;
             A.Service.State -= OnState;
             A.Service.Reply -= OnReply;
         };
-        if (A.Service.Last is { } last) Render(last);
+        if (A.Service.CurrentState is { } state) Render(state);
         Scan();
     }
 
     void OnState(JsonObject o) => Dispatcher.BeginInvoke(() => Render(o));
+
+    void OnServiceConnection(bool up)
+    {
+        if (!up) Dispatcher.BeginInvoke(() => SetConnectedSsid(""));
+    }
+
+    void OnAddressChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(RefreshAddress);
+    void OnNetworkStatusChanged(object sender) => Dispatcher.BeginInvoke(RefreshAddress);
+
+    async void RefreshAddress()
+    {
+        ++_addressVersion;
+        if (_closed || _readingAddress || _connectedSsid.Length == 0) return;
+        _readingAddress = true;
+        try
+        {
+            while (!_closed && _connectedSsid.Length != 0)
+            {
+                var version = _addressVersion;
+                (string Ip, string Gateway, bool Limited) result = ("", "", false);
+                try { result = await Task.Run(Address); }
+                catch (NetworkInformationException) { }
+                if (_closed || version != _addressVersion) continue;
+                _address = result;
+                RefreshAddressText();
+                break;
+            }
+        }
+        finally { _readingAddress = false; }
+    }
+
+    void SetConnectedSsid(string ssid)
+    {
+        if (_closed) return;
+        if (_connectedSsid != ssid)
+        {
+            _connectedSsid = ssid;
+            _address = ("", "", false);
+            PortalFallback.Visibility = Visibility.Collapsed;
+            RefreshAddress();
+        }
+        PortalRow.Visibility = ssid.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        RefreshAddressText();
+    }
+
+    void RefreshAddressText()
+    {
+        var (ip, gateway, limited) = _address;
+        IpText.Text = ip == "" ? L.T("wifi.gettingAddress") : "IP: " + ip;
+        GatewayText.Text = gateway == "" ? "" : L.T("wifi.gateway") + ": " + gateway;
+        PortalHint.Visibility = limited ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     void OnReply(JsonObject o) => Dispatcher.BeginInvoke(() =>
     {
@@ -43,7 +115,7 @@ public partial class WifiWindow : Window
         if (error == "password needed")
         {
             _expanded = (string?)o["ssid"];
-            if (A.Service.Last is { } last) Render(last);
+            if (A.Service.CurrentState is { } state) Render(state);
             return;
         }
         ShowError(error == "needs concurrent mode" ? L.T("wifi.needConcurrent") : error);
@@ -80,21 +152,22 @@ public partial class WifiWindow : Window
         _ => s,
     };
 
-    static (string Ip, string Gateway) Address()
+    static (string Ip, string Gateway, bool Limited) Address()
     {
         foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
         {
-            if (n.Name != "nekodrop") continue;
+            if (n.Name != "nekodrop" || n.OperationalStatus != OperationalStatus.Up) continue;
             var p = n.GetIPProperties();
             var ip = p.UnicastAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork)?.Address.ToString() ?? "";
             var gw = p.GatewayAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork)?.Address.ToString() ?? "";
-            return (ip, gw);
+            return (ip, gw, WifiPortal.HasLimitedAccess(n.Id));
         }
-        return ("", "");
+        return ("", "", false);
     }
 
     internal void Render(JsonObject o)
     {
+        if (_closed) return;
         var wifi = (string?)o["wifi"] ?? "";
         var ssid = (string?)o["ssid"] ?? "";
         var radio = (string?)o["radio"] ?? "";
@@ -106,22 +179,17 @@ public partial class WifiWindow : Window
         NotConcurrent.Visibility = concurrent ? Visibility.Collapsed : Visibility.Visible;
         Concurrent.Visibility = concurrent ? Visibility.Visible : Visibility.Collapsed;
 
-        var portal = A.Model.Portal;
-        PortalNotice.Visibility = portal != "" && connected && portal == ssid ? Visibility.Visible : Visibility.Collapsed;
-        PortalTitle.Text = L.F("wifi.portal.title", portal);
+        SetConnectedSsid(WifiPortal.ConnectedSsid(o));
 
         // The current connection: the design's card with an accent stripe when connected.
         var stateBrush = "Text2";
         if (connected)
         {
-            var (ip, gw) = Address();
             var sec = SecurityText((string?)(o["networks"] as JsonArray)?.OfType<JsonObject>()
                 .FirstOrDefault(n => (string?)n["ssid"] == ssid)?["security"] ?? "");
             StateTitle.Text = ssid;
             StateDetail.Text = L.T("wifi.connected") + (sec == "" ? "" : " · " + sec);
             stateBrush = "Success";
-            IpText.Text = ip == "" ? L.T("wifi.gettingAddress") : "IP: " + ip;
-            GatewayText.Text = gw == "" ? "" : L.T("wifi.gateway") + ": " + gw;
         }
         else if (ssid != "" && wifi != "")
         {
@@ -257,7 +325,7 @@ public partial class WifiWindow : Window
             else
             {
                 _expanded = _expanded == ssid ? null : ssid;
-                if (A.Service.Last is { } last) Render(last);
+                if (A.Service.CurrentState is { } state) Render(state);
             }
         };
         box.Child = stack;
@@ -325,8 +393,19 @@ public partial class WifiWindow : Window
 
     void Portal_Click(object sender, RoutedEventArgs e)
     {
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://www.msftconnecttest.com/redirect") { UseShellExecute = true }); }
-        catch (Exception) { }
+        if (_connectedSsid.Length == 0 || A.Service.CurrentState is not { } state || WifiPortal.ConnectedSsid(state) != _connectedSsid) return;
+        try
+        {
+            using var browser = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(PortalUrl) { UseShellExecute = true });
+            PortalFallback.Visibility = Visibility.Collapsed;
+        }
+        catch (Exception)
+        {
+            PortalUrlText.Text = PortalUrl;
+            PortalFallback.Visibility = Visibility.Visible;
+            PortalUrlText.Focus();
+            PortalUrlText.SelectAll();
+        }
     }
 
     void Close_Click(object sender, RoutedEventArgs e) => Close();

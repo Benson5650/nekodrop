@@ -14,7 +14,7 @@
 | Update check | On by default; turn off in *Settings → Updates* | GitHub (`api.github.com`, `github.com`) | A normal HTTPS request for the release list; no personal data |
 | Contacts Only with Apple ID (experimental) | Only when you sign in with your Apple ID | Apple (`gsa.apple.com` and related Apple sign-in services); Apple's own iCloud for Windows installer is downloaded once from `apple.com` | Your Apple ID and password go to Apple only, as in Apple's own apps. Your credentials and certificate stay on this PC |
 | Link previews | When you receive a web link by AirDrop | The site in that link (for example YouTube or Bilibili) | A request for the page's title and thumbnail |
-| Internet check | While nekodrop manages Wi-Fi | Microsoft's connectivity test (`msftconnecttest.com`), as Windows itself does | A plain HTTP request |
+| Wi-Fi web sign-in | You click **Open sign-in page** in the Wi-Fi window | Your browser opens `http://www.msftconnecttest.com/redirect` | An HTTP request from your browser that the network can redirect to its sign-in page |
 | Wi-Fi | Concurrent mode | The Wi-Fi network you choose | Normal network traffic |
 
 The **diagnostic report** (Start menu → *nekodrop - report*) is made on your PC and is never uploaded by nekodrop. It replaces SSIDs, MAC and IP addresses and user/computer names with placeholders; you decide whether to post it.
@@ -31,7 +31,7 @@ Logs stay on your PC (`C:\ProgramData\nekodrop`, `%LocalAppData%\nekodrop`). Uni
 | 检查更新 | 默认开启，可在 *设置 → 更新* 关闭 | GitHub（`api.github.com`、`github.com`） | 普通的 HTTPS 版本列表请求，不含个人信息 |
 | 仅限联系人 / Apple ID（实验性） | 只在你登录 Apple ID 时 | Apple（`gsa.apple.com` 等 Apple 登录服务）；会从 `apple.com` 下载一次 Apple 官方的 iCloud for Windows 安装包 | Apple ID 和密码只发给 Apple，和 Apple 自家应用一样；凭据和证书只保存在本机 |
 | 链接预览 | 通过 AirDrop 收到网页链接时 | 该链接所在网站（例如 YouTube、哔哩哔哩） | 获取页面标题和缩略图的请求 |
-| 联网检测 | nekodrop 管理 Wi-Fi 时 | 微软的联网检测地址（`msftconnecttest.com`），和 Windows 自己的做法一样 | 普通 HTTP 请求 |
+| Wi-Fi 网页登录 | 你在 Wi-Fi 窗口点击 **打开登录页** 时 | 浏览器打开 `http://www.msftconnecttest.com/redirect` | 浏览器发出 HTTP 请求，所在网络可将它重定向到登录页面 |
 | Wi-Fi | 同时连 Wi-Fi（Concurrent）模式 | 你选择连接的 Wi-Fi 网络 | 正常的上网流量 |
 
 **诊断报告**（开始菜单 → *nekodrop - report*）在本机生成，nekodrop 不会上传。SSID、MAC、IP 地址和用户名、计算机名都会替换成占位符，是否发布由你决定。

@@ -425,8 +425,8 @@ public static class L
         ["wifi.sec.open"] = ("开放", "Open"),
         ["wifi.sec.owe"] = ("增强型开放（OWE）", "Enhanced Open (OWE)"),
         ["wifi.sec.enterprise"] = ("企业（802.1X）", "Enterprise (802.1X)"),
-        ["wifi.portal.title"] = ("{0} 需要登录", "{0} needs you to sign in"),
-        ["wifi.portal.body"] = ("已在浏览器中打开登录页面。", "The sign-in page is open in your browser."),
+        ["wifi.portal.hint"] = ("此网络可能需要网页登录。", "This network may require web sign-in."),
+        ["wifi.portal.openFailed"] = ("登录页未能打开。请将下方网址复制到浏览器中。", "The sign-in page could not open. Copy this address into your browser."),
 
         // Settings
         ["set.title"] = ("nekodrop 设置", "nekodrop settings"),
