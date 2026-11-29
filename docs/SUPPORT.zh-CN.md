@@ -12,9 +12,25 @@
 | nekodrop 连上 Wi-Fi 后 AirDrop 就不行了 | 路由器的 5 GHz 信道和 AirDrop（44 或 149）不一样：打开 *设置 → 实验性功能 →「Wi-Fi 和 AirDrop 不在同一信道时按苹果的方式分时」*；电脑插着网线的话，也可以在 nekodrop 里断开 Wi-Fi（[#35](../../../issues/35)） |
 | iPhone 上出现两个电脑 | 之前运行留下的缓存记录，在 iPhone 上把 AirDrop 关掉再打开 |
 | 没网 | 托盘 → **Wi-Fi…**，确认已连接。网络可能需要网页登录，或者是纯 WPA3 / 企业网（见上表） |
+| 打开 FlClash 或 mihomo 的 TUN 后网页连不上 | [将出站网卡设为 nekodrop](#flclash-与-mihomo-tun) |
 | Windows 的 Wi-Fi 图标没了 | 同时模式下是正常的：网卡归 nekodrop 管。用 **Wi-Fi…**，或者切到“按需” |
 | 同时模式下某些软件或游戏登录不了、不显示二维码 | 有些软件要求系统里有 Windows 的无线网卡，而同时模式下没有（nekodrop 的网卡是有线类型）。用这类软件时请切到“按需”（[#33](../../../issues/33)） |
 | 其他问题 | 提 [Issue](../../../issues)，并附上[诊断报告](#反馈问题诊断报告) |
+
+### FlClash 与 mihomo TUN
+
+如果 FlClash 或 mihomo 已成功启动 TUN，但原本能打开的网站连不上了，请检查出站网卡。在「同时联网和 AirDrop」模式下，如果只通过 nekodrop 上网，客户端自动选择网卡时可能跳过它的 TAP 接口。先关闭 TUN，在 PowerShell 中运行以下命令，从 `InterfaceAlias` 一列找到 nekodrop 网卡的名称。
+
+```powershell
+Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Format-Table InterfaceAlias, NextHop
+```
+
+如果默认路由列表里没有这块网卡，先在 nekodrop 的 **Wi-Fi…** 窗口检查连接。
+
+- 使用 **Windows 版 FlClash（v0.9.5）** 时，在 **网络 → 选项** 中将 **出站网卡** 设为 **自定义**，在 **网卡名称** 中填入上面查到的名称（通常是 `nekodrop`）。
+- 使用 **mihomo** 时，将 `interface-name: "nekodrop"` 写在当前 YAML 配置的顶层，网卡名称以上一步的结果为准，然后重新加载配置。[mihomo 出站接口设置](https://wiki.metacubex.one/config/general/#outbound-interface)
+
+手动指定的出站网卡优先于 `tun.auto-detect-interface`。打开 TUN，再次访问刚才的网站。以后改用其他网卡上网时，恢复原来的出站网卡设置（如果是新加的 YAML 配置行，删除该行），然后重新加载客户端配置。
 
 ## 出问题了？一键回退
 

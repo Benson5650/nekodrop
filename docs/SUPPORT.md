@@ -12,9 +12,25 @@ English · [简体中文](SUPPORT.zh-CN.md) · [Back to README](../README.en.md)
 | AirDrop stops working once nekodrop joins Wi-Fi | The router's 5 GHz channel differs from AirDrop's (44 or 149): turn on *Settings → Experimental → Time sharing when Wi-Fi and AirDrop use different channels*, or disconnect Wi-Fi in nekodrop if the PC is wired ([#35](../../../issues/35)) |
 | The PC shows up twice on the iPhone | A cached record from an earlier run. Toggle AirDrop on the iPhone |
 | No internet | Tray → **Wi-Fi…**: check you're connected. The network may need a sign-in page or be WPA3-only/802.1X (see above) |
+| Sites stop loading when you enable FlClash or mihomo TUN | [Select the nekodrop outbound interface](#flclash-and-mihomo-tun) |
 | The Windows Wi-Fi icon disappeared | Expected in *together* mode: nekodrop owns the card. Use **Wi-Fi…**, or switch to *on demand* |
 | An app or game refuses to log in / shows no QR code in *together* mode | Some apps want to see a Windows Wi-Fi adapter, and in *together* mode there is none (nekodrop's adapter is a wired-type one). Switch to *on demand* for those apps ([#33](../../../issues/33)) |
 | Something else | Open an [issue](../../../issues) with the [diagnostic report](#reporting-a-problem-the-diagnostic-report) |
+
+### FlClash and mihomo TUN
+
+If FlClash or mihomo starts TUN successfully but sites that worked with TUN off stop loading, check the outbound interface. In *Wi-Fi and AirDrop together* mode, nekodrop may be your only internet connection, and automatic interface selection can skip its TAP adapter. With TUN off, run this in PowerShell and look for the nekodrop adapter in the `InterfaceAlias` column.
+
+```powershell
+Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Format-Table InterfaceAlias, NextHop
+```
+
+If the adapter has no default route, check the connection in nekodrop’s **Wi-Fi…** window first.
+
+- In **FlClash for Windows (v0.9.5)**, open **Network → Options**, set **Outbound interface** to **Custom** and enter the alias in **Interface name** (normally `nekodrop`).
+- In **mihomo**, set `interface-name: "nekodrop"` at the top level of the active YAML configuration, using the alias shown above. Reload the configuration. [mihomo outbound interface setting](https://wiki.metacubex.one/en/config/general/#outbound-interface)
+
+An explicit outbound interface takes precedence over `tun.auto-detect-interface`. Enable TUN and retry the same site. When you switch to another internet connection, restore the previous interface setting (remove the YAML entry if you added it) and reload the client configuration.
 
 ## Something went wrong? One-click restore
 
