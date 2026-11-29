@@ -34,15 +34,25 @@ try {
   [void][Windows.Devices.Bluetooth.Advertisement.BluetoothLEManufacturerData, Windows.Devices.Bluetooth.Advertisement, ContentType = WindowsRuntime]
   Add-Type -AssemblyName System.Runtime.WindowsRuntime
 
-  # PowerShell cannot call into the list an advertisement keeps its sections
-  # in, so that one call is compiled.
-  $metadata = "$env:windir\System32\WinMetadata"
-  $compiler = New-Object System.CodeDom.Compiler.CompilerParameters
-  $compiler.GenerateInMemory = $true
-  $compiler.ReferencedAssemblies.AddRange([string[]]@(
-    [Reflection.Assembly]::Load('System.Runtime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a').Location,
-    "$metadata\Windows.Devices.winmd", "$metadata\Windows.Foundation.winmd"))
-  Add-Type -CompilerParameters $compiler -TypeDefinition @'
+  # CodeDOM and csc both use temporary files even when compiling in memory.
+  $localAppData = [Environment]::GetFolderPath('LocalApplicationData')
+  if (-not $localAppData) { throw 'Local AppData is unavailable for beacon compilation' }
+  $compileDir = Join-Path $localAppData ('nekodrop-beacon-compile-' + [Guid]::NewGuid().ToString('N'))
+  [void][IO.Directory]::CreateDirectory($compileDir)
+  $originalTemp = $env:TEMP
+  $originalTmp = $env:TMP
+  try {
+    $env:TEMP = $env:TMP = $compileDir
+    # PowerShell cannot call into the list an advertisement keeps its sections
+    # in, so that one call is compiled.
+    $metadata = "$env:windir\System32\WinMetadata"
+    $compiler = New-Object System.CodeDom.Compiler.CompilerParameters
+    $compiler.GenerateInMemory = $true
+    $compiler.TempFiles = [System.CodeDom.Compiler.TempFileCollection]::new($compileDir)
+    $compiler.ReferencedAssemblies.AddRange([string[]]@(
+      [Reflection.Assembly]::Load('System.Runtime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a').Location,
+      "$metadata\Windows.Devices.winmd", "$metadata\Windows.Foundation.winmd"))
+    Add-Type -CompilerParameters $compiler -TypeDefinition @'
 using Windows.Devices.Bluetooth.Advertisement;
 public static class AirDropBeacon {
   public static void Add(BluetoothLEAdvertisementPublisher publisher, BluetoothLEManufacturerData data) {
@@ -51,17 +61,18 @@ public static class AirDropBeacon {
 }
 '@
 
-  # Why Windows aborted the advertisement. Compiled on its own: if this cannot
-  # be built, only the reason is lost, the beacon still runs.
-  $watch = $false
-  try {
-    $compiler2 = New-Object System.CodeDom.Compiler.CompilerParameters
-    $compiler2.GenerateInMemory = $true
-    $compiler2.ReferencedAssemblies.AddRange([string[]]@(
-      [Reflection.Assembly]::Load('System.Runtime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a').Location,
-      [Reflection.Assembly]::Load('System.Runtime.InteropServices.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a').Location,
-      "$metadata\Windows.Devices.winmd", "$metadata\Windows.Foundation.winmd"))
-    Add-Type -CompilerParameters $compiler2 -TypeDefinition @'
+    # Why Windows aborted the advertisement. Compiled on its own: if this cannot
+    # be built, only the reason is lost, the beacon still runs.
+    $watch = $false
+    try {
+      $compiler2 = New-Object System.CodeDom.Compiler.CompilerParameters
+      $compiler2.GenerateInMemory = $true
+      $compiler2.TempFiles = [System.CodeDom.Compiler.TempFileCollection]::new($compileDir)
+      $compiler2.ReferencedAssemblies.AddRange([string[]]@(
+        [Reflection.Assembly]::Load('System.Runtime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a').Location,
+        [Reflection.Assembly]::Load('System.Runtime.InteropServices.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a').Location,
+        "$metadata\Windows.Devices.winmd", "$metadata\Windows.Foundation.winmd"))
+      Add-Type -CompilerParameters $compiler2 -TypeDefinition @'
 using Windows.Devices.Bluetooth.Advertisement;
 public static class AirDropBeaconWatch {
   public static string Error = "";
@@ -73,8 +84,13 @@ public static class AirDropBeaconWatch {
   }
 }
 '@
-    $watch = $true
-  } catch { }
+      $watch = $true
+    } catch { }
+  } finally {
+    $env:TEMP = $originalTemp
+    $env:TMP = $originalTmp
+    try { [IO.Directory]::Delete($compileDir, $true) } catch { }
+  }
 
   # Type 5 (AirDrop), 18 bytes: eight zeros, version 1, four two-byte hashes
   # of the sender's contact details, a zero. With an Apple ID identity the
