@@ -36,6 +36,22 @@ jobs:
           $out = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File installer\airdrop-beacon.ps1 -DryRun
           "$out"
           if ("$out" -notmatch '^would advertise \d+ bytes$') { throw "beacon dry run: $out" }
+          $restrictedTemp = Join-Path $env:RUNNER_TEMP ("nekodrop-beacon-test-" + [Guid]::NewGuid().ToString('N'))
+          [void][IO.Directory]::CreateDirectory($restrictedTemp)
+          $originalTemp = $env:TEMP
+          $originalTmp = $env:TMP
+          try {
+            $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            & icacls.exe $restrictedTemp /deny "*$($sid):(WD,AD)" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "could not restrict beacon test TEMP" }
+            $env:TEMP = $env:TMP = $restrictedTemp
+            $out = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File installer\airdrop-beacon.ps1 -DryRun
+            if ("$out" -notmatch '^would advertise \d+ bytes$') { throw "beacon dry run with restricted TEMP: $out" }
+          } finally {
+            $env:TEMP = $originalTemp
+            $env:TMP = $originalTmp
+            try { [IO.Directory]::Delete($restrictedTemp, $true) } catch { }
+          }
       - name: UI snapshots (sample devices, light and dark)
         shell: pwsh
         run: |
