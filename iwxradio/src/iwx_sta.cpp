@@ -287,7 +287,10 @@ bool IwxDevice::sta_join(const StaParams &p) {
   _sta = p;
   /* Always its own PHY and binding: sharing the listener's binding left
    * authentication unanswered on a passive channel (hardware, 2026-11-17) and
-   * starved station TX on passive-flagged 5 GHz channels (flags=0xf61). */
+   * starved station TX on passive-flagged 5 GHz channels (flags=0xf61; again
+   * 2026-11-29 on an AX201: associated, but nothing it sent got anywhere).
+   * The cost: on one channel the firmware time-shares the two bindings, about
+   * 2100 frames/s and a quarter of the air time for the station. */
   _sta_shared_binding = false;
   if (!nic_lock()) return false;
   int err = 0;
@@ -860,6 +863,16 @@ bool IwxDevice::sta_rate_control() {
                                                (_sta.vht ? (1u << IWX_TLC_MNG_CH_WIDTH_80MHZ) : 0u));
     c.flags = htole16(IWX_TLC_MNG_CFG_FLAGS_STBC_MSK);
   }
+  /* The longest MPDU the AP takes (iwlwifi rs_fw_get_max_amsdu_len): VHT
+   * Capabilities bits 0-1, else HT Capabilities bit 11. */
+  uint16_t max_mpdu = 0;
+  if (_sta.vht || _sta.he) {
+    static const uint16_t vht_mpdu[4] = {3895, 7991, 11454, 3895};
+    max_mpdu = vht_mpdu[_sta.ap_vht_cap & 3];
+  } else if (_sta.ht) {
+    max_mpdu = (_sta.ap_ht_cap & 0x0800) ? 7935 : 3839;
+  }
+  c.max_mpdu_len = htole16(max_mpdu);
   const uint32_t id = iwx_cmd_id(IWX_TLC_MNG_CONFIG_CMD, IWX_DATA_PATH_GROUP, 0);
   const uint8_t ver = cmd_version(IWX_DATA_PATH_GROUP, IWX_TLC_MNG_CONFIG_CMD);
   if (use_mld() && ver != 4) {
@@ -882,6 +895,7 @@ bool IwxDevice::sta_rate_control() {
     v3.ht_rates[0][0] = c.ht_rates[0][0];
     v3.ht_rates[1][0] = c.ht_rates[1][0];
     v3.sgi_ch_width_supp = c.sgi_ch_width_supp;
+    v3.max_mpdu_len = c.max_mpdu_len;
     err = send_cmd(id, &v3, sizeof(v3), false, nullptr);
   }
   nic_unlock();

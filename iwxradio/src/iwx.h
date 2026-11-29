@@ -451,6 +451,7 @@ private:
        _sta_assoc = false, _sta_tlc = false, _sta_session_prot = false, _sta_mfp = false,
        _sta_paused = false;
   unsigned _sta_pause_dropped = 0;
+  unsigned _tlc_notif_logged = 0;
   uint64_t _sta_tx_media_us = 0, _sta_tx_retries = 0, _sta_tx_rts_fail = 0, _sta_ring_full = 0;
   uint16_t _sta_aid = 0;
   uint8_t _sta_dtim = 1, _sta_ba_tids = 0, _sta_gtk_mask = 0, _sta_igtk_id = 0;

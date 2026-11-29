@@ -3115,6 +3115,16 @@ void IwxDevice::handle_packet(const uint8_t *raw, size_t len) {
   case IWX_TX_CMD:
     handle_tx_resp(payload, plen, static_cast<unsigned>(idx));
     break;
+  /* Rate control's update (iwlwifi rs_fw_rate_notif): logged for the first
+   * few, with the A-MSDU size and TIDs it allows. */
+  case IWX_WIDE_ID(IWX_DATA_PATH_GROUP, IWX_TLC_MNG_UPDATE_NOTIF):
+    if (plen >= sizeof(iwx_tlc_update_notif) && _tlc_notif_logged < 3) {
+      _tlc_notif_logged++;
+      const auto *n = reinterpret_cast<const iwx_tlc_update_notif *>(payload);
+      _log("station: rate control update: flags " + hex(le32toh(n->flags)) + ", rate " + hex(le32toh(n->rate)) +
+           ", A-MSDU " + std::to_string(le32toh(n->amsdu_size)) + " bytes on TIDs " + hex(le32toh(n->amsdu_enabled)));
+    }
+    break;
   case IWX_ALIVE: {
     if (plen == sizeof(iwx_alive_resp_v4)) {
       const auto *r = reinterpret_cast<const iwx_alive_resp_v4 *>(payload);
