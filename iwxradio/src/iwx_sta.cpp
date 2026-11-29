@@ -287,10 +287,12 @@ bool IwxDevice::sta_join(const StaParams &p) {
   _sta = p;
   /* Always its own PHY and binding: sharing the listener's binding left
    * authentication unanswered on a passive channel (hardware, 2026-11-17) and
-   * starved station TX on passive-flagged 5 GHz channels (flags=0xf61; again
-   * 2026-11-29 on an AX201: associated, but nothing it sent got anywhere).
-   * The cost: on one channel the firmware time-shares the two bindings, about
-   * 2100 frames/s and a quarter of the air time for the station. */
+   * starved station TX on passive-flagged 5 GHz channels (flags=0xf61). A
+   * 2026-11-29 retry on an AX201 associated; its throughput test was not
+   * valid (source-bound sockets on a host forwarding between adapters), so
+   * sharing is still unproven. The cost of not sharing: on one channel the
+   * firmware time-shares the two bindings, about 2100 frames/s and a quarter
+   * of the air time for the station. */
   _sta_shared_binding = false;
   if (!nic_lock()) return false;
   int err = 0;
