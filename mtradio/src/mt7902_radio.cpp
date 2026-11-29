@@ -555,6 +555,7 @@ int Mt7902::queue_frame(const uint8_t *frame, size_t len, uint32_t txd[8]) {
   MemoryBarrier();
   d->ctrl = static_cast<uint32_t>(kTxdSize + sizeof(HwTxp)) << kDescSdLen0Shift | kDescLastSec0;
   r.head = (r.head + 1) % r.n;
+  _tx_slots[token].in_use = true;
   _tx_free_slots.pop_back();
   if (_tx_batch) {
     _tx_dirty = true;
@@ -587,11 +588,9 @@ void Mt7902::handle_tx_free(const uint8_t *data, size_t len) { /* mt7921_mac_tx_
     }
     const uint16_t msdu = static_cast<uint16_t>((v >> 16) & 0x7fff);
     const unsigned stat = (v >> 13) & 3, tries = v & 0x1fff;
-    if (msdu < _tx_slots.size()) {
-      bool already = false;
-      for (uint16_t s : _tx_free_slots) already |= s == msdu;
-      if (!already) _tx_free_slots.push_back(msdu);
-    }
+    if (msdu >= _tx_slots.size() || !_tx_slots[msdu].in_use) continue;
+    _tx_slots[msdu].in_use = false;
+    _tx_free_slots.push_back(msdu);
     if (_on_tx_status) _on_tx_status(msdu, stat == 0, tries);
   }
 }

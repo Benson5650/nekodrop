@@ -135,6 +135,8 @@ void MtStation::sta_leave() {
   _ptk.clear();
   for (auto &k : _gtk) k.clear();
   _held.clear();
+  // TX-free reports can still arrive after station removal. The device owns
+  // each slot until firmware completes it or the radio shuts down.
   _inflight.clear();
   _null_token = -1;
   for (auto &q : _reorder) q = Reorder{};
@@ -150,7 +152,7 @@ int MtStation::sta_transmit(const uint8_t *frame, size_t len, const TxRate &rate
   std::vector<uint8_t> f(frame, frame + len);
   const bool unicast_data = (f[0] & 0x0c) == 0x08 && !(f[4] & 1);
   const bool plain_data = f[0] == 0x08;
-  const bool qos_data = f[0] == 0x88;
+  const bool qos_data = f[0] == 0x88 && len >= 26;
   /* Data at the firmware's rate goes through the AP's STA record, which
    * takes QoS data: TID 0, best effort. WifiStation already builds unicast
    * data as QoS (0x88) when block_ack is enabled, so accept both 0x08 and
@@ -162,6 +164,9 @@ int MtStation::sta_transmit(const uint8_t *frame, size_t len, const TxRate &rate
       f[0] = 0x88;
       const uint8_t qos[2] = {0, 0};
       f.insert(f.begin() + 24, qos, qos + 2);
+    } else {
+      f[24] = 0;
+      f[25] = 0;
     }
     _qos_seq = static_cast<uint16_t>((_qos_seq + 1) & 0xfff);
     f[22] = static_cast<uint8_t>((f[22] & 0x0f) | (_qos_seq << 4));

@@ -456,8 +456,8 @@ void Mt7902::handle_mt7925_rx(const std::vector<uint8_t> &buf) {
         const uint16_t token = static_cast<uint16_t>((word >> shift) & kNoToken);
         if (token == kNoToken) continue;
         --remaining;
-        if (token >= _tx_slots.size() ||
-            std::find(_tx_free_slots.begin(), _tx_free_slots.end(), token) != _tx_free_slots.end()) continue;
+        if (token >= _tx_slots.size() || !_tx_slots[token].in_use) continue;
+        _tx_slots[token].in_use = false;
         _tx_free_slots.push_back(token);
         if (_on_tx_status) _on_tx_status(token, status == 0, tries);
       }
