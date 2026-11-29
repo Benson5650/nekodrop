@@ -76,6 +76,7 @@ private:
   size_t _part = SIZE_MAX;       /* page being packed with small buffers */
   size_t _part_used = 0;
   size_t _used_pages = 0;
+  uint64_t _below = 0;
 };
 
 bool enable_lock_memory_privilege();

@@ -604,6 +604,9 @@ public:
         });
       }
       if (_pipe.connected()) _pipe.flush_send();
+      if (_dev.tx_slots_free() < 16) _dev.poll();
+      // A timeout cannot release a DMA buffer. Reset the radio if TX-free
+      // reports stop returning and we can no longer queue work.
       if (_dev.tx_slots_free() == 0) {
         if (_stalled_since == Clock::time_point{}) _stalled_since = Clock::now();
         else if (Clock::now() - _stalled_since > std::chrono::seconds(3) && !g_card_dead) {
@@ -833,19 +836,28 @@ private:
     }
     _here_last_us = t;
     if (want == at && w == _dev.width_mhz() && !_move_failed) {
+      if (_ps_asked) {
+        _ps_asked = false;
+        if (at_router && _sta_dev->associated() && _sta && _sta->state() == WifiStation::State::Running)
+          _sta_dev->send_null(false);
+      }
       if (_sta) _sta_dev->on_channel(at_router);
       return 0;
     }
-    /* Leaving the router: it holds our frames once it knows we sleep. */
+    /* Leaving the router: hold new frames so PLE SRAM drains before switching,
+     * and tell the AP we sleep so it buffers downlink frames while we're away. */
     const bool running = _sta && _sta->state() == WifiStation::State::Running;
     if (want != at && at_router && _sta_dev->associated() && running) {
       if (!_ps_asked) {
+        _sta_dev->on_channel(false);
         _sta_dev->send_null(true);
         _ps_asked = true;
         _ps_at = Clock::now();
         return 1;
       }
-      if (_sta_dev->null_pending() && Clock::now() - _ps_at < std::chrono::milliseconds(8)) return 0;
+      if ((_sta_dev->inflight_count() > 0 || _sta_dev->null_pending()) &&
+          Clock::now() - _ps_at < std::chrono::milliseconds(8))
+        return 0;
     }
     _ps_asked = false;
     if (_sta) _sta_dev->on_channel(false);
@@ -1813,30 +1825,6 @@ private:
       }
     }
     _dev.poll();
-    unsigned reclaimed = 0, requeued = 0;
-    const auto now = Clock::now();
-    for (auto it = _inflight_wcid.begin(); it != _inflight_wcid.end();) {
-      const unsigned tok = it->first;
-      it = _inflight_wcid.erase(it);
-      auto inf = _inflight.find(tok);
-      if (inf != _inflight.end()) {
-        if (inf->second && _mt7925_unicast_inflight > 0) --_mt7925_unicast_inflight;
-        _inflight.erase(inf);
-      }
-      _ladder_tokens.erase(tok);
-      _retry_tokens.erase(tok);
-      _trace_tokens.erase(tok);
-      _dev.reclaim_token(static_cast<uint16_t>(tok));
-      ++reclaimed;
-      if (auto cand = _retry_candidates.extract(tok)) {
-        if (cand.mapped().attempts_left && now < cand.mapped().expires &&
-            !_tcp_acks.is_outbound_acked(cand.mapped().bytes.data(), cand.mapped().bytes.size()) &&
-            _window_retry_queue.size() < kMaxWindowRetryQueue) {
-          _window_retry_queue.push_front(std::move(cand.mapped()));
-          ++requeued;
-        }
-      }
-    }
     for (Peer &p : _peers) {
       p.tx_ba = false;
       p.addba_pending = false;
@@ -1844,8 +1832,8 @@ private:
       p.bulk_frames = 0;
       p.sta_ok = _dev.sta_add(p.wcid, p.addr.data(), p.caps);
     }
-    say("recovered stalled WCID TX queue: reclaimed %u tokens, requeued %u frames (inflight=%u, free=%u)",
-        reclaimed, requeued, _mt7925_unicast_inflight, _dev.tx_slots_free());
+    say("reset stalled WCID TX queues (inflight=%u, free=%u)",
+        _mt7925_unicast_inflight, _dev.tx_slots_free());
   }
 
   void maintain_peers(uint64_t t, bool queue_empty) {
@@ -1862,11 +1850,9 @@ private:
         _unicast_stall_since_us = t;
       } else if (!_unicast_ba_reset_done && t - _unicast_stall_since_us >= 350000ull) {
         _unicast_ba_reset_done = true;
-        say("TX BA queue stalled (%u inflight, %s); flushing WCID & reclaiming tokens",
+        say("TX BA queue stalled (%u inflight, %s); flushing WCID",
             _mt7925_unicast_inflight, _dev.tx_ring_state().c_str());
         recover_stalled_peers();
-        _unicast_stall_since_us = 0;
-        _unicast_ba_reset_done = false;
       } else if (t - _unicast_stall_since_us >= 2500000ull && !g_card_dead) {
         say("TX unicast queue wedged (%u inflight for 2.5 s, %s); restarting radio",
             _mt7925_unicast_inflight, _dev.tx_ring_state().c_str());

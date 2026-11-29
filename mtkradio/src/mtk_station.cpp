@@ -147,12 +147,19 @@ int MtkStation::sta_transmit(const uint8_t *frame, size_t len, const TxRate &rat
   std::vector<uint8_t> f(frame, frame + len);
   const bool unicast_data = (f[0] & 0x0c) == 0x08 && !(f[4] & 1);
   /* Data at firmware rate goes through the AP's STA record as QoS data (TID 0). */
+  const bool plain_data = f[0] == 0x08;
+  const bool qos_data = f[0] == 0x88 && len >= 26;
   const bool fw =
-      _fw_sta && rate.kind == TxRate::Auto && f[0] == 0x08 && (f[1] & 0x03) == 0x01 && unicast_data;
+      _fw_sta && rate.kind == TxRate::Auto && (plain_data || qos_data) && (f[1] & 0x03) == 0x01 && unicast_data;
   if (fw) {
-    f[0] = 0x88;
-    const uint8_t qos[2] = {0, 0};
-    f.insert(f.begin() + 24, qos, qos + 2);
+    if (plain_data) {
+      f[0] = 0x88;
+      const uint8_t qos[2] = {0, 0};
+      f.insert(f.begin() + 24, qos, qos + 2);
+    } else {
+      f[24] = 0;
+      f[25] = 0;
+    }
     _qos_seq = static_cast<uint16_t>((_qos_seq + 1) & 0xfff);
     f[22] = static_cast<uint8_t>((f[22] & 0x0f) | (_qos_seq << 4));
     f[23] = static_cast<uint8_t>(_qos_seq >> 4);

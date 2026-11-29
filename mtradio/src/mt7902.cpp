@@ -535,11 +535,7 @@ bool Mt7902::mcu_send(const Command &cmd, const void *data, size_t len, bool wai
         return true;
       }
     }
-    if (_probe_mt7925) {
-      if (_on_event) _on_event(frame.data(), frame.size());
-    } else {
-      handle_rx(frame);
-    }
+    handle_rx(frame);
   }
   if (!log_timeout) return false;
   log(format("%s: no answer to MCU command %s%02x/%02x (seq %u); WM ring cpu %u dma %u, event ring cpu %u dma %u tail %u",

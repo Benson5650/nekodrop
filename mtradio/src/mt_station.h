@@ -69,6 +69,7 @@ public:
    * AP's channel (it holds our frames), false on coming back. Token or -1. */
   int send_null(bool sleep);
   bool null_pending() const { return _null_token >= 0; }
+  unsigned inflight_count() const { return static_cast<unsigned>(_inflight.size()); }
 
   /* A frame from the AP. Frames for WifiStation come out of take(), in
    * order: protected ones opened, the CCMP header in place and no MIC, with

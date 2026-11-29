@@ -6,6 +6,7 @@
  * patch and RAM firmware download. No interrupts: the rings are polled. */
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -121,12 +122,6 @@ public:
   /* Test knobs for transmit(): -1 keeps the default. */
   int force_no_ack = -1, force_altx = -1, force_bw = -1;
   unsigned tx_slots_free() const { return static_cast<unsigned>(_tx_free_slots.size()); }
-  void reclaim_token(uint16_t token) {
-    if (token < _tx_slots.size() &&
-        std::find(_tx_free_slots.begin(), _tx_free_slots.end(), token) == _tx_free_slots.end()) {
-      _tx_free_slots.push_back(token);
-    }
-  }
   void set_tx_batch(bool on) {
     _tx_batch = on;
     if (!on) flush_tx();
@@ -268,6 +263,7 @@ private:
   int queue_frame(const uint8_t *frame, size_t len, uint32_t txd[8]);
   struct TxSlot {
     DmaBuf page; /* TXD + TXP at 0, the frame at kTxFrameOffset */
+    bool in_use = false;
   };
   std::vector<TxSlot> _tx_slots;
   std::vector<uint16_t> _tx_free_slots;

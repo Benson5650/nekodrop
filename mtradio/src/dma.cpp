@@ -47,41 +47,48 @@ DmaPool::~DmaPool() {
 
 /* Batches of pages from Windows until `pages` of them lie below `below`;
  * the rest stay held while looking (so Windows hands out new ones) and are
- * returned at the end. On freshly booted 16-64 GiB PCs, Windows' free list
- * starts above 4 GiB, so a fixed 2 GiB cap misses low pages (matching
- * mtkradio/src/mtk_dma.cpp #87): scan up to 85% of available RAM with
- * adaptive batch sizing and up to 3 attempts. */
+ * returned at the end. On freshly booted 32-128 GiB PCs, Windows hands out
+ * highest PFNs first, so virtually all >= 4 GiB free RAM may precede the
+ * < 4 GiB region; keep probing until only a small OS reserve remains. */
 static std::vector<ULONG_PTR> lock_pages_below(size_t pages, size_t min_pages, uint64_t below) {
+  constexpr size_t kMaxBatch = 65536; /* 256 MiB */
+  constexpr size_t kMinBatch = 1024;  /* 4 MiB */
+  constexpr uint64_t kOsReserveBytes = 256ULL << 20;
   const ULONG_PTR limit = static_cast<ULONG_PTR>(below / DmaPool::kPageBytes);
-  MEMORYSTATUSEX ms{};
-  ms.dwLength = sizeof(ms);
-  size_t max_high_pages = 524288; /* 2 GiB fallback */
-  if (GlobalMemoryStatusEx(&ms) && ms.ullAvailPhys > (512ULL << 20)) {
-    const size_t avail_85 = static_cast<size_t>((ms.ullAvailPhys * 85 / 100) / DmaPool::kPageBytes);
-    if (avail_85 > max_high_pages) max_high_pages = avail_85;
-  }
-
-  constexpr size_t kMaxBatch = 65536; /* 256 MiB initial batch */
-  constexpr size_t kMinBatch = 1024;  /* 4 MiB fallback batch */
-  std::vector<ULONG_PTR> batch(kMaxBatch);
   std::vector<ULONG_PTR> low, high;
   low.reserve(pages);
 
+  const uint64_t avail0 = DmaPool::available_bytes();
+  if (avail0 > kOsReserveBytes) {
+    high.reserve(static_cast<size_t>((avail0 - kOsReserveBytes) / DmaPool::kPageBytes));
+  }
+
+  std::vector<ULONG_PTR> batch(kMaxBatch);
   for (int attempt = 0; attempt < 3 && low.size() < min_pages; attempt++) {
-    if (attempt > 0) Sleep(200);
-    size_t batch_pages = kMaxBatch;
-    for (int round = 0; round < 256 && low.size() < pages; round++) {
-      ULONG_PTR got = batch_pages;
+    if (attempt > 0) Sleep(150);
+    size_t ask = kMaxBatch;
+    while (low.size() < pages) {
+      const uint64_t avail = DmaPool::available_bytes();
+      if (avail != 0 && avail <= kOsReserveBytes) break;
+      if (avail != 0) {
+        const size_t budget = static_cast<size_t>((avail - kOsReserveBytes) / DmaPool::kPageBytes);
+        if (budget == 0) break;
+        if (ask > budget) ask = std::max(kMinBatch, budget);
+      }
+      ULONG_PTR got = ask;
       if (!AllocateUserPhysicalPages(GetCurrentProcess(), &got, batch.data()) || !got) {
-        if (batch_pages > kMinBatch) {
-          batch_pages /= 2;
+        if (ask > kMinBatch) {
+          ask /= 2;
           continue;
         }
         break;
       }
-      for (ULONG_PTR j = 0; j < got; j++)
-        (batch[j] < limit && low.size() < pages ? low : high).push_back(batch[j]);
-      if (high.size() >= max_high_pages) break;
+      for (ULONG_PTR j = 0; j < got; j++) {
+        if (batch[j] < limit && low.size() < pages)
+          low.push_back(batch[j]);
+        else
+          high.push_back(batch[j]);
+      }
     }
     if (!high.empty()) {
       ULONG_PTR n = high.size();
@@ -98,6 +105,7 @@ bool DmaPool::init(size_t pages, size_t min_pages, std::string &error, uint64_t 
             "'Lock pages in memory' granted";
     return false;
   }
+  _below = below;
   std::vector<ULONG_PTR> frames;
   ULONG_PTR got = 0;
   if (below) {
@@ -134,13 +142,22 @@ bool DmaPool::grow(size_t pages, std::string &error) {
     error = "the DMA pool can only grow before it is used";
     return false;
   }
-  std::vector<ULONG_PTR> more(pages);
-  ULONG_PTR got = pages;
-  if (!AllocateUserPhysicalPages(GetCurrentProcess(), &got, more.data()) || !got) {
-    error = "no more lockable pages (" + std::to_string(GetLastError()) + ")";
-    return false;
+  std::vector<ULONG_PTR> more;
+  if (_below) {
+    more = lock_pages_below(pages, 1, _below);
+    if (more.empty()) {
+      error = "no more lockable pages below 4 GiB";
+      return false;
+    }
+  } else {
+    more.resize(pages);
+    ULONG_PTR got = pages;
+    if (!AllocateUserPhysicalPages(GetCurrentProcess(), &got, more.data()) || !got) {
+      error = "no more lockable pages (" + std::to_string(GetLastError()) + ")";
+      return false;
+    }
+    more.resize(got);
   }
-  more.resize(got);
   // Unmap the old view; the frames stay locked and join the new, larger one.
   MapUserPhysicalPages(_view, _frames.size(), nullptr);
   VirtualFree(_view, 0, MEM_RELEASE);
