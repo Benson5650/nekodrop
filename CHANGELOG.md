@@ -6,6 +6,34 @@
 
 ---
 
+## v2.4.4 (Preview / 预览版)
+
+### 中文
+
+- **AX210 / AX211 并发模式下 AirDrop 反复中断**（[#122](https://github.com/zheznanohana/nekodrop/issues/122)）：iPhone 的 AWDL 信道在 44 和 149 之间来回切时，服务每切一次就重启一次 radio，传输中途断掉、端口 8771 也会短暂绑定失败。现在对端信道要稳定 15 秒、radio 启动满 45 秒后才会跟着换信道。
+- **Arrow Lake（`8086:7740`）上的 Intel AX211 可以用了（实验性）**（[#30](https://github.com/zheznanohana/nekodrop/issues/30)）：这一代 CNVi 的 Bz MAC 配 GF 射频，以前只移植了 HR（AX203），现在加上 `iwlwifi-bz-b0-gf-a0-100` 固件和 PNVM。同一 ID 下的 Intel Wi-Fi 7（CNVi）网卡仍不支持，安装器会直接说明。
+- **诊断报告里纯数字的 Wi-Fi 名称不再误伤日期**：SSID 是「202」这类数字或符号时，以前会把日志里的日期、时间一起换成占位符，现在只替换引号里或行尾冒号后的名称；其他 SSID 只在前后不是字母数字时替换。
+- **一键回退在安全模式下可用**（[#72](https://github.com/zheznanohana/nekodrop/issues/72)）：`restore.cmd` 改用 `fltmc` 判断管理员权限，没有参数时不再给 PowerShell 传空的 `-ArgumentList`；`restore.ps1` 在找不到网卡时也会删掉 nekodrop 的驱动包。
+- **RTL8852CE：4 GiB 以下内存不够时 radio 起不来**（[#148](https://github.com/zheznanohana/nekodrop/issues/148)）：低地址 DMA 页改为成批申请（256 MiB 起逐步减半到 4 MiB），凑够为止，同时给系统保留 256 MiB 空闲内存，最多试 2 次，和 MediaTek 后端的做法一致。
+- **华为分享**（[#146](https://github.com/zheznanohana/nekodrop/issues/146)）：被拒绝的发现记录现在会在日志里写明原因（业务类型、IP 是否一致等，不含地址），方便判断对方是不是华为分享设备。Quick Share 选择本机地址时跳过 Hyper-V、VMware、VirtualBox、WSL 虚拟网卡。
+- **Intel 联网 Block Ack、MediaTek DMA 与发送修复**（[#149](https://github.com/zheznanohana/nekodrop/pull/149)，感谢 [@Benson5650](https://github.com/Benson5650)）：Intel 后端没有可用聚合队列时不再协商发送聚合，AP 已答应的会补发 DELBA；MediaTek 大内存电脑上 4 GiB 以下 DMA 页的搜索更可靠；MT7925 等待 MCU 回复期间的 TX-free 报告走正常处理路径，队列卡住时重启 radio；MediaTek 联网 QoS 帧统一走固件速率路径；并发模式切信道前先暂停联网发送并等待发完。对 MT7902（[#94](https://github.com/zheznanohana/nekodrop/issues/94)）和 MT7922（[#66](https://github.com/zheznanohana/nekodrop/issues/66)）的断流问题可能有帮助，等待实机反馈。
+- **受限 TEMP 目录下蓝牙信标编译失败**（[#140](https://github.com/zheznanohana/nekodrop/pull/140)，感谢 [@CaoLiang114](https://github.com/CaoLiang114)）：信标辅助代码改在本用户 Local AppData 下的临时目录编译，`TEMP` 指向 `C:\WINDOWS\TEMP` 时也能正常广播。
+- **已登录的校园网不再反复弹出登录页**（[#147](https://github.com/zheznanohana/nekodrop/pull/147)，感谢 [@Futaoj](https://github.com/Futaoj)）：改为在 Wi-Fi 窗口里提供「打开登录页」按钮，只有点了才打开浏览器；连接状态读取 Windows 对 nekodrop 网卡的判断。
+
+### English
+
+- **AirDrop kept dropping on AX210 / AX211 in Concurrent mode** ([#122](https://github.com/zheznanohana/nekodrop/issues/122)): when the iPhone's AWDL channel flipped between 44 and 149, the service restarted the radio on every flip, cutting transfers and briefly failing the bind on port 8771. It now follows a peer channel only after it has held for 15 s and the radio has been up for 45 s.
+- **Intel AX211 on Arrow Lake (`8086:7740`) works, experimentally** ([#30](https://github.com/zheznanohana/nekodrop/issues/30)): this CNVi generation pairs the Bz MAC with the GF radio, and only HR (AX203) was ported. The `iwlwifi-bz-b0-gf-a0-100` firmware and its PNVM are now included. Intel Wi-Fi 7 (CNVi) cards on the same id are still unsupported, and the installer says so.
+- **The diagnostic report no longer masks dates for numeric Wi-Fi names**: an SSID such as "202" used to replace parts of dates and times in the log. Numeric or punctuation-only names are now replaced only between quotes or after a colon at the end of a line, and other names only where no letter or digit touches them.
+- **One-click restore works in Safe Mode** ([#72](https://github.com/zheznanohana/nekodrop/issues/72)): `restore.cmd` checks for admin rights with `fltmc` and no longer passes an empty `-ArgumentList`; `restore.ps1` removes nekodrop's driver packages even when no card is found.
+- **RTL8852CE radio failing to start when memory below 4 GiB is scarce** ([#148](https://github.com/zheznanohana/nekodrop/issues/148)): low DMA pages are now taken in batches (256 MiB halving down to 4 MiB) until there are enough, keeping 256 MiB free for Windows, with up to 2 attempts, as the MediaTek backends do.
+- **Huawei Share** ([#146](https://github.com/zheznanohana/nekodrop/issues/146)): refused discovery records now log why (business type, whether the IP matches; no addresses), to tell whether the other device speaks Huawei Share at all. Quick Share skips Hyper-V, VMware, VirtualBox and WSL adapters when picking the local address.
+- **Intel station Block Ack, MediaTek DMA and TX fixes** ([#149](https://github.com/zheznanohana/nekodrop/pull/149), thanks [@Benson5650](https://github.com/Benson5650)): the Intel backend no longer negotiates TX aggregation without a free aggregation queue and sends a DELBA if the AP already agreed; MediaTek's search for pages below 4 GiB is reliable on high-RAM PCs; MT7925 TX-free reports that arrive while waiting for an MCU reply go through the normal handler, and a stuck queue restarts the radio; MediaTek station QoS data takes the firmware-rate path; Concurrent mode pauses station TX and lets it drain before leaving the AP channel. This may help the MT7902 ([#94](https://github.com/zheznanohana/nekodrop/issues/94)) and MT7922 ([#66](https://github.com/zheznanohana/nekodrop/issues/66)) stalls; waiting for reports from real hardware.
+- **Bluetooth beacon failing to compile with a restricted TEMP** ([#140](https://github.com/zheznanohana/nekodrop/pull/140), thanks [@CaoLiang114](https://github.com/CaoLiang114)): the beacon helpers compile in a per-run folder under Local AppData, so advertising works when `TEMP` points at `C:\WINDOWS\TEMP`.
+- **No more repeated sign-in pages on an already signed-in campus network** ([#147](https://github.com/zheznanohana/nekodrop/pull/147), thanks [@Futaoj](https://github.com/Futaoj)): the Wi-Fi window offers an **Open sign-in page** button and the browser opens only on a click; connectivity comes from Windows' status for the nekodrop adapter.
+
+---
+
 ## v2.4.3 (Preview / 预览版)
 
 ### 中文
