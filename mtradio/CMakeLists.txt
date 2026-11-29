@@ -39,6 +39,12 @@ target_include_directories(nekodrop-radio-mt PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 target_compile_options(nekodrop-radio-mt PRIVATE /W4 /permissive- /utf-8)
 target_link_libraries(nekodrop-radio-mt PRIVATE mtsta winmm advapi32)
 
+add_executable(test-mt7925-nic-reply tests/test_mt7925_nic_reply.cpp)
+target_include_directories(test-mt7925-nic-reply PRIVATE src)
+target_compile_options(test-mt7925-nic-reply PRIVATE /W4 /permissive- /utf-8 /UNDEBUG)
+enable_testing()
+add_test(NAME mt7925-nic-reply COMMAND test-mt7925-nic-reply)
+
 add_executable(ccmp_test tests/ccmp_test.cpp src/ccmp.cpp)
 target_include_directories(ccmp_test PRIVATE src)
 target_compile_options(ccmp_test PRIVATE /W4 /permissive- /utf-8)
