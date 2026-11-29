@@ -14,6 +14,14 @@
 #   2.1.0 still never moved: the radio now also logs each new sequence it
 #   reads (at most 20 a run), so the next report shows what the phone names.
 #
+# - Low DMA pages on PCs with much RAM (#148).  devourer needs one 2 MiB block,
+#   or 512 single pages, below 4 GiB.  When no such block is free it asked
+#   Windows for at most 2 GiB of single pages and gave them back, but on a
+#   freshly booted 32-128 GiB PC Windows hands out the highest pages first, so
+#   none of them was low and bring-up failed about 9 times in 10.  It now keeps
+#   asking, holding what it got, until enough low pages are in hand or only a
+#   small reserve of free memory is left, as mtradio/src/dma.cpp does (#138).
+#
 # Idempotent; exits with an error when the source no longer matches.
 import pathlib
 import sys
@@ -118,6 +126,72 @@ LOOP_NEW = NL.join([
 ])
 
 FWD = 'void forward_received(const Packet &packet, PipeServer &pipe, Session &session,'
+
+
+# #148: devourer's low single pages (upstream/devourer/src/PcieTransportWin.cpp).
+pcie = pathlib.Path(sys.argv[1]) / 'upstream' / 'devourer' / 'src' / 'PcieTransportWin.cpp'
+ptext = pcie.read_text(encoding='utf-8')
+PCIE_MARKER = 'nekodrop (#148)'
+PCIE_OLD = NL.join([
+    '    for (size_t request : kPageRequests) {',
+    '      if (_os->blocks.empty() || !_os->head.empty())',
+    '        break;',
+    '      std::vector<ULONG_PTR> frames = allocate_pages(request);',
+    '      const auto low = std::count_if(',
+    '          frames.begin(), frames.end(),',
+    '          [](ULONG_PTR frame) { return frame < kFrameAt4GiB; });',
+    '      _logger->info("PcieTransport: of {} single pages, {} are below 4 GiB "',
+    '                    "({} wanted)",',
+    '                    frames.size(), low, head_pages);',
+    '      _os->head = take_lowest_blocks(frames, head_pages, 1, kFrameAt4GiB);',
+    '      free_blocks(frames);',
+    '    }',
+    '',
+])
+PCIE_NEW = NL.join([
+    '    /* nekodrop (#148): Windows hands out the highest pages first, so on a',
+    '     * PC with much free RAM a fixed number of single pages held none below',
+    '     * 4 GiB. Keep asking, holding every page got, until enough low ones are',
+    '     * in hand or only a small reserve of free memory is left; then keep the',
+    '     * lowest and give the rest back (as nekodrop\'s mtradio/src/dma.cpp). */',
+    '    constexpr uint64_t kReserveBytes = uint64_t{256} << 20;',
+    '    constexpr size_t kMaxAsk = size_t{1} << 16, kMinAsk = 1024; /* 256 MiB, 4 MiB */',
+    '    for (int attempt = 0; attempt < 2 && !_os->blocks.empty() && _os->head.empty(); attempt++) {',
+    '      if (attempt) Sleep(150);',
+    '      std::vector<ULONG_PTR> held;',
+    '      size_t low = 0, ask = kMaxAsk;',
+    '      while (low < head_pages) {',
+    '        MEMORYSTATUSEX ms{};',
+    '        ms.dwLength = sizeof(ms);',
+    '        if (GlobalMemoryStatusEx(&ms)) {',
+    '          if (ms.ullAvailPhys <= kReserveBytes) break;',
+    '          const size_t budget = static_cast<size_t>((ms.ullAvailPhys - kReserveBytes) / kPageBytes);',
+    '          if (budget == 0) break;',
+    '          if (ask > budget) ask = budget < kMinAsk ? kMinAsk : budget;',
+    '        }',
+    '        std::vector<ULONG_PTR> frames = allocate_pages(ask);',
+    '        if (frames.empty()) {',
+    '          if (ask > kMinAsk) { ask /= 2; continue; }',
+    '          break;',
+    '        }',
+    '        for (ULONG_PTR frame : frames) low += frame < kFrameAt4GiB;',
+    '        held.insert(held.end(), frames.begin(), frames.end());',
+    '      }',
+    '      _logger->info("PcieTransport: of {} single pages, {} are below 4 GiB "',
+    '                    "({} wanted)",',
+    '                    held.size(), low, head_pages);',
+    '      _os->head = take_lowest_blocks(held, head_pages, 1, kFrameAt4GiB);',
+    '      free_blocks(held);',
+    '    }',
+    '',
+])
+if PCIE_MARKER in ptext:
+    print('PcieTransportWin.cpp: already patched')
+else:
+    if ptext.count(PCIE_OLD) != 1:
+        sys.exit('PcieTransportWin.cpp: the single-page fallback moved; update patch-radio-rtl.py')
+    pcie.write_text(ptext.replace(PCIE_OLD, PCIE_NEW), encoding='utf-8')
+    print('PcieTransportWin.cpp: low DMA pages found on PCs with much RAM (#148)')
 
 if MARKER in text:
     print('winawdl_radio.cpp: already patched')

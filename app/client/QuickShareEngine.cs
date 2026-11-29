@@ -32,13 +32,22 @@ public abstract class BridgeEngine : IDisposable
     protected virtual IEnumerable<string> ExtraArgs(int prefix) => [];
     protected virtual void Configure(ProcessStartInfo start) { }
 
+    // Hyper-V, WSL and VM switches are Ethernet too and a phone is never
+    // behind one: skip them, as MtaEngine.PickLocalIpv4 does (#146).
+    static bool IsVirtualAdapter(string description) =>
+        description.Contains("Hyper-V", StringComparison.OrdinalIgnoreCase) ||
+        description.Contains("VMware", StringComparison.OrdinalIgnoreCase) ||
+        description.Contains("VirtualBox", StringComparison.OrdinalIgnoreCase) ||
+        description.Contains("WSL", StringComparison.OrdinalIgnoreCase);
+
     static (string Address, int Prefix)? Address()
     {
         try
         {
             return NetworkInterface.GetAllNetworkInterfaces()
                 .Where(n => n.OperationalStatus == OperationalStatus.Up &&
-                    (n.Name == "nekodrop" || n.NetworkInterfaceType is NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.Ethernet))
+                    (n.Name == "nekodrop" || n.NetworkInterfaceType is NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.Ethernet) &&
+                    !IsVirtualAdapter(n.Description))
                 .Select(n => (Name: n.Name, Props: n.GetIPProperties()))
                 .Where(n => n.Props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork &&
                                                              !g.Address.Equals(System.Net.IPAddress.Any)))

@@ -137,8 +137,20 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id) {
       c.why = "a non-Bz MAC (" + std::to_string(mac) + ") on a Bz device ID";
       return c;
     }
+    if (gf) {
+      /* AX211 on Arrow Lake (#30): the same Bz MAC with the GF (Wi-Fi 6E)
+       * radio. Linux picks iwlwifi-bz-b0-gf-a0 for it; same core (97) and
+       * loader as the HR build below, with its own PNVM. Experimental: not
+       * yet run on hardware. */
+      c.firmware = "iwlwifi-bz-b0-gf-a0-100.ucode";
+      c.pnvm = "iwlwifi-bz-b0-gf-a0.pnvm";
+      c.name = "Intel(R) Wi-Fi 6E AX211 (Bz)";
+      c.tested = false;
+      c.known = true;
+      return c;
+    }
     if (!hr) {
-      c.why = "Bz with RF type " + std::to_string(rf) + ", only the HR radio (AX203) is ported";
+      c.why = "Bz with RF type " + std::to_string(rf) + ", only the HR (AX203) and GF (AX211) radios are ported";
       return c;
     }
     /* Intel's Bz firmware for the HR radio. The file's "100" is the packaging

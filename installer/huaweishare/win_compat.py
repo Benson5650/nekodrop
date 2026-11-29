@@ -284,3 +284,42 @@ def patch_runtime(runtime_module):
     runtime_module.IDENTITY = identity_path()
     load = runtime_module.protocol
     runtime_module.protocol = lambda name: patch_module(load(name))
+    runtime_module.decode_advertisement = explained(runtime_module.decode_advertisement)
+
+
+def mismatch_detail(data, host):
+    """What a refused discovery record carried, without addresses or names (#146)."""
+    import json
+    start = data.find(b'\xff{')
+    try:
+        value = json.loads(data[start + 1:].rstrip(b'\0').decode('utf-8')) if start >= 0 else None
+    except (ValueError, UnicodeDecodeError):
+        value = None
+    if not isinstance(value, dict):
+        return 'payload=unreadable'
+    ip = value.get('wlanIp')
+    same = 'missing' if ip is None else 'same' if ip == host else 'other'
+    return (f"bType={value.get('bType')!r} wlanIp={same} type={value.get('type')!r} "
+            f"capabilityBitmap={value.get('capabilityBitmap')!r}")
+
+
+def explained(decode):
+    """anDrop's discovery parser, telling once a minute per sender why a record
+    was refused: the runtime logs only "discovery_address ValueError", which
+    did not say whether a phone sent another business type or another address
+    (#146: refused every 2 s, no device listed)."""
+    import time
+    told = {}
+
+    def decode_advertisement(data, host, local):
+        try:
+            return decode(data, host, local)
+        except ValueError as error:
+            if 'mismatch' in str(error):
+                now = time.monotonic()
+                if now - told.get(host, -1e9) >= 60:
+                    told[host] = now
+                    print('huawei: discovery record refused: ' + mismatch_detail(data, host),
+                          file=sys.stderr, flush=True)
+            raise
+    return decode_advertisement

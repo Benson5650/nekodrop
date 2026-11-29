@@ -44,6 +44,12 @@ Get-File 'https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/intel/iwl
 Get-File 'https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/intel/iwlwifi/iwlwifi-bz-b0-hr-b0.pnvm' `
          "$fwDir\iwlwifi-bz-b0-hr-b0.pnvm" '9C6BFCD07D6E15711EB8E5E7ABA83018999C2D65079FE38997641001C0A46EEB'
 'iwlwifi-bz-b0-hr-b0-100.ucode + pnvm (Bz-hr, AX203)'
+# Bz-gf: the AX211 on Arrow Lake (8086:7740 with the GF radio, #30), same core 97.
+Get-File 'https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/intel/iwlwifi/iwlwifi-bz-b0-gf-a0-100.ucode' `
+         "$fwDir\iwlwifi-bz-b0-gf-a0-100.ucode" 'FAC2D6609A1983CBDE715BF030F13116AC7D50252C22EDC62FFD260BC655CA3E'
+Get-File 'https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/intel/iwlwifi/iwlwifi-bz-b0-gf-a0.pnvm' `
+         "$fwDir\iwlwifi-bz-b0-gf-a0.pnvm" 'F9D1DB89359AF5426D4B912EDDBCCC29260C98991EA2B5BE07154519198F3572'
+'iwlwifi-bz-b0-gf-a0-100.ucode + pnvm (Bz-gf, AX211 on Arrow Lake)'
 
 # MT7902 firmware: three files, not a clone of all of linux-firmware. From its
 # GitLab copy: git.kernel.org answers scripts with a bot check page.

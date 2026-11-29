@@ -406,9 +406,23 @@ $pciCandidates = foreach ($p in $presentPci) {
     DriverProvider = $(if ($propProv) { "$propProv" } else { '' })
   }
 }
+# Step 3 runs with or without a card: a card already back on its vendor driver
+# (or taken out) still left nekodrop's packages in the driver store (#72).
+$removePackages = {
+  '3. Removing nekodrop''s driver packages'
+  try {
+    $store = [xml](pnputil /enum-drivers /format xml | Out-String)
+    if ($store -and $store.PnpUtil -and $store.PnpUtil.Driver) {
+      $store.PnpUtil.Driver |
+        Where-Object { [IO.Path]::GetFileName("$($_.OriginalName)".Trim()) -in $ProxyInfNames } |
+        ForEach-Object { pnputil /delete-driver $_.DriverName /uninstall /force | Out-Null; "   removed $($_.OriginalName) ($($_.DriverName))" }
+    }
+  } catch { }
+}
 $dev = Resolve-RestoreTargetDevice $pciCandidates $nekodropInfs
 if (-not $dev) {
   '   no Wi-Fi card nekodrop knows or holds is present; nothing to give back'
+  & $removePackages
 } else {
   $pci = Get-PciVendorDevice $dev.InstanceId
   $profile = Get-VendorProfile $pci.VendorId
@@ -445,15 +459,7 @@ public static extern bool UpdateDriverForPlugAndPlayDevicesW(System.IntPtr hwnd,
     "   $($profile.Name)'s driver package was not found in the driver store"
   }
 
-  '3. Removing nekodrop''s driver packages'
-  try {
-    $store = [xml](pnputil /enum-drivers /format xml | Out-String)
-    if ($store -and $store.PnpUtil -and $store.PnpUtil.Driver) {
-      $store.PnpUtil.Driver |
-        Where-Object { [IO.Path]::GetFileName("$($_.OriginalName)".Trim()) -in $ProxyInfNames } |
-        ForEach-Object { pnputil /delete-driver $_.DriverName /uninstall /force | Out-Null; "   removed $($_.OriginalName) ($($_.DriverName))" }
-    }
-  } catch { }
+  & $removePackages
 
   # If the bind did not take, let Plug and Play choose again: with nekodrop's
   # packages gone, the vendor's is the best match left.

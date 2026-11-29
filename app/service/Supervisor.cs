@@ -935,7 +935,12 @@ public sealed class Supervisor : IDisposable
             case "peer-channel":
                 if (int.TryParse(value, out var ch) && (ch == 44 || ch == 149))
                 {
-                    lock (_lock) { _cfg.PeerChannel = ch; _cfg.Save(); }
+                    lock (_lock)
+                    {
+                        if (_cfg.PeerChannel != ch) _peerChannelSince = DateTime.UtcNow;
+                        _cfg.PeerChannel = ch;
+                        _cfg.Save();
+                    }
                     if (_channel != ch) _ = Task.Run(() => MoveWhenIdle(ch));
                 }
                 break;
@@ -1101,6 +1106,14 @@ public sealed class Supervisor : IDisposable
     }
 
     int _moveGen;
+    DateTime _peerChannelSince = DateTime.UtcNow;
+    // #122: an iPhone named 44 and 149 by turns, a few seconds apart. Each
+    // move restarts the radio, so the PC followed it back and forth, lost the
+    // peer every time and its receiver lost its address mid-start. A move
+    // between 44 and 149 waits until the peer has kept naming the new channel
+    // for a while, and never comes right after the radio started.
+    static readonly TimeSpan PeerChannelSteady = TimeSpan.FromSeconds(15);
+    static readonly TimeSpan MoveAfterStart = TimeSpan.FromSeconds(45);
 
     async Task MoveWhenIdle(int channel)
     {
@@ -1114,7 +1127,12 @@ public sealed class Supervisor : IDisposable
         while (true)
         {
             if (!_wanted || _channel == channel || Volatile.Read(ref _moveGen) != gen || _cfg.PeerChannel != channel) return;
-            if (DateTime.UtcNow - _lastData > TimeSpan.FromSeconds(10)) break;
+            var now = DateTime.UtcNow;
+            // From the start channel (6) a move is as prompt as before; only
+            // the hop between 44 and 149 waits for a steady peer.
+            var hop = _channel is 44 or 149;
+            if (now - _lastData > TimeSpan.FromSeconds(10) &&
+                (!hop || (now - _peerChannelSince >= PeerChannelSteady && now - _startedAt >= MoveAfterStart))) break;
             await Task.Delay(1000);
         }
         if (_wanted && _channel != channel && Volatile.Read(ref _moveGen) == gen)

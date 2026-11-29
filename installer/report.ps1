@@ -125,7 +125,9 @@ function Classify-WifiCard([string]$InstanceId, [string]$FriendlyName = '') {
   if ($bus -eq 'USB') { $kind = 'usb' }
   elseif ($bus -eq 'PCI' -and $vendor) {
     $key = $vendor + ':' + $device
-    if ($vendor -eq '8086' -and $SupportedIntelIds -contains $device) { $kind = 'supported'; $chip = 'Intel Wi-Fi 6/6E' }
+    # 8086:7740 carries AX203, AX211 or a Wi-Fi 7 module; Intel's driver names it (#30).
+    if ($vendor -eq '8086' -and $device -eq '7740' -and $FriendlyName -match '(?i)Wi-?Fi 7|\bBE2\d\d\b') { $kind = 'intel-be'; $chip = 'Intel Wi-Fi 7 (CNVi, 8086:7740)' }
+    elseif ($vendor -eq '8086' -and $SupportedIntelIds -contains $device) { $kind = 'supported'; $chip = 'Intel Wi-Fi 6/6E' }
     elseif ($WifiChips.ContainsKey($key)) { $kind = $WifiChips[$key][0]; $chip = $WifiChips[$key][1] }
     else {
       # Only reached for a device already known to be wireless (by its medium
@@ -261,8 +263,33 @@ function Get-PowerTransitionSummary {
   $rows
 }
 
+# One SSID out of a line. A name is replaced only where it stands on its own,
+# not inside a longer word or number: a network called "202" had turned every
+# date into "<SSID-81>6-11-29" (#30). A name of digits and punctuation only is
+# replaced where a name stands: in quotes, or after a colon at the end of a line (netsh).
+function Hide-Ssid([string]$s, [string]$name, [string]$tag) {
+  if (-not $s -or -not $name) { return $s }
+  $e = [regex]::Escape($name)
+  $re = if ($name -match '^[\d\s.:/_-]+$') { '(?<=")' + $e + '(?=")|(?<=:\s*)' + $e + '(?=\s*$)' }
+        else { '(?<![0-9A-Za-z])' + $e + '(?![0-9A-Za-z])' }
+  return [regex]::Replace($s, $re, $tag.Replace('$', '$$'))
+}
+
 if ($SelfTest) {
   $fail = @()
+  # SSID redaction (#30).
+  foreach ($t in @(
+      @('2026-11-29 18:43:38 joining "202"', '202', '2026-11-29 18:43:38 joining "<SSID-1>"'),
+      @('    SSID                   : 202', '202', '    SSID                   : <SSID-1>'),
+      @('rx: 202 frames at 2026-02-02', '202', 'rx: 202 frames at 2026-02-02'),
+      @('connecting to "Home-5G" (Home-5G, ch 36)', 'Home-5G', 'connecting to "<SSID-1>" (<SSID-1>, ch 36)'),
+      @('Home-5Gx is another network', 'Home-5G', 'Home-5Gx is another network'),
+      @('Wi-Fi: "CMCC" up', 'CMCC', 'Wi-Fi: "<SSID-1>" up'))) {
+    $got = Hide-Ssid $t[0] $t[1] '<SSID-1>'
+    if ($got -ne $t[2]) { $fail += "Hide-Ssid '$($t[0])' / '$($t[1])': got '$got'" }
+  }
+  if ((Classify-WifiCard 'PCI\VEN_8086&DEV_7740&SUBSYS_00E48086' 'Intel(R) Wi-Fi 7 BE201 320MHz').Kind -ne 'intel-be') { $fail += '7740 with a Wi-Fi 7 module not classified intel-be' }
+  if ((Classify-WifiCard 'PCI\VEN_8086&DEV_7740&SUBSYS_00948086' 'Intel(R) Wi-Fi 6E AX211 160MHz').Kind -ne 'supported') { $fail += '7740 AX211 not classified supported' }
   $cases = @(
     @('PCI\VEN_8086&DEV_43F0&SUBSYS_00748086&REV_00\3&11583659&0&A3', 'supported', 'Intel Wi-Fi 6/6E'),
     @('PCI\VEN_8086&DEV_2725&SUBSYS_00248086&REV_1A\4&2A1B3C4D&0&00E0', 'supported', 'Intel Wi-Fi 6/6E'),
@@ -468,7 +495,7 @@ $ipMap = @{}
 function Redact([string]$s) {
   if (-not $s) { return $s }
   $i = 0
-  foreach ($name in $ssidList) { $i++; $s = $s.Replace($name, "<SSID-$i>") }
+  foreach ($name in $ssidList) { $i++; $s = Hide-Ssid $s $name "<SSID-$i>" }
   # "event: bss <bssid> <channel> <dBm> <security> <ssid hex>": the name in hex.
   $s = [regex]::Replace($s, '(event: bss \S+ \S+ \S+ \S+ )[0-9A-Fa-f]+', '$1<ssid-hex>')
   $s = [regex]::Replace($s, '\b[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}(\1[0-9A-Fa-f]{2}){4}\b', {
@@ -554,7 +581,7 @@ function Dev-Name($dev) {
 # One line per device: name, ID without the instance part (a USB adapter's
 # serial, often its MAC address), and what nekodrop makes of it.
 function Wireless-Summary($dev) {
-  $c = Classify-WifiCard $dev.InstanceId
+  $c = Classify-WifiCard $dev.InstanceId $dev.FriendlyName
   $hw = if ($c.Bus -and $c.HardwareId -and $c.HardwareId -ne $c.Bus) { "$($c.Bus)\$($c.HardwareId)" } else { $c.HardwareId }
   return "$(Dev-Name $dev) (``$(Redact $hw)``): $($c.Chip), $($c.Status)"
 }
@@ -757,7 +784,7 @@ if ($card) {
   # Each wireless card that is there, with what it is and its driver, so a
   # report tells an unlisted ID from a card nekodrop cannot drive (#16).
   foreach ($o in $otherWireless) {
-    $c = Classify-WifiCard $o.InstanceId
+    $c = Classify-WifiCard $o.InstanceId $o.FriendlyName
     W ''
     W "- Other wireless device: $(Dev-Name $o), bus $(if ($c.Bus) { $c.Bus } else { '?' }), status $($o.Status), class $(if ($o.Class) { $o.Class } else { 'none (no driver)' })"
     W "  - Hardware ID: ``$(Redact $c.HardwareId)``"
