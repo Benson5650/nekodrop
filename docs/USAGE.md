@@ -7,7 +7,7 @@ English · [简体中文](USAGE.zh-CN.md) · [Back to README](../README.en.md)
 - **Receive from iPhone, iPad and Mac.** nekodrop shows up in the AirDrop sheet like any Apple device. Files land in a folder you choose (default `Downloads\nekodrop`), and you can accept or decline each transfer from a notification.
 - **Send to Apple devices.** Right-click a file in Explorer and choose **Send with nekodrop**. This is on the Windows 11 first-level menu, the classic menu and *Send to*. Then pick a nearby device.
 - **Stay online.** In *Wi-Fi and AirDrop together* mode nekodrop drives the card itself. It joins your Wi-Fi on one virtual interface and runs AWDL (Apple Wireless Direct Link) on the other. Windows sees your internet connection as a wired adapter called **nekodrop**.
-- **Manage Wi-Fi.** Scanning, connecting, hidden networks and saved networks with auto-connect all work. Saved Windows Wi-Fi profiles are imported, and captive portals (hotel, airport and campus sign-in pages) are detected and opened in your browser.
+- **Manage Wi-Fi.** Scan for networks, join hidden networks and automatically connect using saved Windows profiles. For campus, hotel or airport Wi-Fi with web sign-in, open the sign-in page from the current connection in the Wi-Fi window.
 - **Recover by itself.** A service watches the radio, the AWDL daemon and the AirDrop engine and restarts whatever stops. It starts with Windows.
 - **A small panel by the tray**, in Chinese and English, light and dark. It slides up from the tray icon or your shortcut (Win+Shift+D unless you record your own) and goes away when you click elsewhere. Nearby devices sit on a radar (or a list), with motion on Windows' own Fluent curves: a blue wave, a steady ring, and live transfer speed (`MB/s` / `KB/s`, toggleable in Settings) while sending or receiving, then green with a check mark.
 - **Who can send to you, from the AirDrop mark.** Click the mark at the top left: **Receiving Off**, **Contacts Only** or **Everyone**, as on an iPhone. Supports configurable auto-accept (**Off**, **Contacts**, or **Everyone**), media format preference (**Compatible** JPEG/H.264 or **Original** HEIC/HEVC with optional sibling JPG conversion), toast image previews with one-click copy to clipboard, and automatic post-transfer BLE re-pulse so iPhones re-appear cleanly after large sends.
@@ -65,7 +65,7 @@ Use *Settings → Apps → nekodrop → Uninstall*, or run `uninstall.ps1` in th
 | Send | Right-click files → **Send with nekodrop** → pick a device. Or select files in Explorer and press the shortcut (Win+Shift+D by default) |
 | Change Wi-Fi | Tray → **Wi-Fi…**: pick a network, enter the password, Connect |
 | Hidden network | **Wi-Fi…** → *Hidden network*: type the SSID and password |
-| Sign in to hotel Wi-Fi | Connect; the sign-in page opens in your browser by itself |
+| Sign in to campus or hotel Wi-Fi | After connecting, open **Wi-Fi…** from the tray and click **Open sign-in page** under the current connection. If you're already signed in, you can keep using the network. |
 | Give the card back to Windows | Tray → *Wi-Fi and AirDrop* → **Take the card on demand** or **AirDrop off** |
 | Change name, folder or language | Tray → **Settings…** |
 | Change the shortcut | Settings → General: click the shortcut, press the new keys |
@@ -86,7 +86,7 @@ Use *Settings → Apps → nekodrop → Uninstall*, or run `uninstall.ps1` in th
 | WPA/WPA2-Personal | ✅ |
 | WPA2/WPA3 transition | ✅ (joins with WPA2) |
 | WPA2 with protected management frames required, WPA2-PSK-SHA256 | 🧪 0.1.12, untested on hardware |
-| Captive portal | ✅ detected, sign-in page opened |
+| Captive portal | ✅ open the sign-in page from the Wi-Fi window |
 | Hidden SSID | ✅ |
 | WPA3-Personal only (SAE) | 🧪 0.1.12, untested on hardware (hash-to-element-only networks, mostly 6 GHz, not yet) |
 | Enhanced Open (OWE) | 🧪 0.1.12, untested on hardware |

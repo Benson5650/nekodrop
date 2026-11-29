@@ -17,6 +17,7 @@ public sealed class App : Application
     public static int Main(string[] args)
     {
         if (args.Contains("--localization-selftest")) return L.SelfTest();
+        if (args.Contains("--wifi-portal-selftest")) return WifiPortalSelfTest.Run();
         if (args.Contains("--unregister")) { Shell.Unregister(); try { AppleId.SignOut(); } catch (Exception) { } return 0; }
         // Chosen in the Share sheet: send what was shared, like Explorer's verb.
         if (args.Length == 0 && Shell.SharedFiles() is { Length: > 0 } shared) args = ["--send", .. shared];
@@ -1190,7 +1191,7 @@ public sealed class App : Application
         WarningWindow.Show(owner, problem);
     }
 
-    string _lastRadio = "", _lastWifi = "";
+    string _lastRadio = "";
     WifiWindow? _wifiWindow;
 
     public void ShowWifi()
@@ -1203,29 +1204,6 @@ public sealed class App : Application
         _wifiWindow.Show();
         _wifiWindow.Activate();
     }
-
-    /// <summary>
-    /// Networks that want a web sign-in first (hotels, campuses): after joining,
-    /// ask Windows' connectivity probe; anything but its answer means a portal,
-    /// which opens in the browser.
-    /// </summary>
-    async Task CheckPortal(string ssid)
-    {
-        await Task.Delay(TimeSpan.FromSeconds(6)); /* DHCP on the nekodrop adapter */
-        try
-        {
-            using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false })
-                { Timeout = TimeSpan.FromSeconds(8) };
-            var r = await http.GetAsync("http://www.msftconnecttest.com/connecttest.txt");
-            var body = r.IsSuccessStatusCode ? await r.Content.ReadAsStringAsync() : "";
-            if (body.Trim() == "Microsoft Connect Test") { Model.Portal = ""; return; }
-            Model.Portal = ssid;
-            Process.Start(new ProcessStartInfo("http://www.msftconnecttest.com/redirect") { UseShellExecute = true });
-            Shell.DoneToast("portal", L.F("wifi.portal.title", ssid), L.T("wifi.portal.body"), null);
-        }
-        catch (Exception) { /* no answer at all: not a portal question */ }
-    }
-
 
     void OnServiceState(JsonObject o)
     {
@@ -1257,9 +1235,6 @@ public sealed class App : Application
             "error" => "error",
             _ => stateMode == "off" ? "off" : "standby",
         };
-        var wifiNow = (string?)o["wifi"] ?? "";
-        if (wifiNow == "connected" && _lastWifi != "connected") _ = CheckPortal((string?)o["ssid"] ?? "");
-        _lastWifi = wifiNow;
         var channel = (int?)o["channel"] ?? 0;
         var wifi = (string?)o["wifi"] ?? "";
         var mode = (string?)o["mode"];

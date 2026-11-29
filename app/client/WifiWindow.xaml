@@ -51,19 +51,6 @@
 
     <ScrollViewer x:Name="Concurrent" Grid.Row="1" VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="16">
-        <!-- A network that wants a web sign-in -->
-        <Border x:Name="PortalNotice" CornerRadius="8" Padding="12" Margin="0,0,0,16" Background="{DynamicResource WarnBg}"
-                BorderBrush="{DynamicResource Border}" BorderThickness="1" Visibility="Collapsed">
-          <DockPanel>
-            <Button DockPanel.Dock="Right" Style="{StaticResource WinButton}" Content="{local:T wifi.openLogin}" Click="Portal_Click" Margin="8,0,0,0"
-                    VerticalAlignment="Center"/>
-            <StackPanel>
-              <TextBlock x:Name="PortalTitle" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Warn}"/>
-              <TextBlock Text="{local:T wifi.portal.body}" FontSize="12" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-            </StackPanel>
-          </DockPanel>
-        </Border>
-
         <!-- Current connection -->
         <TextBlock Text="{local:T wifi.current}" Style="{StaticResource Caption}"/>
         <Border x:Name="CurrentCard" Style="{StaticResource WinCard}" Padding="0" Margin="0,0,0,16">
@@ -85,6 +72,15 @@
                   <TextBlock x:Name="GatewayText" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource Text2}"/>
                   <TextBlock x:Name="IpText" FontSize="12" Foreground="{DynamicResource Text2}"/>
                 </DockPanel>
+                <StackPanel x:Name="PortalRow" Margin="0,8,0,0" Visibility="Collapsed">
+                  <TextBlock x:Name="PortalHint" Text="{local:T wifi.portal.hint}" FontSize="12" Foreground="{DynamicResource Text2}"
+                             Margin="0,0,0,4" TextWrapping="Wrap" Visibility="Collapsed"/>
+                  <Button Style="{StaticResource LinkButton}" Content="{local:T wifi.openLogin}" Click="Portal_Click" HorizontalAlignment="Left"/>
+                  <StackPanel x:Name="PortalFallback" Margin="0,6,0,0" Visibility="Collapsed">
+                    <TextBlock Text="{local:T wifi.portal.openFailed}" FontSize="12" Foreground="{DynamicResource Error}" TextWrapping="Wrap"/>
+                    <TextBox x:Name="PortalUrlText" IsReadOnly="True" Style="{StaticResource WinTextBox}" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </StackPanel>
               </StackPanel>
             </StackPanel>
           </Grid>

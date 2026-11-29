@@ -116,9 +116,6 @@ public sealed class AppModel : Observable
     /// <summary>A newer version found ("" if none), and whether it is a preview.</summary>
     public string Update { get => _update; set => Set(ref _update, value); }
     public bool UpdatePreview { get => _updatePreview; set => Set(ref _updatePreview, value); }
-    string _portal = "";
-    /// <summary>A network that wants a web sign-in after joining ("" if none).</summary>
-    public string Portal { get => _portal; set => Set(ref _portal, value); }
     /// <summary>Receiving allowed (visible to others).</summary>
     public bool Allow { get => _allow; set => Set(ref _allow, value); }
     bool _mtaOn, _mtaRelay;

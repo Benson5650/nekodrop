@@ -17,7 +17,11 @@ public sealed class ServiceLink : IDisposable
     public event Action<bool>? Connected;
     /// <summary>Answers to commands (e.g. wifi-connect) and other non-state events.</summary>
     public event Action<JsonObject>? Reply;
-    public JsonObject? Last { get; private set; }
+    volatile JsonObject? _last;
+    volatile JsonObject? _currentState;
+    public JsonObject? Last => _last;
+    /// <summary>The latest state from the current pipe, cleared when it disconnects.</summary>
+    public JsonObject? CurrentState => _currentState;
 
     public void Start() => _ = Task.Run(Loop);
 
@@ -39,7 +43,8 @@ public sealed class ServiceLink : IDisposable
                     if (JsonNode.Parse(line) is not JsonObject o) continue;
                     if ((string?)o["event"] == "state")
                     {
-                        Last = o;
+                        _last = o;
+                        _currentState = o;
                         State?.Invoke(o);
                     }
                     else Reply?.Invoke(o);
@@ -47,7 +52,11 @@ public sealed class ServiceLink : IDisposable
             }
             catch (OperationCanceledException) { break; }
             catch (Exception) { }
-            _writer = null;
+            finally
+            {
+                _currentState = null;
+                _writer = null;
+            }
             Connected?.Invoke(false);
             try { await Task.Delay(2000, _cts.Token); } catch (OperationCanceledException) { break; }
         }
