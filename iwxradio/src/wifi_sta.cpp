@@ -898,10 +898,9 @@ void WifiStation::handle_mgmt(const RxFrame &in) {
            ", agg_seq " + std::to_string(_dev.sta_tx_agg_seq()) + ")");
     } else {
       _tx_ba_state = TxBaState::Failed;
-      if (ans.status == 0 && ans.immediate) {
-        /* The AP accepted the session, but the local backend could not bring up
-         * its TX aggregation queue: send DELBA so the AP does not keep an orphan
-         * TID 0 receive Block Ack scoreboard and drop our unaggregated frames. */
+      if (ans.status == 0) {
+        /* The AP accepted the session, but the local backend could not use it.
+         * Close the AP's reorder window before sending unaggregated frames. */
         std::vector<uint8_t> delba(awdl::kDelbaLength);
         awdl::build_delba(delba.data(), _cfg.bssid, _addr.data(), _cfg.bssid, 0, true, ++_mgmt_seq);
         if (_pmf && _keys_installed) delba[1] |= 0x40;
@@ -1177,7 +1176,7 @@ bool WifiStation::flush_tx() {
 
 bool WifiStation::send_data(const uint8_t *da, uint16_t ethertype, const uint8_t *payload, size_t len,
                             bool protect) {
-  const bool qos = _cfg.block_ack.value_or(false) && _ap_wmm && (_ap_ht || _ap_vht) &&
+  const bool qos = _cfg.block_ack.value_or(false) && _dev.sta_tx_agg_capable() && _ap_wmm && (_ap_ht || _ap_vht) &&
                    ethertype != kEtherEapol && !(da[0] & 1);
   _tx_frame.assign(qos ? 26 : 24, 0);
   auto &f = _tx_frame;

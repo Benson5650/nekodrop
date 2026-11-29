@@ -180,6 +180,7 @@ public:
   bool sta_add_rx_ba(unsigned tid, uint16_t ssn, uint16_t window);
   bool sta_remove_rx_ba(unsigned tid);
   /* Station TX A-MPDU / Block Ack on TID 0 (QoS Data, gated by DataPlaneAccel). */
+  bool sta_tx_agg_capable() const { return _sta_aggq.count > 0; }
   bool sta_tx_agg_setup();
   bool sta_tx_agg_enable(bool on);
   bool sta_tx_agg_flush();

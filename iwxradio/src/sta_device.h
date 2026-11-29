@@ -89,7 +89,7 @@ public:
     return _dev.sta_add_rx_ba(tid, ssn, window);
   }
   bool sta_remove_rx_ba(unsigned tid) override { return _dev.sta_remove_rx_ba(tid); }
-  bool sta_tx_agg_capable() const override { return true; }
+  bool sta_tx_agg_capable() const override { return _dev.sta_tx_agg_capable(); }
   bool sta_tx_agg_setup() override { return _dev.sta_tx_agg_setup(); }
   bool sta_tx_agg_enable(bool on) override { return _dev.sta_tx_agg_enable(on); }
   bool sta_tx_agg_flush() override { return _dev.sta_tx_agg_flush(); }
