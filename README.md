@@ -5,7 +5,7 @@
 <h1 align="center">nekodrop</h1>
 
 <p align="center">
-  <b>用笔记本自带无线网卡在 Windows 上原生收发 AirDrop，Wi-Fi 照常上网；<br>同时打通安卓互传联盟、LocalSend 与跨生态规则中继。</b><br>
+  <b>用笔记本自带无线网卡在 Windows 上原生收发 AirDrop，Wi-Fi 照常上网；<br>同时打通安卓互传联盟、Google Quick Share、华为分享、LocalSend 与跨生态规则中继。</b><br>
   不需要 USB 网卡，不需要关闭安全启动，不需要 Linux 虚拟机，也不需要 Mac。
 </p>
 
@@ -28,7 +28,7 @@
   <sub>实机拍摄：未装任何 App 的 iPhone ↔ Windows 11，自带 Intel AX201，全程 Wi-Fi 在线。</sub>
 </p>
 
-## 一个软件，打通三大生态
+## 一个软件，打通五种互传协议
 
 | 生态 / 协议 | 对端设备 | 是否免装 App | 说明 |
 |---|---|---|---|
@@ -37,18 +37,18 @@
 | **Google Quick Share**（实验性） | Pixel · 三星 · 其他内置快速分享的 Android | ✅ 原生免装 | 同局域网双向收发，接收前核对两端验证码；手机端接收范围需设为「所有人」，暂不支持 Wi-Fi Direct 与联系人模式（默认关闭，欢迎在 [#128](../../issues/128) 反馈机型） |
 | **华为分享 Huawei Share**（实验性） | 华为 · 鸿蒙手机和平板 | ✅ 原生免装 | 同局域网双向收发，首次传输需手机选「所有人可见」；基于 [anDrop](https://github.com/TakeruF/androp) 的华为分享实现（GPL-3.0），尚未在 Windows 上用华为设备实机验证（默认关闭） |
 | **LocalSend**（v2，实验性） | Android · iOS · macOS · Windows · Linux | 需对端安装 LocalSend | 同局域网全平台兜底，支持双向 TLS 客户端证书，与 AirDrop 共用同一套雷达与发送界面（默认关闭） |
-| **跨生态规则中继**（可视化流向图） | AirDrop ⇄ 安卓互传 ⇄ LocalSend 任意组合 | — | 将 Windows 电脑作为本地零配置桥接中转站：按设备配置单向/双向转发规则，仅规则内来源自动接收并无缝转发 |
+| **跨生态规则中继**（可视化流向图） | AirDrop ⇄ 安卓互传 ⇄ LocalSend 任意组合 | — | 将 Windows 电脑作为本地零配置桥接中转站：按设备配置单向/双向转发规则，仅规则内来源自动接收并无缝转发（Quick Share 与华为分享暂不参与中继） |
 
 ## 核心亮点
 
 - **双向 53 MB/s 极速直连**：Intel AX201 实测 846 MB 文件约 16 秒传完、0 丢包，连发稳定不掉线，且不干扰亮屏 iPhone 的正常 Wi-Fi（[实测数据](#速度)）。
-- **单卡同时上网 + AirDrop**：Intel 与 MediaTek（MT7902 / MT7922）支持**并发模式**，一张网卡同时连 Wi-Fi 上网与收发 AirDrop；默认沿用原网卡 MAC 地址（路由器 DHCP 固定 IP、MAC 过滤照常生效），遇到 WPA/TKIP 混合加密等旧路由器时自动说明原因并优雅退回 Windows Wi-Fi。
+- **单卡同时上网 + AirDrop**：Intel 与 MediaTek（MT7902 / MT7925 / MT7922）支持**并发模式**，一张网卡同时连 Wi-Fi 上网与收发 AirDrop；默认沿用原网卡 MAC 地址（路由器 DHCP 固定 IP、MAC 过滤照常生效），遇到 WPA/TKIP 混合加密等旧路由器时自动说明原因并优雅退回 Windows Wi-Fi。
 - **纯用户态、零内核驱动门槛**：基于 UMDF 寄存器代理驱动与 4 套独立用户态无线电后端（Intel / MediaTek / Realtek），**无需关闭 Secure Boot、无需开启 Windows 测试模式**，出问题一键回退到 Windows 原厂 Wi-Fi。
 - **像原生系统一样顺手**：AirDrop 风格雷达视图、资源管理器一级右键 **用 nekodrop 发送**、Windows 共享面板、系统通知预览与一键复制剪贴板、不可发送文件类型/文件夹清晰引导卡片（[支持的文件类型](docs/FILE-TYPES.zh-CN.md)）、一键清空待发送列表。
 - **实验性高阶性能开关（默认关闭）**：Intel 并发模式可选开启 **Wi-Fi 6 (HE) 上网** 与 **数据面加速**（64 槽位 STA RX Block Ack 重排 + 双线程异步 TAP 写入器，多线程下行实测 156–200 Mbps）。
 - **装上就不用管**：单安装包、内置自动更新（稳定版 / 预览版通道可选）、服务异常自动恢复，高风险实验特性全部默认关闭。
 
-> 想了解客户端、三大协议引擎、跨生态中继、虚拟网卡与 4 套用户态无线电驱动的协作方式，见 **[全景架构图](docs/ARCHITECTURE.zh-CN.md)** 与 [工作原理](docs/HOW-IT-WORKS.zh-CN.md)。
+> 想了解客户端、五种协议引擎、跨生态中继、虚拟网卡与 4 套用户态无线电驱动的协作方式，见 **[全景架构图](docs/ARCHITECTURE.zh-CN.md)** 与 [工作原理](docs/HOW-IT-WORKS.zh-CN.md)。
 
 ## 速度
 
@@ -83,7 +83,7 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 1. 确认环境：**Windows 10 2004+ / Windows 11 x64**、受支持的无线网卡、打开蓝牙。
 2. 从 **[Releases](../../releases/latest)** 下载 `nekodrop-<版本>-setup.exe` 并运行（安装包目前未购置商业代码签名，若 Windows SmartScreen 弹出提示，点击「更多信息 → 仍要运行」即可；所有二进制均由本开源仓库构建，详见[隐私说明](docs/PRIVACY.md)）。
 3. 点击系统托盘里的紫色小猫，打开 **允许接收**；iPhone 隔空投送设为 **所有人（10 分钟）**（或登录 Apple ID 开启「仅限联系人」）。
-4. 如需使用 **安卓互传联盟**、**LocalSend** 或 **跨生态中继**，在 **设置 → 互传与中继** 中按需开启即可。
+4. 如需使用 **安卓互传联盟**、**Quick Share**、**华为分享**、**LocalSend** 或 **跨生态中继**，在 **设置 → 互传与中继** 中按需开启即可。
 
 **出问题了一键恢复**：开始菜单 → **nekodrop - restore Windows Wi-Fi**，网卡立即交还 Windows 原厂驱动。更多排查见 [常见问题](docs/SUPPORT.zh-CN.md)。
 
@@ -124,7 +124,7 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 
 ## 贡献者
 
-感谢 [@BaiBaiAi](https://github.com/BaiBaiAi)、[@XXD051030](https://github.com/XXD051030)、[@GGBond-cer](https://github.com/GGBond-cer)、[@DaiJiequn](https://github.com/DaiJiequn)、[@sh17632](https://github.com/sh17632)、[@YiHoooong](https://github.com/YiHoooong)、[@Yanlyn](https://github.com/Yanlyn)、[@lincoo2019](https://github.com/lincoo2019)、[@CarzyBilly](https://github.com/CarzyBilly)、[@Aobing-code](https://github.com/Aobing-code)，以及所有提交真机日志和测试反馈的朋友。详细贡献见 [致谢](docs/CREDITS.zh-CN.md#贡献者)。
+感谢 [@BaiBaiAi](https://github.com/BaiBaiAi)、[@XXD051030](https://github.com/XXD051030)、[@GGBond-cer](https://github.com/GGBond-cer)、[@DaiJiequn](https://github.com/DaiJiequn)、[@sh17632](https://github.com/sh17632)、[@YiHoooong](https://github.com/YiHoooong)、[@Yanlyn](https://github.com/Yanlyn)、[@lincoo2019](https://github.com/lincoo2019)、[@CarzyBilly](https://github.com/CarzyBilly)、[@Aobing-code](https://github.com/Aobing-code)、[@Futaoj](https://github.com/Futaoj)、[@Benson5650](https://github.com/Benson5650)、[@FaithAluten](https://github.com/FaithAluten)，以及所有提交真机日志和测试反馈的朋友。详细贡献见 [致谢](docs/CREDITS.zh-CN.md#贡献者)。
 
 欢迎在 [Issues](../../issues) 反馈问题，提交时请附上[诊断报告](docs/SUPPORT.zh-CN.md#反馈问题诊断报告)。
 
@@ -132,4 +132,4 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 
 **GPL-2.0**（[LICENSE](LICENSE)）；打包的第三方组件保留各自的许可证（[详情](docs/CREDITS.zh-CN.md#许可)）。
 
-nekodrop 是独立开源项目，与 Apple、Intel、MediaTek、Realtek 及各手机厂商无关，也未获得其认可。AirDrop、iPhone、iPad、Mac 是 Apple Inc. 的商标；Intel 是 Intel Corporation 的商标。nekodrop 运行时会通过用户态代理临时接管你的无线网卡，属于实验性软件，按原样提供，不提供任何担保。
+nekodrop 是独立开源项目，与 Apple、Google、华为、Intel、MediaTek、Realtek 及各手机厂商无关，也未获得其认可。AirDrop、iPhone、iPad、Mac 是 Apple Inc. 的商标；Intel 是 Intel Corporation 的商标；Quick Share、华为分享（Huawei Share）等名称归各自权利人所有。nekodrop 运行时会通过用户态代理临时接管你的无线网卡，属于实验性软件，按原样提供，不提供任何担保。

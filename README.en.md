@@ -5,7 +5,7 @@
 <h1 align="center">nekodrop</h1>
 
 <p align="center">
-  <b>Native AirDrop on Windows using your built-in Wi-Fi card while staying online —<br>plus Android Mutual Transmission Alliance, LocalSend, and rule-based cross-ecosystem relay.</b><br>
+  <b>Native AirDrop on Windows using your built-in Wi-Fi card while staying online —<br>plus Android Mutual Transmission Alliance, Google Quick Share, Huawei Share, LocalSend, and rule-based cross-ecosystem relay.</b><br>
   No USB dongle, no disabling Secure Boot, no Linux VM, and no Mac required.
 </p>
 
@@ -28,7 +28,7 @@
   <sub>Real hardware: stock iPhone (no app installed) ↔ Windows 11 with a built-in Intel AX201, Wi-Fi online throughout.</sub>
 </p>
 
-## One App, Three Ecosystems
+## One App, Five Sharing Protocols
 
 | Ecosystem / Protocol | Peer Devices | Zero-App on Peer? | Notes |
 |---|---|---|---|
@@ -37,18 +37,18 @@
 | **Google Quick Share** (experimental) | Pixel · Samsung · other Android phones with built-in Quick Share | ✅ Native | Bidirectional on the same LAN; verify the code on both devices before accepting. Set the phone's visibility to Everyone; no Wi-Fi Direct or contacts mode yet (opt-in; report your phone in [#128](../../issues/128)) |
 | **Huawei Share** (experimental) | Huawei · HarmonyOS phones and tablets | ✅ Native | Bidirectional on the same LAN; set the phone to Everyone for the first transfer. Built on [anDrop](https://github.com/TakeruF/androp)'s Huawei Share implementation (GPL-3.0); not yet tested with a Huawei device on Windows (opt-in) |
 | **LocalSend** (v2, experimental) | Android · iOS · macOS · Windows · Linux | LocalSend app on peer | Universal LAN fallback with mutual TLS client certificates, sharing the same radar and send UI as AirDrop (opt-in) |
-| **Rule-Based Cross-Ecosystem Relay** (with flow diagram) | Any pair of AirDrop ⇄ Android MTA ⇄ LocalSend | — | Turn your Windows PC into a local zero-config bridge: define one-way or two-way per-device rules; only matching sources are auto-accepted and relayed |
+| **Rule-Based Cross-Ecosystem Relay** (with flow diagram) | Any pair of AirDrop ⇄ Android MTA ⇄ LocalSend | — | Turn your Windows PC into a local zero-config bridge: define one-way or two-way per-device rules; only matching sources are auto-accepted and relayed (Quick Share and Huawei Share are not part of relay rules yet) |
 
 ## Highlights
 
 - **53 MB/s both ways:** 846 MB transferred in ~16 s with 0 drops on an Intel AX201, reliable back-to-back sends, and no idle BLE interference knocking unlocked iPhones off Wi-Fi ([benchmarks](#speed)).
-- **Stay online while using AirDrop:** Intel and MediaTek (MT7902 / MT7922) run **Concurrent mode** (Wi-Fi + AirDrop on one card); keeps your original Windows Wi-Fi MAC address by default (preserving DHCP leases and MAC filters) and gracefully returns the card to Windows on unsupported router encryption (such as WPA/TKIP mixed mode).
+- **Stay online while using AirDrop:** Intel and MediaTek (MT7902 / MT7925 / MT7922) run **Concurrent mode** (Wi-Fi + AirDrop on one card); keeps your original Windows Wi-Fi MAC address by default (preserving DHCP leases and MAC filters) and gracefully returns the card to Windows on unsupported router encryption (such as WPA/TKIP mixed mode).
 - **Pure user-mode, zero kernel drivers:** Powered by a UMDF register-proxy driver and 4 user-mode radio backends (Intel / MediaTek / Realtek). **No disabling Secure Boot, no Windows Test Signing mode**, and one-click rollback to stock Windows Wi-Fi.
 - **Native Windows UX:** AirDrop-style radar view, Windows 11 first-level Explorer right-click (**Send with nekodrop**), Windows Share sheet integration, rich toast preview with one-click clipboard copy, clear unsupported file/folder warning cards ([supported file types](docs/FILE-TYPES.md)), and one-click clear staged files.
 - **Experimental high-throughput switches (opt-in):** Intel Concurrent mode offers optional **Wi-Fi 6 (HE)** station connectivity and **Data-plane acceleration** (64-slot host STA RX Block Ack reordering + dual async TAP writers, measured 156–200 Mbps multi-connection).
 - **Install and forget:** Single installer, built-in auto-updater (Stable / Preview channels), automatic service recovery, and all experimental features kept strictly opt-in.
 
-> See the **[Architecture Overview](docs/ARCHITECTURE.md)** and [How it works](docs/HOW-IT-WORKS.md) for how the client, three protocol engines, rule relay, virtual interfaces, and four user-mode radio backends fit together.
+> See the **[Architecture Overview](docs/ARCHITECTURE.md)** and [How it works](docs/HOW-IT-WORKS.md) for how the client, five protocol engines, rule relay, virtual interfaces, and four user-mode radio backends fit together.
 
 ## Speed
 
@@ -83,7 +83,7 @@ Uses your laptop or desktop's built-in PCIe / CNVi Wi-Fi card — no external US
 1. Requirements: **Windows 10 2004+ / Windows 11 x64**, a supported Wi-Fi card, Bluetooth enabled.
 2. Download `nekodrop-<version>-setup.exe` from **[Releases](../../releases/latest)** and run it. *(Release installers are currently unsigned; if Windows SmartScreen prompts, click **More info → Run anyway**. See the [privacy notice](docs/PRIVACY.md) for full network transparency.)*
 3. Click the purple cat in the tray and turn on **Allow receiving**. On your iPhone, set AirDrop to **Everyone for 10 Minutes** (or sign in with Apple ID for **Contacts Only**).
-4. To enable **Android Share (MTA)**, **LocalSend**, or **Relay rules**, open **Settings → Sharing & Relay**.
+4. To enable **Android Share (MTA)**, **Quick Share**, **Huawei Share**, **LocalSend**, or **Relay rules**, open **Settings → Sharing & relay**.
 
 **Something broke?** Start menu → **nekodrop - restore Windows Wi-Fi** returns your Wi-Fi card to Windows immediately. More: [Troubleshooting](docs/SUPPORT.md).
 
@@ -124,7 +124,7 @@ Community link: [LINUX DO](https://linux.do/).
 
 ## Contributors
 
-Thanks to [@BaiBaiAi](https://github.com/BaiBaiAi), [@XXD051030](https://github.com/XXD051030), [@GGBond-cer](https://github.com/GGBond-cer), [@DaiJiequn](https://github.com/DaiJiequn), [@sh17632](https://github.com/sh17632), [@YiHoooong](https://github.com/YiHoooong), [@Yanlyn](https://github.com/Yanlyn), [@lincoo2019](https://github.com/lincoo2019), [@CarzyBilly](https://github.com/CarzyBilly), [@Aobing-code](https://github.com/Aobing-code), and everyone who sent logs and hardware feedback. See [Credits](docs/CREDITS.md#contributors).
+Thanks to [@BaiBaiAi](https://github.com/BaiBaiAi), [@XXD051030](https://github.com/XXD051030), [@GGBond-cer](https://github.com/GGBond-cer), [@DaiJiequn](https://github.com/DaiJiequn), [@sh17632](https://github.com/sh17632), [@YiHoooong](https://github.com/YiHoooong), [@Yanlyn](https://github.com/Yanlyn), [@lincoo2019](https://github.com/lincoo2019), [@CarzyBilly](https://github.com/CarzyBilly), [@Aobing-code](https://github.com/Aobing-code), [@Futaoj](https://github.com/Futaoj), [@Benson5650](https://github.com/Benson5650), [@FaithAluten](https://github.com/FaithAluten), and everyone who sent logs and hardware feedback. See [Credits](docs/CREDITS.md#contributors).
 
 Bug reports with a [diagnostic report](docs/SUPPORT.md#reporting-a-problem-the-diagnostic-report) are welcome in [Issues](../../issues).
 
@@ -132,4 +132,4 @@ Bug reports with a [diagnostic report](docs/SUPPORT.md#reporting-a-problem-the-d
 
 **GPL-2.0** ([LICENSE](LICENSE)); bundled third-party components keep their own licenses ([details](docs/CREDITS.md#license)).
 
-nekodrop is an independent open-source project, not affiliated with or endorsed by Apple, Intel, MediaTek, Realtek, or any smartphone vendor. AirDrop, iPhone, iPad, and Mac are trademarks of Apple Inc.; Intel is a trademark of Intel Corporation. nekodrop temporarily takes over your Wi-Fi adapter via a user-mode proxy while running. It is experimental software, provided as is, without warranty.
+nekodrop is an independent open-source project, not affiliated with or endorsed by Apple, Google, Huawei, Intel, MediaTek, Realtek, or any smartphone vendor. AirDrop, iPhone, iPad, and Mac are trademarks of Apple Inc.; Intel is a trademark of Intel Corporation; Quick Share, Huawei Share, and other names belong to their respective owners. nekodrop temporarily takes over your Wi-Fi adapter via a user-mode proxy while running. It is experimental software, provided as is, without warranty.
