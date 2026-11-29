@@ -133,3 +133,13 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 **GPL-2.0**（[LICENSE](LICENSE)）；打包的第三方组件保留各自的许可证（[详情](docs/CREDITS.zh-CN.md#许可)）。
 
 nekodrop 是独立开源项目，与 Apple、Google、华为、Intel、MediaTek、Realtek 及各手机厂商无关，也未获得其认可。AirDrop、iPhone、iPad、Mac 是 Apple Inc. 的商标；Intel 是 Intel Corporation 的商标；Quick Share、华为分享（Huawei Share）等名称归各自权利人所有。nekodrop 运行时会通过用户态代理临时接管你的无线网卡，属于实验性软件，按原样提供，不提供任何担保。
+
+## Star 趋势
+
+<a href="https://star-history.com/#zheznanohana/nekodrop&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=zheznanohana/nekodrop&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=zheznanohana/nekodrop&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=zheznanohana/nekodrop&type=Date" />
+  </picture>
+</a>

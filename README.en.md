@@ -133,3 +133,13 @@ Bug reports with a [diagnostic report](docs/SUPPORT.md#reporting-a-problem-the-d
 **GPL-2.0** ([LICENSE](LICENSE)); bundled third-party components keep their own licenses ([details](docs/CREDITS.md#license)).
 
 nekodrop is an independent open-source project, not affiliated with or endorsed by Apple, Google, Huawei, Intel, MediaTek, Realtek, or any smartphone vendor. AirDrop, iPhone, iPad, and Mac are trademarks of Apple Inc.; Intel is a trademark of Intel Corporation; Quick Share, Huawei Share, and other names belong to their respective owners. nekodrop temporarily takes over your Wi-Fi adapter via a user-mode proxy while running. It is experimental software, provided as is, without warranty.
+
+## Star History
+
+<a href="https://star-history.com/#zheznanohana/nekodrop&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=zheznanohana/nekodrop&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=zheznanohana/nekodrop&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=zheznanohana/nekodrop&type=Date" />
+  </picture>
+</a>
