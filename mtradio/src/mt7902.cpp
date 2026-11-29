@@ -17,6 +17,7 @@
 #include <iterator>
 
 #include "mt7902.h"
+#include "../../mtkradio/src/mtk_patch.h"
 
 #include <algorithm>
 
@@ -598,6 +599,14 @@ bool Mt7902::send_patch(const std::vector<uint8_t> &fw, std::string &error) {
   }
   bool ok = false;
   do {
+    if (_probe_mt7925) {
+      // Check every Connac3 descriptor before sending the first section to the MCU.
+      mtk_patch_image image{};
+      if (!mtk_patch_open(fw.data(), fw.size(), &image)) {
+        error = "MT7925 ROM patch has an invalid section table or payload range";
+        break;
+      }
+    }
     if (fw.size() < sizeof(PatchHdr)) {
       error = "ROM patch file too short";
       break;
