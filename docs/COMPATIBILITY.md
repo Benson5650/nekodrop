@@ -31,7 +31,7 @@ nekodrop drives the Wi-Fi chip directly from user mode so Windows can speak Appl
 | **Intel Wi-Fi 6 AX203** (Bz, Arrow Lake CNVi) | `7740` | linux-firmware `bz-b0-hr-b0-100` + PNVM, MLD | Concurrent & On-Demand | ✅ **Tested on hardware**: two-way AirDrop with a Mac |
 | Intel Meteor Lake `Ma` / `SnJ` | `7E40` `2729` `2726` | `ma-b0` (`linux-firmware`) | Concurrent & On-Demand | 🚧 Planned (high priority) |
 | **Intel Wi-Fi 7 BE200** (`bz`/`gl`) | `272B` | API 100, MLD | Concurrent & On-Demand | 🧪 **Built-in, experimental, not yet run on a real card** ([BE200.md](BE200.md)); Panther Lake CNVi (`E440`) needs CNVi hardware |
-| **Intel Wi-Fi 7 BE201** (`bz`, CNVi) | `A840` | linux-firmware `bz-b0-fm-c0-100` (PNVM embedded), MLD | On-Demand | 🧪 **Built-in, experimental, not yet run on a real card** ([BE200.md](BE200.md)); BE211 (WH radio) shares the ID and is refused |
+| **Intel Wi-Fi 7 BE201** (`bz`, CNVi) | `A840` | linux-firmware `bz-b0-fm-c0-100` (PNVM embedded), MLD | On-Demand | 🧪 **Built-in, experimental; AirDrop works both ways with an iPhone and a Mac on one tested PC** (about 2–4 MB/s sending, up to about 8 MB/s receiving; no A-MPDU on the MLD path yet; [BE200.md](BE200.md)). BE211 (WH radio) shares the ID and is refused |
 | Legacy Intel 9260 (`2526`) / 8th–9th gen 9560 (`9DF0`/`A370`) | `2526` `9DF0` `A370` | `iwm` legacy FH DMA | — | ❌ Not supported (`hal_iwm` has no AWDL) |
 
 ---
