@@ -33,7 +33,8 @@ nekodrop 通过模块化底层驱动后端（`CardCatalog` + `radio_backend.h`�
 | **Intel Wi-Fi 6 AX203**（Arrow Lake，CNVi） | `8086:7740` | linux-firmware `bz-b0-hr-b0-100` + PNVM（`iwx` 的 Bz/MLD 路径，同时连 Wi-Fi / 按需） | ✅ 已在真机实测：Mac ↔ PC 双向 AirDrop，Mac 能看到本机 |
 | Intel SnJ `2726`、QnJ `2720`、Meteor Lake `7E40`/`2729` | `8086:` | 上游没有固件 | ❌ |
 | **Intel Wi-Fi 7 BE200**（独立网卡） | `8086:272B` | linux-firmware `gl-c0-fm-c0-100`（`iwx` 的 Bz/MLD 路径，目前只能按需） | 🧪 实验性，已内置；`v2.2.9` 已加固 4096 字节页对齐与双 LMAC 诊断，欢迎实测反馈（[#53](../../../issues/53)、[docs/BE200.md](BE200.md)） |
-| Intel BE201 / BE211（Wi-Fi 7，CNVi） | `8086:` `A840` | 需要 CNVi 硬件 | ❌ |
+| **Intel Wi-Fi 7 BE201**（CNVi） | `8086:A840` | linux-firmware `bz-b0-fm-c0-100`（`iwx` 的 Bz/MLD 路径，按需） | 🧪 实验性，已内置；在一台真机上双向 AirDrop 可用（[docs/BE200.md](BE200.md)） |
+| Intel BE211（Wi-Fi 7，CNVi，WH 射频） | `8086:` `A840` | 固件不同，未移植 | ❌ |
 | 其他 Realtek、MediaTek、高通、博通 | | | ❌ |
 
 怎么看自己的网卡：打开 *设备管理器 → 网络适配器*。没有受支持的无线网卡时，安装程序会拒绝安装，并列出本机检测到的无线网卡、PCI/USB ID 和不支持原因，以及运行 `installer/report.ps1` 的指引。在未实测的网卡上（包括新内置的 Realtek RTL8852CE 后端），nekodrop 可能启动不了 radio；这时网卡不会坏，运行**[一键回退](SUPPORT.zh-CN.md)**即可，也欢迎在 [Issues](../../../issues) 附上日志反馈。
@@ -44,7 +45,7 @@ nekodrop 通过模块化底层驱动后端（`CardCatalog` + `radio_backend.h`�
 
 ## 适配新网卡
 
-nekodrop 只支持上表里的网卡。**单纯要求支持其他网卡、不附代码的 issue 会直接关闭**，并附上本节链接。我们只能适配手上有的网卡，或者有人移植并在真机上测过的网卡。新笔记本里的网卡，比如 Intel Wi-Fi 7 的 CNVi 版本（BE201/BE211、Panther Lake `8086:E440`，Windows 里显示为「AX211」）、高通、博通，都需要重新移植驱动，不是加一个设备 ID 就能支持的。
+nekodrop 只支持上表里的网卡。**单纯要求支持其他网卡、不附代码的 issue 会直接关闭**，并附上本节链接。我们只能适配手上有的网卡，或者有人移植并在真机上测过的网卡。新笔记本里的网卡，比如 Intel Wi-Fi 7 的 CNVi 版本（BE211、Panther Lake `8086:E440`，Windows 里显示为「AX211」）、高通、博通，都需要重新移植驱动，不是加一个设备 ID 就能支持的。
 
 如果你手上有这张卡，想自己适配，欢迎提 PR：
 

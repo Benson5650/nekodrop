@@ -92,6 +92,8 @@ public static class CardCatalog
      * assert on every start (#153, LINK_CONFIG timed out, then SYSASSERT). It runs on
      * demand until that is fixed on hardware. */
     static readonly AdapterCapabilities Be200Caps = new(false, false, false, false, 0x2000);
+    // Concurrent Wi-Fi is being trialled on real BE201 hardware; default to OnDemand.
+    static readonly AdapterCapabilities Be201Caps = new(false, false, false, false, 0x2000);
 
     /* The card completes no frame that waits for an acknowledgement on 2.4 GHz
      * (mtradio's --test-kinds), and a station's every frame does: 5 GHz only. */
@@ -128,6 +130,9 @@ public static class CardCatalog
         // Intel AX203 on Arrow Lake (Bz family, HR radio): experimental, run on
         // real hardware by the project.
         Intel("7740", "AX203 (Bz)"),
+        // Intel BE201 (Bz CNVi, FM radio): iwxradio identifies it by PCI ID.
+        new AdapterProfile("8086", "A840", "Intel", "BE201 (experimental)", RadioBackendKind.Iwx, Be201Caps,
+            ProxyInf, ProxyService, ProxyProvider, IntelProviders, Active: true),
         // Intel BE200 (Bz/Gl, Wi-Fi 7): experimental, untested on hardware; taken like
         // the other cards (the maintainer's call: restore gives the card back in one
         // step). Concurrent & on-demand, and --family be200 picks the Bz/MLD path in iwxradio.
@@ -276,11 +281,10 @@ public static class CardCatalog
         var fail = new List<string>();
         void Check(bool ok, string what) { if (!ok) fail.Add(what); }
 
-        // The 15 Intel IDs the service took before the catalog (Card.DeviceIds, 0.1.20)
-        // plus the AX203 (7740), Realtek RTL8852CE (10EC:C852), MediaTek MT7902
-        // (14C3:7902), and MediaTek MT7922/MT7921 (14C3:0616, 7922, 7961, 0608) = 23 active profiles.
+        // The Intel IDs checked below, plus BE200, RTL8852CE, MT7902, MT7925,
+        // and four MT7922/MT7921 IDs: 25 active profiles.
         string[] intel = ["43F0", "A0F0", "02F0", "06F0", "34F0", "3DF0", "4DF0",
-                          "2723", "2725", "7A70", "7AF0", "51F0", "51F1", "54F0", "7F70", "7740"];
+                          "2723", "2725", "7A70", "7AF0", "51F0", "51F1", "54F0", "7F70", "7740", "A840"];
         Check(ActiveProfiles.Count == intel.Length + 8, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 8}");
         Check(AllProfiles.Count == ActiveProfiles.Count, $"{AllProfiles.Count} total profiles, expected {ActiveProfiles.Count}");
         foreach (var dev in intel)
@@ -290,13 +294,18 @@ public static class CardCatalog
             if (p is null) { fail.Add($"8086:{dev} is not taken"); continue; }
             Check(p.HardwareId == $"PCI\\VEN_8086&DEV_{dev}", $"8086:{dev} hardware ID {p.HardwareId}");
             Check(p.VendorName == "Intel" && p.Backend == RadioBackendKind.Iwx, $"8086:{dev} vendor {p.VendorName} backend {p.Backend}");
-            Check(p.Capabilities == AdapterCapabilities.IntelDefault, $"8086:{dev} capabilities {p.Capabilities}");
+            var expectedCaps = dev == "A840" ? Be201Caps : AdapterCapabilities.IntelDefault;
+            Check(p.Capabilities == expectedCaps, $"8086:{dev} capabilities {p.Capabilities}");
             Check(p.Capabilities.MinBarBytes == 0x2000, $"8086:{dev} BAR {p.Capabilities.MinBarBytes:x}");
             Check(p.ProxyInfName == "winawdl_regproxy.inf" && p.ProxyInfStem == "winawdl_regproxy",
                   $"8086:{dev} proxy INF {p.ProxyInfName}");
             Check(p.ProxyService == "WUDFRd" && p.ProxyProvider == "winairdrop project", $"8086:{dev} proxy service/provider");
             foreach (var m in Enum.GetValues<NetMode>())
-                Check(EffectiveMode(m, p.Capabilities) == m, $"8086:{dev} mode {m} became {EffectiveMode(m, p.Capabilities)}");
+            {
+                var expected = m == NetMode.Concurrent && !expectedCaps.SupportsConcurrentWifi ? NetMode.OnDemand : m;
+                var actual = EffectiveMode(m, p.Capabilities);
+                Check(actual == expected, $"8086:{dev} mode {m} became {actual}, expected {expected}");
+            }
         }
 
         // Parsing: case, boundaries, other buses.
@@ -485,6 +494,13 @@ public static class CardCatalog
         Check(ManualProfile("PCI\\VEN_8086&DEV_2723", "nope") is null, "an unknown model accepted");
         Check(ManualProfile("USB\\VID_0BDA&PID_8812", "rtl8852ce") is null, "a USB device accepted");
         Check(ManualModels.Select(x => x.Key).Distinct().Count() == ManualModels.Count, "duplicate manual model keys");
+
+        // Integrated BE201 uses its PCI ID for detection, with no --family override.
+        var be201 = MatchActive(@"PCI\VEN_8086&DEV_A840");
+        Check(be201 is { FamilyName: "BE201 (experimental)", RadioFamily: null } &&
+              SameLaunch(BuildRadioLaunch(be201, 6, false, "", null, true, false),
+                         "nekodrop-radio.exe", "6", "--width", "20"),
+              "8086:A840 launch args must use PCI detection");
 
         // Experimental Intel BE200 (8086:272B): active like the other cards, Concurrent & on demand, --family be200.
         const string be200 = "PCI\\VEN_8086&DEV_272B&SUBSYS_00F48086&REV_1A\\4&1";

@@ -29,7 +29,8 @@ nekodrop 在用户态直接驱动无线网卡芯片，使 Windows 原生运行�
 | Intel Wi-Fi 6E AX411 / Killer AX1690（CNVi） | 同 AX211 | `so-a0-gf4-a0-68` + PNVM | 同时连 Wi-Fi / 按需 | ⚠️ 已内置，待实测（[#7](../../../issues/7)） |
 | Intel Wi-Fi 6 AX203 / 9560（So CNVi） | 同 AX211 | `so-a0-hr/jf-b0-68` | 同时连 Wi-Fi / 按需 | ⚠️ 已内置，待实测 |
 | Intel Meteor Lake `Ma` / `SnJ` | `7E40` `2729` `2726` | `ma-b0`（`linux-firmware`） | 同时连 Wi-Fi / 按需 | 🚧 规划中（高优先级） |
-| **Intel Wi-Fi 7 BE200**（`bz`/`gl` 族） | `272B` | API 100，MLD | 同时连 Wi-Fi / 按需 | 🧪 **已内置，实验性，还没在真机上跑过**（[BE200.md](BE200.md)）；BE201/BE211 CNVi（`A840` `7740` `E440`）需要 CNVi 硬件 |
+| **Intel Wi-Fi 7 BE200**（`bz`/`gl` 族） | `272B` | API 100，MLD | 同时连 Wi-Fi / 按需 | 🧪 **已内置，实验性，还没在真机上跑过**（[BE200.md](BE200.md)）；Panther Lake CNVi（`E440`）需要 CNVi 硬件 |
+| **Intel Wi-Fi 7 BE201**（`bz`，CNVi） | `A840` | linux-firmware `bz-b0-fm-c0-100`（内嵌 PNVM），MLD | 按需 | 🧪 **已内置，实验性；在一台真机上与 iPhone、Mac 双向 AirDrop 可用**（发送约 2–4 MB/s，接收最高约 8 MB/s；MLD 路径还没有 A-MPDU；[BE200.md](BE200.md)）。BE211（WH 射频）与它同 ID，会被拒绝 |
 | 老款 Intel 9260（`2526`）/ 8–9 代 9560（`9DF0`/`A370`） | `2526` `9DF0` `A370` | `iwm` 旧式 FH DMA | — | ❌ 暂不支持（上游 `hal_iwm` 无 AWDL 支持） |
 
 ---

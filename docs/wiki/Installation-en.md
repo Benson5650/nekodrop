@@ -35,7 +35,7 @@ The default mode is **Wi-Fi and AirDrop together (recommended)**. On cards that 
 - From then on **the Windows taskbar Wi-Fi icon disappears**. That's expected. To change networks, use **Wi-Fi…** in nekodrop's tray menu.
 - Your connection drops for a few seconds during the switch.
 
-If your card [supports On demand only](Supported-Cards-en) (BE200, MT7921, RTL8852CE), or the current network is a type Concurrent mode can't join (enterprise, WEP/TKIP, …), nekodrop runs **Take the card when sharing** instead, and Windows' Wi-Fi keeps working.
+If your card [supports On demand only](Supported-Cards-en) (BE200, BE201, MT7921, RTL8852CE), or the current network is a type Concurrent mode can't join (enterprise, WEP/TKIP, …), nekodrop runs **Take the card when sharing** instead, and Windows' Wi-Fi keeps working.
 
 Not sure which mode you want? See [Modes](Modes-Concurrent-vs-On-Demand-en).
 

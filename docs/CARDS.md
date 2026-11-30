@@ -29,7 +29,8 @@ Quick summary of currently active cards:
 | **Realtek RTL8852CE** | `10EC:C852` | embedded (`devourer`, On-Demand only) | ✅ built in; two-way AirDrop confirmed in user reports up to **~24.5 MB/s** ([#61](../../../issues/61)) |
 | Intel SnJ `2726`, QnJ `2720`, Meteor Lake `7E40`/`2729` | `8086:` | not shipped upstream | ❌ |
 | **Intel Wi-Fi 7 BE200** (discrete) | `8086:272B` | linux-firmware `gl-c0-fm-c0-100` (`iwx` Bz/MLD path, On-Demand only for now) | 🧪 experimental, built in; bring-up hardening + dual-LMAC diagnostics in `v2.2.9` ([#53](../../../issues/53), [docs/BE200.md](BE200.md)) |
-| Intel BE201 / BE211 (Wi-Fi 7, CNVi) | `8086:` `A840` | needs CNVi hardware | ❌ |
+| **Intel Wi-Fi 7 BE201** (CNVi) | `8086:A840` | linux-firmware `bz-b0-fm-c0-100` (`iwx` Bz/MLD path, On-Demand) | 🧪 experimental, built in; AirDrop works both ways on one tested PC ([docs/BE200.md](BE200.md)) |
+| Intel BE211 (Wi-Fi 7, CNVi, WH radio) | `8086:` `A840` | different firmware, not ported | ❌ |
 | **MediaTek MT7902** | `14C3:7902` | linux-firmware `WIFI_RAM_CODE_MT7902_1` (`mt76` port, Concurrent (5 GHz Wi-Fi) & On-Demand) | ✅ built in; AirDrop both ways (~15 MB/s receive, ~5 MB/s send) and Concurrent tested on hardware ([#34](../../../pull/34), [#47](../../../pull/47)) |
 | **MediaTek MT7925** | `14C3:7925` | linux-firmware `WIFI_RAM_CODE_MT7925_1_1` (`mtradio --mt7925`, Concurrent (5 GHz Wi-Fi) & On-Demand) | ✅ built in; two-way AirDrop (~37.5 MB/s send / 52.5 MB/s peak with HE80 + MTU 1500, ~27.5 MB/s receive) and 5 GHz Concurrent tested on hardware (`SUBSYS_60001A3B`, [docs/MT7925.md](MT7925.md)) |
 | **MediaTek MT7922 / AMD RZ616** | `14C3:0616` `14C3:7922` | linux-firmware `WIFI_RAM_CODE_MT7922_1` (`mtkradio`, Concurrent (5 GHz Wi-Fi, experimental) & On-Demand) | 🧪 experimental, built in; two-way AirDrop tested ([#40](../../../pull/40), [docs/MT7922.md](MT7922.md)); HE80 2SS LWTBL, scan `FIF_BIT_CLR`, firmware RA & RX A-MSDU fixes in `v2.2.8`–`v2.2.9` ([#65](../../../pull/65), [#66](../../../issues/66)) |
@@ -44,7 +45,7 @@ Not sure which card you have, or want another card supported? The [diagnostic re
 
 ## Supporting a new card
 
-nekodrop supports the cards in the table above and nothing else. **Requests to support another card, without code, are closed** with a pointer here. We can only add a card that we have, or that someone ports and tests on real hardware. New laptop Wi-Fi (Intel Wi-Fi 7 CNVi such as BE201/BE211, Panther Lake `8086:E440`, which Windows calls "AX211", Qualcomm, Broadcom) needs a new driver port, not a new ID.
+nekodrop supports the cards in the table above and nothing else. **Requests to support another card, without code, are closed** with a pointer here. We can only add a card that we have, or that someone ports and tests on real hardware. New laptop Wi-Fi (Intel Wi-Fi 7 CNVi such as BE211, Panther Lake `8086:E440`, which Windows calls "AX211", Qualcomm, Broadcom) needs a new driver port, not a new ID.
 
 If you have the card and want to port it, pull requests are welcome:
 

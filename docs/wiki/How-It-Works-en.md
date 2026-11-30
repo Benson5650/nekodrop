@@ -59,7 +59,7 @@ The card is really driven by an ordinary program (a radio), one per chip family:
 
 | Radio | Program | Cards | Origin |
 |---|---|---|---|
-| `iwxradio` | `nekodrop-radio.exe` | Intel AX200 / AX201 / AX210 / AX211 / AX411 / AX203 / 9560, BE200 (experimental) | Port of the OpenBSD / itlwm `iwx` driver (ForbiddenItlwm) |
+| `iwxradio` | `nekodrop-radio.exe` | Intel AX200 / AX201 / AX210 / AX211 / AX411 / AX203 / 9560, BE200 / BE201 (experimental) | Port of the OpenBSD / itlwm `iwx` driver (ForbiddenItlwm) |
 | `mtradio` | `nekodrop-radio-mt.exe` | MediaTek MT7902, MT7925 | Linux `mt76` ported to user mode |
 | `mtkradio` | `nekodrop-radio-mtk.exe` | MediaTek MT7922 / AMD RZ616, MT7921 / AMD RZ608 | Linux `mt76` ported to user mode |
 | devourer | `nekodrop-radio-rtl.exe` | Realtek RTL8852CE | Based on winawdl / devourer |
