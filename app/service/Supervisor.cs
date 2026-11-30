@@ -1091,21 +1091,22 @@ public sealed class Supervisor : IDisposable
     }
 
     /// <summary>
-    /// The AWDL address this machine keeps between runs (#142): a random one per run
+    /// The AWDL address this machine uses for this boot (#142): a random one per run
     /// changes the link-local IPv6 address, and every peer's neighbour and mDNS caches
-    /// then point at an address that no longer exists.
-    /// FNV-1a over the MachineGuid and the system volume serial, which differs per
-    /// machine and survives a reinstall of nekodrop. Locally administered and unicast,
-    /// never a real card's address. Cached: the value cannot change while running.
+    /// then point at an address that no longer exists. Derived from the MachineGuid, the
+    /// system volume serial and the boot time, so it stays the same while Windows runs
+    /// and differs on the next boot: Apple devices rotate their AWDL address for the same
+    /// reason, and a PC that never changes it could be followed. 64-bit FNV-1a over the
+    /// three, locally administered and unicast, never a real card's address.
     /// </summary>
     static string StableAwdlMac()
     {
         if (_stableAwdlMac is { } known) return known;
-        string guid = "";
+        var input = new System.Text.StringBuilder();
         try
         {
             using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
-            guid = key?.GetValue("MachineGuid") as string ?? "";
+            input.Append(key?.GetValue("MachineGuid") as string ?? "");
         }
         catch (Exception) { }
         uint serial = 0;
@@ -1115,10 +1116,15 @@ public sealed class Supervisor : IDisposable
                 serial = 0;
         }
         catch (Exception) { }
-        uint a = 2166136261, b = 2166136261;
-        foreach (char c in guid) a = (a ^ (byte)c) * 16777619;
-        for (int i = 0; i < 4; i++) b = (b ^ (byte)(serial >> (8 * i))) * 16777619;
-        string mac = $"02:{(a >> 24) & 0xff:x2}:{(a >> 16) & 0xff:x2}:{(a >> 8) & 0xff:x2}:{a & 0xff:x2}:{(b >> 24) & 0xff:x2}";
+        input.Append(serial.ToString("x8"));
+        /* Boot time: the same for every start of awdld in this Windows session. */
+        long bootSeconds = (DateTime.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64)).Ticks /
+                           TimeSpan.TicksPerSecond;
+        input.Append(bootSeconds.ToString("x16"));
+        ulong hash = 14695981039346656037UL;
+        foreach (char c in input.ToString()) hash = (hash ^ (byte)c) * 1099511628211UL;
+        string mac = $"02:{(hash >> 32) & 0xff:x2}:{(hash >> 24) & 0xff:x2}:{(hash >> 16) & 0xff:x2}:" +
+                     $"{(hash >> 8) & 0xff:x2}:{hash & 0xff:x2}";
         _stableAwdlMac = mac;
         return mac;
     }
@@ -1156,8 +1162,9 @@ public sealed class Supervisor : IDisposable
                         try { probe.Kill(true); } catch (Exception) { }
                     }
                     string said = err.GetAwaiter().GetResult() + outp.GetAwaiter().GetResult();
-                    takes = !said.Contains("option -- a", StringComparison.Ordinal) &&
-                            !said.Contains("option -- Z", StringComparison.Ordinal);
+                    /* -Z is a deliberately unknown option, so every awdld prints
+                     * "option -- Z"; only "option -- a" says the flag is missing. */
+                    takes = !said.Contains("option -- a", StringComparison.Ordinal);
                 }
             }
             catch (Exception) { }
