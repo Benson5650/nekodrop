@@ -6,6 +6,20 @@
 
 ---
 
+## v2.4.8 (Preview / 预览版)
+
+### 中文
+
+- **Apple ID 登录到最后一步报「key.pk8.der: 拒绝访问 (os error 5)」**（[#166](https://github.com/zheznanohana/nekodrop/issues/166)）：登录成功、证书也签好了，保存身份时却失败，每次重试都一样。原因是保存前要把身份文件夹限制为只有当前用户和系统能读，之前按 Windows 用户名授权；如果用户名和电脑名相同（或和别的账户、组重名），权限就给错了对象，你自己反而被锁在文件夹外。现在按账户 SID 授权，万一还写不进去就恢复文件夹的默认权限再保存。再登录一次即可，已经被锁住的文件夹也会自动修好。
+- **接收大文件时，链路短暂停顿 30 秒就整个作废**（[#169](https://github.com/zheznanohana/nekodrop/pull/169)，感谢 @sh17632）：一个 184 MB 的上传收到一大半后静默了 30 秒，接收端就放弃了，已收到的全部丢掉。现在等待改为 120 秒，AWDL 链路偶尔卡一下不再毁掉整个大文件。
+
+### English
+
+- **Apple ID sign-in failed at the very end with "key.pk8.der: Access is denied (os error 5)"** ([#166](https://github.com/zheznanohana/nekodrop/issues/166)): the sign-in and the certificate went through, then saving the identity failed, every time. Before saving, the identity folder is limited to the current user and SYSTEM; that used to be granted by the Windows user name, and when the user name equals the computer name (or another account's or group's), the grant went to the wrong principal and locked the user out. It is now granted by the account's SID, and if the folder still can't be written its default permissions are restored before saving. Signing in again is enough; an already locked folder is repaired.
+- **A large incoming file was thrown away after a 30 s stall** ([#169](https://github.com/zheznanohana/nekodrop/pull/169), thanks @sh17632): a 184 MB upload went quiet for 30 s most of the way through, and the receiver gave up and dropped everything it had. The receiver now waits 120 s, so a brief AWDL hiccup no longer ruins a big transfer.
+
+---
+
 ## v2.4.7 (Preview / 预览版)
 
 ### 中文

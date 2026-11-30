@@ -533,3 +533,79 @@ if FETCH_MARK not in text:
     text = text.replace(old, new, 1)
     path.write_text(text, encoding='utf-8')
     print('appleid: aidc.rs retries fetchCertificate on network errors')
+
+# aidc.rs: the identity folder is locked to this Windows user with icacls,
+# granted by %USERNAME%. When that name doesn't resolve to the signed-in
+# account (a work/school or Microsoft account whose short name differs, a name
+# that is also a group's), icacls had already removed the inherited
+# permissions, so the user was locked out of their own folder and the sign-in
+# ended at "key.pk8.der: Access is denied (os error 5)" every time (#166).
+# Grant by the user's SID instead (from whoami), and if the folder still can't
+# be written, put its inherited permissions back (the user owns it).
+ACL_MARK = 'nekodrop: identity ACL by SID (#166)'
+if ACL_MARK not in text:
+    old = '''    let user = std::env::var("USERNAME").unwrap_or_default();
+    let _ = std::process::Command::new("icacls")
+        .arg(dir)
+        .args([
+            "/inheritance:r",
+            "/grant:r",
+            &format!("{user}:(OI)(CI)F"),
+            "/grant:r",
+            "*S-1-5-18:(OI)(CI)R",
+            "/Q",
+        ])
+        .creation_flags(0x0800_0000)
+        .output();
+'''
+    new = '''    // nekodrop: identity ACL by SID (#166)
+    let user = current_user_sid().unwrap_or_else(|| std::env::var("USERNAME").unwrap_or_default());
+    let locked = std::process::Command::new("icacls")
+        .arg(dir)
+        .args([
+            "/inheritance:r",
+            "/grant:r",
+            &format!("{user}:(OI)(CI)F"),
+            "/grant:r",
+            "*S-1-5-18:(OI)(CI)R",
+            "/Q",
+        ])
+        .creation_flags(0x0800_0000)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    let probe = dir.join(".nekodrop-write-test");
+    if !locked || std::fs::write(&probe, b"").is_err() {
+        say!("couldn't limit the identity folder to this user; keeping its inherited permissions");
+        let _ = std::process::Command::new("icacls")
+            .arg(dir)
+            .args(["/reset", "/T", "/Q"])
+            .creation_flags(0x0800_0000)
+            .output();
+    }
+    let _ = std::fs::remove_file(&probe);
+'''
+    if text.count(old) != 1:
+        sys.exit('aidc.rs: identity icacls call moved; update patch-appleid.py')
+    text = text.replace(old, new, 1)
+    old = '/// 신원 옆의 status.json'
+    new = '''/// The signed-in user's SID as icacls takes it ("*S-1-5-21-..."), from whoami.
+fn current_user_sid() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("whoami")
+        .args(["/user", "/fo", "csv", "/nh"])
+        .creation_flags(0x0800_0000)
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let sid = text.trim().rsplit(',').next()?.trim().trim_matches('"');
+    (sid.starts_with("S-1-") && sid.chars().all(|c| c.is_ascii_digit() || c == '-' || c == 'S'))
+        .then(|| format!("*{sid}"))
+}
+
+/// 신원 옆의 status.json'''
+    if text.count(old) != 1:
+        sys.exit('aidc.rs: write_status moved; update patch-appleid.py')
+    text = text.replace(old, new, 1)
+    path.write_text(text, encoding='utf-8')
+    print('appleid: aidc.rs locks the identity folder by SID and recovers when it cannot')
