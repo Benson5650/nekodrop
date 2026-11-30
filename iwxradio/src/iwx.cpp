@@ -56,6 +56,10 @@ constexpr int kDmaGrowRounds = 12;
  * for the firmware's 32 KiB sections; the rest are returned once carved. */
 constexpr size_t kDmaScanPages = 262144; /* 1 GiB, locked for well under a second */
 constexpr size_t kDmaMinGrowPages = 16384; /* 64 MiB minimum partial grow step */
+/* A machine with little free RAM left after the OS reserve still gets one last
+ * smaller lock: a card that was one frame short reported "longest remaining run
+ * of adjacent pages: 7; 8 needed" at bring-up (#170). 4 MiB. */
+constexpr size_t kDmaLastGrowPages = 1024;
 constexpr size_t kDmaMinPages = 8192;
 
 const uint8_t kNvmChannels[] = {
@@ -344,6 +348,7 @@ bool IwxDevice::alloc_rings(std::string &error) {
    * can be so scattered that 1-2 GiB holds few runs of adjacent frames. Lock
    * more while always keeping max(1 GiB, 25% of pre-lock free RAM) for Windows;
    * trim() returns ~99.5% of these pages within a second. */
+  bool took_last = false;
   for (int round = 0; round < kDmaGrowRounds && !_dma.fits(need); round++) {
     const uint64_t locked = uint64_t(_dma.pages_locked()) * DmaPool::kPageBytes;
     const uint64_t avail = DmaPool::available_bytes();
@@ -353,6 +358,18 @@ bool IwxDevice::alloc_rings(std::string &error) {
     const size_t step_pages = static_cast<size_t>(
         std::min<uint64_t>(kDmaScanPages, headroom / DmaPool::kPageBytes));
     if (step_pages < kDmaMinGrowPages) {
+      /* Not a full step, but the last few MiB can still hold the run a ring is
+       * short of: take them once and try again, then stop. */
+      if (step_pages >= kDmaLastGrowPages && !took_last) {
+        took_last = true;
+        std::string why;
+        if (_dma.grow(step_pages, why)) {
+          report("grew to (last, smaller step)");
+          continue;
+        }
+        _log("DMA: " + why);
+        break;
+      }
       _log("DMA: not locking more; Windows has " + std::to_string(avail >> 20) + " MiB free");
       break;
     }
