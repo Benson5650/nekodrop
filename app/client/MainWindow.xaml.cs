@@ -62,7 +62,7 @@ public partial class MainWindow : Window
         StatusText.Text = label;
         StatusDot.SetResourceReference(Shape.FillProperty, dot);
         StatusPill.ToolTip = m.Air == "ready" ? L.F("status.on", m.Channel) : label;
-        WifiText.Text = m.Mode == "concurrent" && m.Ssid != "" ? m.Ssid : "Wi-Fi";
+        WifiText.Text = m.Ssid != "" ? m.Ssid : "Wi-Fi";
         UpdateBar.Visibility = m.Update == "" ? Visibility.Collapsed : Visibility.Visible;
         UpdateText.Text = L.F(m.UpdatePreview ? "update.barPreview" : "update.bar", m.Update);
         ShowMark();

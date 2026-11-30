@@ -16,7 +16,7 @@ namespace NekoDrop.Service;
 /// stay as Windows keeps them (protected=true, encrypted for this machine):
 /// the backup is no easier to read than Windows' own store. Once Intel's
 /// interface is back, every backed-up profile it does not have is added
-/// again, and so is any profile left in another interface's folder of
+/// again, and so is any profile left in this device's former interface folder in
 /// Windows' store (networks lost before this backup existed). A profile that
 /// is already there is never overwritten.
 /// </summary>
@@ -26,14 +26,37 @@ public static class WlanBackup
     static readonly object Gate = new();
 
     static string Dir => Path.Combine(ServiceConfig.Folder, "wlan-backup");
-    static string IndexPath => Path.Combine(Dir, "index.json");
 
     /// <summary>Windows' own profile store, one folder per interface GUID.</summary>
     static string WindowsStore => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
         "Microsoft", "Wlansvc", "Profiles", "Interfaces");
 
-    sealed record Index(string Interface, List<string> Profiles);
+    sealed record Index(string Interface, List<string> Profiles, string? InstanceId = null);
+
+    static bool WasInterfaceOf(Guid guid, string instanceId)
+    {
+        var path = $@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Network\{{4d36e972-e325-11ce-bfc1-08002be10318}}\{guid:B}\Connection";
+        return string.Equals(Microsoft.Win32.Registry.GetValue(path, "PnpInstanceID", null) as string,
+                             instanceId, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // A backup made before the PCI instance was recorded may belong to a USB WLAN.
+    // Keep unrelated snapshots in place. The first card keeps the standalone restore path.
+    static string BackupDirectory(string instanceId, Guid current)
+    {
+        ServiceConfig.RejectReparsePoint(Dir);
+        var root = LoadIndex(Dir);
+        if (root is null && !File.Exists(Path.Combine(Dir, "index.json")) &&
+            (!Directory.Exists(Dir) || !Directory.EnumerateFiles(Dir, "*.xml").Any())) return Dir;
+        if (root is not null && (root.InstanceId is not null
+            ? string.Equals(root.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase)
+            : Guid.TryParse(root.Interface, out var old) && (old == current || WasInterfaceOf(old, instanceId)))) return Dir;
+        var hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(instanceId.ToUpperInvariant()));
+        var directory = Path.Combine(Dir, Convert.ToHexString(hash));
+        ServiceConfig.RejectReparsePoint(directory);
+        return directory;
+    }
 
     /// <summary>
     /// Copies the all-user profiles of the WLAN interface (call while Intel's
@@ -42,49 +65,51 @@ public static class WlanBackup
     /// interface GUID nothing is dropped, since that is the loss being guarded
     /// against. Returns the number of profiles in the backup.
     /// </summary>
-    public static int Save(Action<string> say)
+    public static int Save(Action<string> say, Card.Info card)
     {
-        lock (Gate) return SaveLocked(say);
+        if (card.NetworkInterfaceId is not Guid guid) return -1;
+        lock (Gate) return SaveLocked(say, guid, card.InstanceId);
     }
 
-    static int SaveLocked(Action<string> say)
+    static int SaveLocked(Action<string> say, Guid g, string instanceId)
     {
         if (!Open(out var h)) return -1;
         try
         {
-            var guid = FirstInterface(h);
-            if (guid is null) return -1;
-            var g = guid.Value;
+            if (!Interfaces(h).Contains(g)) return -1;
             var current = new Dictionary<string, string>();
-            foreach (var (name, flags) in ProfileNames(h, g))
+            foreach (var (name, flags) in ProfileNames(h, g, requireList: true))
             {
                 // Group policy profiles come back by themselves; per-user ones
                 // can only be read and written in that user's session.
                 if ((flags & (WLAN_PROFILE_GROUP_POLICY | WLAN_PROFILE_USER)) != 0) continue;
                 uint f = 0; /* keys stay encrypted (protected=true) */
-                if (WlanGetProfile(h, ref g, name, IntPtr.Zero, out var xmlPtr, ref f, out _) != 0) continue;
+                int error = WlanGetProfile(h, ref g, name, IntPtr.Zero, out var xmlPtr, ref f, out _);
+                if (error != 0) throw new System.ComponentModel.Win32Exception(error);
                 try { current[name] = Marshal.PtrToStringUni(xmlPtr) ?? ""; }
                 finally { WlanFreeMemory(xmlPtr); }
             }
 
             ServiceConfig.EnsureSecureDirectory();
             ServiceConfig.EnsureSecureDirectory(Dir);
-            var old = LoadIndex();
+            var directory = BackupDirectory(instanceId, g);
+            ServiceConfig.EnsureSecureDirectory(directory);
+            var old = LoadIndex(directory);
             var keep = new List<string>();
             if (old is not null && !string.Equals(old.Interface, g.ToString(), StringComparison.OrdinalIgnoreCase))
-                keep.AddRange(old.Profiles.Where(p => !current.ContainsKey(p) && File.Exists(FileFor(p))));
+                keep.AddRange(old.Profiles.Where(p => !current.ContainsKey(p) && File.Exists(FileFor(directory, p))));
             foreach (var (name, xml) in current)
             {
-                var path = FileFor(name);
+                var path = FileFor(directory, name);
                 ServiceConfig.RejectReparsePoint(path);
                 File.WriteAllText(path, xml, Encoding.UTF8);
             }
             var names = current.Keys.Concat(keep).ToList();
             // Files of profiles the user deleted go too.
-            foreach (var f in Directory.GetFiles(Dir, "*.xml"))
-                if (!names.Any(n => string.Equals(FileFor(n), f, StringComparison.OrdinalIgnoreCase)))
+            foreach (var f in Directory.GetFiles(directory, "*.xml"))
+                if (!names.Any(n => string.Equals(FileFor(directory, n), f, StringComparison.OrdinalIgnoreCase)))
                     File.Delete(f);
-            File.WriteAllText(IndexPath, JsonSerializer.Serialize(new Index(g.ToString(), names)));
+            File.WriteAllText(Path.Combine(directory, "index.json"), JsonSerializer.Serialize(new Index(g.ToString(), names, instanceId)));
             if (current.Count > 0 || keep.Count > 0)
                 say($"Wi-Fi: backed up {current.Count} saved network(s) of Windows" +
                     (keep.Count > 0 ? $" (and kept {keep.Count} from an earlier interface)" : ""));
@@ -103,7 +128,8 @@ public static class WlanBackup
     /// interface's folder) that the current WLAN interface lacks. Waits up to
     /// `wait` for Intel's interface to appear. Returns the number added.
     /// </summary>
-    public static int Restore(Action<string> say, TimeSpan wait, CancellationToken token = default)
+    public static int Restore(Action<string> say, TimeSpan wait, string instanceId, CancellationToken token = default,
+                              string? hardwareMac = null, string? preferredSsid = null)
     {
         try
         {
@@ -115,7 +141,8 @@ public static class WlanBackup
                 {
                     try
                     {
-                        if (FirstInterface(h) is { } g) lock (Gate) return RestoreTo(h, g, say);
+                        if (Card.NetworkInterfaceId(instanceId) is Guid g && Interfaces(h).Contains(g))
+                            lock (Gate) return RestoreTo(h, g, instanceId, say, token, hardwareMac, preferredSsid);
                     }
                     finally { WlanCloseHandle(h, IntPtr.Zero); }
                 }
@@ -136,40 +163,44 @@ public static class WlanBackup
     /// when IPv4/DHCP is usable, so a clean-stop shortcut can fall back to PnP
     /// instead of leaving a connected-but-degraded card behind.
     /// </summary>
-    public static bool RestoreAndConnect(Action<string> say, string? preferredSsid = null, CancellationToken token = default)
+    public static bool RestoreAndConnect(Action<string> say, string instanceId, string? preferredSsid = null, CancellationToken token = default,
+                                         string? hardwareMac = null)
     {
         if (token.IsCancellationRequested) return false;
         // Windows often auto-joins as soon as the Intel interface is back.
         // Wlan.Current can still fail for a few seconds on that fresh
         // interface; the IP state is the ground truth, and avoids a pointless
         // ConnectDefault / 10 s IPv4 wait.
-        if (Wlan.Ipv4Ready()) return true;
-        Restore(say, TimeSpan.FromSeconds(60), token);
+        if (Card.NetworkInterfaceId(instanceId) is Guid current && Wlan.Ipv4Ready(current)) return true;
+        Restore(say, TimeSpan.FromSeconds(60), instanceId, token, hardwareMac, preferredSsid);
         if (token.IsCancellationRequested) return false;
-        if (Wlan.Ipv4Ready()) return true;
-        if (Wlan.Current(out _, readKey: false) is not null)
-            return Wlan.WaitForIpv4(TimeSpan.FromSeconds(10), token);
+        if (Card.NetworkInterfaceId(instanceId) is not Guid guid) return false;
+        if (Wlan.Ipv4Ready(guid)) return true;
+        if (Wlan.Current(out _, readKey: false, interfaceId: guid) is not null)
+            return Wlan.WaitForIpv4(guid, TimeSpan.FromSeconds(10), token);
         if (Wlan.WiredUp())
         {
             say("Wi-Fi: a wired connection is up; not reconnecting Windows to Wi-Fi");
             return true;
         }
-        return Wlan.ConnectDefault(say, preferredSsid, token) &&
-               Wlan.WaitForIpv4(TimeSpan.FromSeconds(10), token);
+        return Wlan.ConnectDefault(guid, say, preferredSsid, token) &&
+               Wlan.WaitForIpv4(guid, TimeSpan.FromSeconds(10), token);
     }
 
-    static int RestoreTo(IntPtr h, Guid guid, Action<string> say)
+    static int RestoreTo(IntPtr h, Guid guid, string instanceId, Action<string> say, CancellationToken token,
+                         string? hardwareMac, string? preferredSsid)
     {
         var have = ProfileNames(h, guid).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         var candidates = new List<(string Name, string Xml, string From)>();
         // The backup only speaks for another interface: on the one it was taken
         // from, a missing profile is one the user deleted.
-        var index = LoadIndex();
+        var directory = BackupDirectory(instanceId, guid);
+        var index = LoadIndex(directory);
         var fromBackup = index is not null && !string.Equals(index.Interface, guid.ToString(), StringComparison.OrdinalIgnoreCase);
         if (fromBackup)
             foreach (var name in index!.Profiles)
             {
-                var path = FileFor(name);
+                var path = FileFor(directory, name);
                 if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
                     candidates.Add((name, File.ReadAllText(path, Encoding.UTF8), "backup"));
             }
@@ -178,14 +209,14 @@ public static class WlanBackup
         // nekodrop). Each such folder is taken in once, so a network the user
         // deletes afterwards stays deleted.
         var present = Interfaces(h);
-        var done = LoadDone();
+        var done = LoadDone(directory);
         var newlyDone = new List<string>();
         try
         {
             if (Directory.Exists(WindowsStore))
                 foreach (var dir in Directory.GetDirectories(WindowsStore))
                 {
-                    if (!Guid.TryParse(Path.GetFileName(dir), out var other) || present.Contains(other)) continue;
+                    if (!Guid.TryParse(Path.GetFileName(dir), out var other) || present.Contains(other) || !WasInterfaceOf(other, instanceId)) continue;
                     if (done.Contains(other.ToString())) continue;
                     newlyDone.Add(other.ToString());
                     foreach (var f in Directory.GetFiles(dir, "*.xml"))
@@ -196,6 +227,13 @@ public static class WlanBackup
                 }
         }
         catch (Exception) { /* the store is SYSTEM's; nothing to recover from it then */ }
+
+        // A removed vendor interface loses its registry mapping, but WLAN records the
+        // local MAC and interface GUID of each successful security/association handshake.
+        if (have.Count == 0 && candidates.Count == 0 && !token.IsCancellationRequested &&
+            hardwareMac is not null && !string.IsNullOrEmpty(preferredSsid) &&
+            HistoricalProfile(present, hardwareMac, preferredSsid) is { } prior)
+            candidates.Add((prior.Name, prior.Xml, "previous native connection"));
 
         int added = 0, failed = 0;
         var pending = candidates.Where(c => !have.Contains(c.Name)).ToList();
@@ -209,6 +247,7 @@ public static class WlanBackup
             failed = 0;
             foreach (var c in pending)
             {
+                if (token.IsCancellationRequested) return added;
                 if (have.Contains(c.Name)) continue;
                 var g = guid;
                 var rc = WlanSetProfile(h, ref g, 0, c.Xml, null, false, IntPtr.Zero, out var reason);
@@ -238,7 +277,7 @@ public static class WlanBackup
                 break;
             }
             pending = notReady;
-            Thread.Sleep(2000);
+            if (token.WaitHandle.WaitOne(2000)) return added;
         }
         if (added > 0) say($"Wi-Fi: restored {added} saved network(s) to Windows");
         // Nothing is marked as done while a profile is still missing: the
@@ -247,22 +286,22 @@ public static class WlanBackup
 
         ServiceConfig.EnsureSecureDirectory();
         ServiceConfig.EnsureSecureDirectory(Dir);
+        ServiceConfig.EnsureSecureDirectory(directory);
         if (fromBackup)
-            File.WriteAllText(IndexPath, JsonSerializer.Serialize(index! with { Interface = guid.ToString() }));
+            File.WriteAllText(Path.Combine(directory, "index.json"), JsonSerializer.Serialize(index! with { Interface = guid.ToString(), InstanceId = instanceId }));
         if (newlyDone.Count > 0)
-            File.AppendAllLines(DonePath, newlyDone);
+            File.AppendAllLines(Path.Combine(directory, "imported-interfaces.txt"), newlyDone);
         return added;
     }
 
-    static string DonePath => Path.Combine(Dir, "imported-interfaces.txt");
-
-    static HashSet<string> LoadDone()
+    static HashSet<string> LoadDone(string directory)
     {
+        var path = Path.Combine(directory, "imported-interfaces.txt");
         try
         {
-            if (!File.Exists(DonePath)) return [];
-            ServiceConfig.RejectReparsePoint(DonePath);
-            return File.ReadAllLines(DonePath).Select(l => l.Trim()).Where(l => l != "")
+            if (!File.Exists(path)) return [];
+            ServiceConfig.RejectReparsePoint(path);
+            return File.ReadAllLines(path).Select(l => l.Trim()).Where(l => l != "")
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception) { return []; }
@@ -311,6 +350,42 @@ public static class WlanBackup
         catch (Exception) { return null; }
     }
 
+    static (string Name, string Xml)? HistoricalProfile(HashSet<Guid> present, string hardwareMac, string ssid)
+    {
+        try
+        {
+            using var fields = new System.Diagnostics.Eventing.Reader.EventLogPropertySelector(
+                new[] { "Event/EventData/Data[@Name='Adapter']", "Event/EventData/Data[@Name='DeviceGuid']",
+                        "Event/EventData/Data[@Name='SSID']" });
+            var query = new System.Diagnostics.Eventing.Reader.EventLogQuery(
+                "Microsoft-Windows-WLAN-AutoConfig/Operational", System.Diagnostics.Eventing.Reader.PathType.LogName,
+                $"*[System[EventID=11005] and EventData[Data[@Name='LocalMac']='{hardwareMac}']]") { ReverseDirection = true };
+            using var log = new System.Diagnostics.Eventing.Reader.EventLogReader(query);
+            var checkedGuids = new HashSet<Guid>(present);
+            for (int i = 0; i < 128; ++i)
+            {
+                using var ev = log.ReadEvent() as System.Diagnostics.Eventing.Reader.EventLogRecord;
+                if (ev is null) break;
+                var data = ev.GetPropertyValues(fields);
+                if (data[0] is not string model || !model.Contains("MT7925", StringComparison.OrdinalIgnoreCase) ||
+                    !Guid.TryParse(data[1]?.ToString(), out var old) || !string.Equals(data[2]?.ToString(), ssid, StringComparison.Ordinal) ||
+                    !checkedGuids.Add(old)) continue;
+                var dir = Path.Combine(WindowsStore, old.ToString("B"));
+                if (!Directory.Exists(dir)) continue;
+                foreach (var file in Directory.EnumerateFiles(dir, "*.xml"))
+                {
+                    var xml = File.ReadAllText(file);
+                    var root = System.Xml.Linq.XElement.Parse(xml);
+                    var ns = root.Name.Namespace;
+                    if (root.Element(ns + "SSIDConfig")?.Element(ns + "SSID")?.Element(ns + "name")?.Value == ssid &&
+                        root.Element(ns + "name")?.Value is { Length: > 0 } name) return (name, xml);
+                }
+            }
+        }
+        catch (Exception) { /* The normal backup remains usable when log history has expired. */ }
+        return null;
+    }
+
     static string? ProfileName(string xml)
     {
         try
@@ -322,33 +397,32 @@ public static class WlanBackup
         catch (Exception) { return null; }
     }
 
-    static Index? LoadIndex()
+    static Index? LoadIndex(string directory)
     {
+        var path = Path.Combine(directory, "index.json");
         try
         {
-            if (!File.Exists(IndexPath)) return null;
-            ServiceConfig.RejectReparsePoint(IndexPath);
-            return JsonSerializer.Deserialize<Index>(File.ReadAllText(IndexPath));
+            if (!File.Exists(path)) return null;
+            ServiceConfig.RejectReparsePoint(path);
+            return JsonSerializer.Deserialize<Index>(File.ReadAllText(path));
         }
         catch (Exception) { return null; }
     }
 
     /// <summary>A profile name can hold any character: the file is named by its hex.</summary>
-    static string FileFor(string name) => Path.Combine(Dir, Convert.ToHexString(Encoding.UTF8.GetBytes(name)) + ".xml");
+    static string FileFor(string directory, string name) => Path.Combine(directory, Convert.ToHexString(Encoding.UTF8.GetBytes(name)) + ".xml");
 
     static bool Open(out IntPtr h) => WlanOpenHandle(2, IntPtr.Zero, out _, out h) == 0;
 
-    static Guid? FirstInterface(IntPtr h)
-    {
-        if (WlanEnumInterfaces(h, IntPtr.Zero, out var list) != 0) return null;
-        try { return Marshal.ReadInt32(list) == 0 ? null : Marshal.PtrToStructure<Guid>(list + 8); }
-        finally { WlanFreeMemory(list); }
-    }
-
-    static List<(string Name, uint Flags)> ProfileNames(IntPtr h, Guid guid)
+    static List<(string Name, uint Flags)> ProfileNames(IntPtr h, Guid guid, bool requireList = false)
     {
         var result = new List<(string, uint)>();
-        if (WlanGetProfileList(h, ref guid, IntPtr.Zero, out var list) != 0) return result;
+        int error = WlanGetProfileList(h, ref guid, IntPtr.Zero, out var list);
+        if (error != 0)
+        {
+            if (requireList) throw new System.ComponentModel.Win32Exception(error);
+            return result;
+        }
         try
         {
             // WLAN_PROFILE_INFO_LIST: count, index, then WCHAR[256] + flags (516 bytes) each.

@@ -17,7 +17,7 @@ public static class Wlan
                                  string? PskHex, bool Open);
 
     /// <summary>Null when not connected; Security says what kept it from being usable.</summary>
-    public static Network? Current(out string why, bool readKey = true)
+    public static Network? Current(out string why, bool readKey = true, Guid? interfaceId = null)
     {
         why = "";
         if (WlanOpenHandle(2, IntPtr.Zero, out _, out var h) != 0) { why = "WLAN service unavailable"; return null; }
@@ -33,6 +33,7 @@ public static class Wlan
                     // WLAN_INTERFACE_INFO: GUID (16), WCHAR[256], state (4) = 532 bytes, after 8 header bytes.
                     var item = listPtr + 8 + i * 532;
                     var guid = Marshal.PtrToStructure<Guid>(item);
+                    if (interfaceId.HasValue && guid != interfaceId.Value) continue;
                     var state = Marshal.ReadInt32(item + 16 + 512);
                     if (state != 1 /* wlan_interface_state_connected */) continue;
                     anyConnected = true;
@@ -56,7 +57,7 @@ public static class Wlan
     /// send another WlanConnect in that state: it would cancel the association
     /// Windows has just completed.
     /// </summary>
-    public static bool IsConnected()
+    public static bool IsConnected(Guid interfaceId)
     {
         if (WlanOpenHandle(2, IntPtr.Zero, out _, out var h) != 0) return false;
         try
@@ -67,7 +68,9 @@ public static class Wlan
                 int count = Marshal.ReadInt32(listPtr);
                 for (int i = 0; i < count; i++)
                 {
-                    var state = Marshal.ReadInt32(listPtr + 8 + i * 532 + 16 + 512);
+                    var item = listPtr + 8 + i * 532;
+                    if (Marshal.PtrToStructure<Guid>(item) != interfaceId) continue;
+                    var state = Marshal.ReadInt32(item + 16 + 512);
                     if (state == 1 /* wlan_interface_state_connected */) return true;
                 }
                 return false;
@@ -82,7 +85,7 @@ public static class Wlan
     /// on a WLAN interface: worth waiting a moment instead of cutting it off,
     /// without calling WlanConnect on saved profiles (#4).
     /// </summary>
-    public static bool IsConnecting()
+    public static bool IsConnecting(Guid? interfaceId = null)
     {
         if (WlanOpenHandle(2, IntPtr.Zero, out _, out var h) != 0) return false;
         try
@@ -93,7 +96,9 @@ public static class Wlan
                 int count = Marshal.ReadInt32(listPtr);
                 for (int i = 0; i < count; i++)
                 {
-                    var state = Marshal.ReadInt32(listPtr + 8 + i * 532 + 16 + 512);
+                    var item = listPtr + 8 + i * 532;
+                    if (interfaceId.HasValue && Marshal.PtrToStructure<Guid>(item) != interfaceId.Value) continue;
+                    var state = Marshal.ReadInt32(item + 16 + 512);
                     // 5 associating, 6 discovering, 7 authenticating.
                     if (state is 5 or 6 or 7) return true;
                 }
@@ -109,14 +114,14 @@ public static class Wlan
     /// default gateway. Wlan.Current only proves association; this proves the
     /// DHCP/default-route handoff actually completed after the card returns.
     /// </summary>
-    public static bool Ipv4Ready()
+    public static bool Ipv4Ready(Guid interfaceId)
     {
         try
         {
             return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Any(n =>
                 n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up &&
                 n.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211 &&
-                n.Name != "nekodrop" &&
+                Guid.TryParse(n.Id, out var guid) && guid == interfaceId &&
                 n.GetIPProperties().UnicastAddresses.Any(a =>
                     a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
                     !IsApipa(a.Address)) &&
@@ -128,13 +133,13 @@ public static class Wlan
     }
 
     /// <summary>Waits for DHCP/NLA to finish after Windows joins the network.</summary>
-    public static bool WaitForIpv4(TimeSpan timeout, CancellationToken token = default)
+    public static bool WaitForIpv4(Guid interfaceId, TimeSpan timeout, CancellationToken token = default)
     {
         var end = DateTime.UtcNow + timeout;
         while (true)
         {
             if (token.IsCancellationRequested) return false;
-            if (Ipv4Ready()) return true;
+            if (Ipv4Ready(interfaceId)) return true;
             if (DateTime.UtcNow >= end) return false;
             if (token.WaitHandle.WaitOne(250)) return false;
         }
@@ -178,40 +183,28 @@ public static class Wlan
     /// Every saved Wi-Fi profile Windows has that nekodrop's station can use
     /// (open or personal WPA/WPA2/WPA3 with a readable key), as SYSTEM.
     /// </summary>
-    public static List<SavedProfile> SavedProfiles()
+    public static List<SavedProfile> SavedProfiles(Guid interfaceId)
     {
         var result = new List<SavedProfile>();
         if (WlanOpenHandle(2, IntPtr.Zero, out _, out var h) != 0) return result;
         try
         {
-            if (WlanEnumInterfaces(h, IntPtr.Zero, out var listPtr) != 0) return result;
-            var guids = new List<Guid>();
+            if (WlanGetProfileList(h, ref interfaceId, IntPtr.Zero, out var profiles) != 0) return result;
+            var names = new List<string>();
             try
             {
-                int count = Marshal.ReadInt32(listPtr);
-                for (int i = 0; i < count; i++) guids.Add(Marshal.PtrToStructure<Guid>(listPtr + 8 + i * 532));
+                int n = Marshal.ReadInt32(profiles);
+                for (int i = 0; i < n; i++) names.Add(Marshal.PtrToStringUni(profiles + 8 + i * 516, 256).TrimEnd('\0'));
             }
-            finally { WlanFreeMemory(listPtr); }
-            foreach (var g in guids)
+            finally { WlanFreeMemory(profiles); }
+            foreach (var name in names)
             {
-                var guid = g;
-                if (WlanGetProfileList(h, ref guid, IntPtr.Zero, out var profiles) != 0) continue;
-                var names = new List<string>();
-                try
-                {
-                    int n = Marshal.ReadInt32(profiles);
-                    for (int i = 0; i < n; i++) names.Add(Marshal.PtrToStringUni(profiles + 8 + i * 516, 256).TrimEnd('\0'));
-                }
-                finally { WlanFreeMemory(profiles); }
-                foreach (var name in names)
-                {
-                    uint flags = 4; // WLAN_PROFILE_GET_PLAINTEXT_KEY
-                    if (WlanGetProfile(h, ref guid, name, IntPtr.Zero, out var xmlPtr, ref flags, out _) != 0) continue;
-                    string xml;
-                    try { xml = Marshal.PtrToStringUni(xmlPtr) ?? ""; }
-                    finally { WlanFreeMemory(xmlPtr); }
-                    if (ParseProfile(xml, name) is { } p && result.All(r => r.Ssid != p.Ssid)) result.Add(p);
-                }
+                uint flags = 4; // WLAN_PROFILE_GET_PLAINTEXT_KEY
+                if (WlanGetProfile(h, ref interfaceId, name, IntPtr.Zero, out var xmlPtr, ref flags, out _) != 0) continue;
+                string xml;
+                try { xml = Marshal.PtrToStringUni(xmlPtr) ?? ""; }
+                finally { WlanFreeMemory(xmlPtr); }
+                if (ParseProfile(xml, name) is { } p && result.All(r => r.Ssid != p.Ssid)) result.Add(p);
             }
         }
         finally { WlanCloseHandle(h, IntPtr.Zero); }
@@ -329,7 +322,7 @@ public static class Wlan
     }
 
     /// <summary>Writes the radio's --sta-config file, readable by SYSTEM and Administrators only.</summary>
-    public static string WriteStaConfig(Network n, bool dataPlaneAccel = false, bool wifi6 = false, string? staMac = null)
+    public static string WriteStaConfig(Network n, string radioTapId, bool dataPlaneAccel = false, bool wifi6 = false, string? staMac = null)
     {
         var dir = Path.Combine(ServiceConfig.Folder, "run");
         ServiceConfig.EnsureSecureDirectory();
@@ -338,7 +331,7 @@ public static class Wlan
         ServiceConfig.RejectReparsePoint(path);
         var lines = new List<string> { $"ssid={n.Ssid}", $"bssid={n.Bssid}", $"channel={n.Channel}" };
         // nekodrop's own TAP adapter (installer: DHCP on), never another VPN's.
-        lines.Add("tap=nekodrop");
+        lines.Add($"tap={radioTapId}");
         // One switch controls both parts: RX Block Ack reordering and the two TAP writers.
         lines.Add(dataPlaneAccel ? "ba=1" : "ba=0");
         lines.Add(dataPlaneAccel ? "tap_writers=2" : "tap_writers=0");
@@ -370,9 +363,9 @@ public static class Wlan
     /// first non-hidden auto-connect profile. Used after AirDrop gives the card
     /// back, when Windows often sits disconnected until the user clicks Wi-Fi.
     /// </summary>
-    public static bool ConnectDefault(Action<string> say, string? preferredSsid = null, CancellationToken token = default)
+    public static bool ConnectDefault(Guid interfaceId, Action<string> say, string? preferredSsid = null, CancellationToken token = default)
     {
-        var profiles = SavedProfiles();
+        var profiles = SavedProfiles(interfaceId);
         SavedProfile? pick = null;
         if (!string.IsNullOrEmpty(preferredSsid))
             pick = profiles.FirstOrDefault(p => p.AutoConnect && p.Ssid == preferredSsid)
@@ -391,12 +384,9 @@ public static class Wlan
             {
                 try
                 {
-                    if (FirstInterface(listHandle) is { } g)
-                    {
-                        var names = ProfileNames(listHandle, g);
-                        profileName = names.FirstOrDefault(n => string.Equals(n, preferredSsid, StringComparison.Ordinal))
-                            ?? names.FirstOrDefault();
-                    }
+                    var names = ProfileNames(listHandle, interfaceId);
+                    profileName = names.FirstOrDefault(n => string.Equals(n, preferredSsid, StringComparison.Ordinal))
+                        ?? names.FirstOrDefault();
                 }
                 finally { WlanCloseHandle(listHandle, IntPtr.Zero); }
             }
@@ -418,7 +408,7 @@ public static class Wlan
             if (token.IsCancellationRequested) return false;
             // Do not read the key here: a protected WPA3 profile still counts as
             // connected, but Wlan.Current(readKey: true) would report it as null.
-            if (Current(out lastWhy, readKey: false) is { } current)
+            if (Current(out lastWhy, readKey: false, interfaceId: interfaceId) is { } current)
             {
                 say($"Wi-Fi: Windows is connected to \"{current.Ssid}\"" +
                     (current.Ssid == wanted ? "" : $" (not \"{wanted}\"; leaving it)"));
@@ -427,9 +417,9 @@ public static class Wlan
             // WlanQueryInterface can fail while the interface is already
             // connected. Do not mistake that for "not connected": another
             // WlanConnect would cancel the association Windows just made.
-            if (IsConnected())
+            if (IsConnected(interfaceId))
             {
-                if (Ipv4Ready())
+                if (Ipv4Ready(interfaceId))
                 {
                     say($"Wi-Fi: Windows is connected; IPv4 is ready" +
                         (lastWhy.Length > 0 ? $" (connection details: {lastWhy})" : ""));
@@ -442,7 +432,7 @@ public static class Wlan
             if (DateTime.UtcNow >= deadline) break;
             // WlanConnect while Windows is associating cancels that association
             // ("the user wants to establish a new connection"), so wait for it.
-            if (IsConnecting())
+            if (IsConnecting(interfaceId))
             {
                 if (token.WaitHandle.WaitOne(1000)) return false;
                 continue;
@@ -455,23 +445,20 @@ public static class Wlan
                 {
                     try
                     {
-                        if (FirstInterface(h) is { } g)
+                        var parameters = new WlanConnectionParameters
                         {
-                            var parameters = new WlanConnectionParameters
-                            {
-                                connectionMode = 0, // wlan_connection_mode_profile
-                                strProfile = profileName,
-                                pDot11Ssid = IntPtr.Zero,
-                                pDesiredBssidList = IntPtr.Zero,
-                                dot11BssType = 1, // infrastructure
-                            };
-                            if (!said)
-                            {
-                                say($"Wi-Fi: asking Windows to reconnect to \"{wanted}\"");
-                                said = true;
-                            }
-                            WlanConnect(h, ref g, ref parameters, IntPtr.Zero);
+                            connectionMode = 0, // wlan_connection_mode_profile
+                            strProfile = profileName,
+                            pDot11Ssid = IntPtr.Zero,
+                            pDesiredBssidList = IntPtr.Zero,
+                            dot11BssType = 1, // infrastructure
+                        };
+                        if (!said)
+                        {
+                            say($"Wi-Fi: asking Windows to reconnect to \"{wanted}\"");
+                            said = true;
                         }
+                        WlanConnect(h, ref interfaceId, ref parameters, IntPtr.Zero);
                     }
                     finally { WlanCloseHandle(h, IntPtr.Zero); }
                 }
@@ -480,7 +467,7 @@ public static class Wlan
             }
             if (token.WaitHandle.WaitOne(1000)) return false;
         }
-        if (IsConnected())
+        if (IsConnected(interfaceId))
             say("Wi-Fi: Windows is connected, but IPv4/DHCP did not become ready" +
                 (lastWhy.Length > 0 ? $" (last state: {lastWhy})" : ""));
         else
@@ -504,13 +491,6 @@ public static class Wlan
     }
 
     static bool Open(out IntPtr h) => WlanOpenHandle(2, IntPtr.Zero, out _, out h) == 0;
-
-    static Guid? FirstInterface(IntPtr h)
-    {
-        if (WlanEnumInterfaces(h, IntPtr.Zero, out var list) != 0) return null;
-        try { return Marshal.ReadInt32(list) == 0 ? null : Marshal.PtrToStructure<Guid>(list + 8); }
-        finally { WlanFreeMemory(list); }
-    }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct WlanConnectionParameters

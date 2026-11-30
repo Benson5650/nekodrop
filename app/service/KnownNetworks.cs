@@ -144,10 +144,10 @@ public sealed class KnownNetworks
     }
 
     /// <summary>Windows' saved profiles (only while Intel's driver has the card).</summary>
-    public int ImportFromWindows()
+    public int ImportFromWindows(Guid interfaceId)
     {
         var n = 0;
-        foreach (var p in Wlan.SavedProfiles())
+        foreach (var p in Wlan.SavedProfiles(interfaceId))
         {
             if (Find(p.Ssid) is { HasKey: true } existing)
             {

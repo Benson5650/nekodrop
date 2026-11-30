@@ -7,10 +7,10 @@ using NekoDrop.Service;
 // rights), so scripts\build-installer.ps1 runs it on the build machine.
 if (args.Contains("--selftest"))
 {
-    var failures = CardCatalog.SelfTest().Concat(WifiSelection.SelfTest()).ToArray();
+    var failures = CardCatalog.SelfTest().Concat(WifiSelection.SelfTest()).Concat(ModeTransitionSelfTest.Run()).ToArray();
     foreach (var f in failures) Console.Error.WriteLine("FAIL: " + f);
     Console.WriteLine(failures.Length == 0
-        ? $"card catalog and Wi-Fi selection self-tests passed ({CardCatalog.AllProfiles.Count} profiles, {CardCatalog.ActiveProfiles.Count} active)"
+        ? $"card catalog and Wi-Fi selection self-tests passed ({CardCatalog.AllProfiles.Count} profiles, {CardCatalog.ActiveProfiles.Count} active); mode transition checks passed"
         : $"service self-test: {failures.Length} failure(s)");
     Environment.ExitCode = failures.Length == 0 ? 0 : 1;
     return;
@@ -26,15 +26,24 @@ if (args.Contains("--selftest"))
 if (args.Contains("--give-back"))
 {
     using var s = new Supervisor();
-    s.Stop("--give-back", giveBack: true);
+    s.Shutdown("--give-back", giveBack: true);
+    if (s.State == Supervisor.RadioState.Error)
+    {
+        Console.Error.WriteLine("Could not confirm that Windows' Wi-Fi driver started.");
+        Environment.ExitCode = 1;
+        return;
+    }
     // The process ends here: wait for the vendor driver's interface and restore in line.
-    WlanBackup.Restore(Console.WriteLine, TimeSpan.FromSeconds(60));
+    if (Card.Find() is { } card) WlanBackup.Restore(Console.WriteLine, TimeSpan.FromSeconds(60), card.InstanceId);
     return;
 }
 
 // --status: what the service would work with (no keys are read or printed).
 if (args.Contains("--status"))
 {
+    var tap = StationTap.Find();
+    Console.WriteLine(tap is null ? "station TAP: no nekodrop TAP-Windows adapter found"
+        : $"station TAP: {tap.Name} {tap.Id} ({tap.OperationalStatus})");
     var card = Card.Find();
     Console.WriteLine(card is null ? "card: none found"
         : $"card: {card.InstanceId}{Environment.NewLine}  driver service {card.Service}, INF {card.InfPath}, taken by nekodrop: {Card.TakenByProxy(card)}");
@@ -50,7 +59,9 @@ if (args.Contains("--status"))
                           (Card.BoundToProxy(card) ? "nekodrop's register proxy"
                            : CardCatalog.IsVendorProviderMatch(p, card.Provider) ? $"{p.VendorName}'s driver" : "not recognised as the vendor's driver"));
     }
-    var net = Wlan.Current(out var why, readKey: false);
+    var why = "the selected card has no Windows WLAN interface";
+    var net = card?.NetworkInterfaceId is { } wlan
+        ? Wlan.Current(out why, readKey: false, interfaceId: wlan) : null;
     Console.WriteLine(net is null ? $"wifi: {why}"
         : $"wifi: \"{net.Ssid}\" {net.Bssid} channel {net.Channel}, {net.Security}{(why == "" ? "" : " - " + why)}");
     var cfg = ServiceConfig.Load();

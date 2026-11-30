@@ -66,7 +66,7 @@ Use *Settings → Apps → nekodrop → Uninstall*, or run `uninstall.ps1` in th
 | Change Wi-Fi | Tray → **Wi-Fi…**: pick a network, enter the password, Connect |
 | Hidden network | **Wi-Fi…** → *Hidden network*: type the SSID and password |
 | Sign in to campus or hotel Wi-Fi | After connecting, open **Wi-Fi…** from the tray and click **Open sign-in page** under the current connection. If you're already signed in, you can keep using the network. |
-| Give the card back to Windows | Tray → *Wi-Fi and AirDrop* → **Take the card on demand** or **AirDrop off** |
+| Give the card back to Windows | Tray → *Wi-Fi and AirDrop* → **Take the card on demand** |
 | Change name, folder or language | Tray → **Settings…** |
 | Change the shortcut | Settings → General: click the shortcut, press the new keys |
 
@@ -76,7 +76,7 @@ Use *Settings → Apps → nekodrop → Uninstall*, or run `uninstall.ps1` in th
 |---|---|---|
 | **Wi-Fi and AirDrop together** (default) | Through nekodrop's own Wi-Fi connection (adapter "nekodrop") | Always available |
 | **Take the card on demand** | The normal Intel driver | nekodrop takes the card when an iPhone nearby opens AirDrop or you send. Internet drops during the transfer |
-| **AirDrop off** | The normal Intel driver | Off |
+| **AirDrop off** | An MT7925 already connected through nekodrop keeps its Wi-Fi connection. In other cases Windows manages Wi-Fi. | Off |
 
 ### Wi-Fi security
 

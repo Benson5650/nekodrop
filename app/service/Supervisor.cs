@@ -49,7 +49,13 @@ public sealed class Supervisor : IDisposable
     readonly HashSet<string> _hiddenProbed = [];
     static readonly TimeSpan StaleScan = TimeSpan.FromSeconds(20);
     string _detail = "";
-    bool _wanted;
+    volatile bool _wanted;
+    int _queuedStart = -1, _stoppingEpoch = -1;
+    int _stationModeEpoch = -1;
+    long _awdlPipeVersion;
+    bool _stationRetained, _awdlAttached, _awdlHe80;
+    bool _vendorDriverReturned, _modeNeedsSave, _windowsOwnsStation;
+    Card.Info? _takenCard;
     /// <summary>The give-back task restores Windows' profiles and may retry through PnP.</summary>
     Task? _wifiReconnect;
     /// <summary>Invalidates a give-back task when a new start/stop begins.</summary>
@@ -106,6 +112,8 @@ public sealed class Supervisor : IDisposable
                 ["event"] = "state",
                 ["radio"] = State.ToString().ToLowerInvariant(),
                 ["mode"] = _cfg.Mode.ToString().ToLowerInvariant(),
+                ["modeChanging"] = _queuedStart == _wifiEpoch || _stoppingEpoch == _wifiEpoch || _stationModeEpoch == _wifiEpoch,
+                ["stationRetained"] = _stationRetained,
                 // What the card actually runs (#32): an RTL8852CE set to Concurrent runs
                 // on demand, and the client's Bluetooth wake-up has to know that.
                 ["effectiveMode"] = EffectiveMode().ToString().ToLowerInvariant(),
@@ -123,6 +131,7 @@ public sealed class Supervisor : IDisposable
                 ["manualCard"] = _cfg.ManualCard,
                 ["manualModel"] = _cfg.ManualModel,
                 ["wifi"] = _wifi,
+                ["stationTapId"] = _runningStation is null ? null : _cfg.StationTapId?.ToString(),
                 ["detail"] = _detail,
                 ["ssid"] = _staSsid,
                 ["scanning"] = _scanBusy,
@@ -243,7 +252,8 @@ public sealed class Supervisor : IDisposable
         {
             EnsureVendorDriver();
             // Networks lost by an earlier version or a card re-detected outside nekodrop.
-            _ = Task.Run(() => WlanBackup.Restore(Say, TimeSpan.FromSeconds(30)));
+            if (Card.Find() is { } target)
+                _ = Task.Run(() => WlanBackup.Restore(Say, TimeSpan.FromSeconds(30), target.InstanceId, _cts.Token));
         }
         _ = Task.Run(() => Watchdog(_cts.Token));
     }
@@ -252,6 +262,9 @@ public sealed class Supervisor : IDisposable
     {
         lock (_lock)
         {
+            if (_cts.IsCancellationRequested) return;
+            var previous = EffectiveMode();
+            _modeNeedsSave |= _cfg.Mode != mode || _cfg.UnsupportedNetworks.Count != 0;
             _cfg.Mode = mode;
             /* Choosing a mode is the way back after a firmware error too (#153): the hold
              * waits for "Retry", which the window does not offer once the mode changed. */
@@ -259,14 +272,143 @@ public sealed class Supervisor : IDisposable
             /* Choosing a mode tries again: the router may have been changed to WPA2-AES. */
             _fallbackReason = "";
             _cfg.UnsupportedNetworks.Clear();
-            _cfg.Save();
+            if (_modeNeedsSave) { _cfg.Save(); _modeNeedsSave = false; }
+            // Register this selection under the same lock as its configuration.
+            // A later request can supersede the hardware work waiting for the launch gate.
+            var selected = EffectiveMode();
+            if (!QueueStationMode(previous, selected))
+            {
+                if (selected == NetMode.Concurrent)
+                    Start("mode changed", wake: false, restart: previous != NetMode.Concurrent && _wanted && !_windowsOwnsStation);
+                else Stop("mode changed", giveBack: true, background: true);
+            }
         }
-        Say($"mode: {mode}");
-        // Saved as chosen; a card without a station runs Concurrent on demand.
-        if (EffectiveMode() == NetMode.Concurrent) Start("mode changed");
-        else Stop("mode changed", giveBack: true);
+        // The state event carries the selected mode and the actual radio state separately.
+        // Keep reading the control pipe while a physical bind or hand-back completes.
         Publish();
+        Say($"mode: {mode}");
     }
+
+    bool LiveStation() => _wanted && !_userOff && !_windowsOwnsStation && _runningStation is not null &&
+        _runningStationConnected && _wifi == "connected" && _cfg.StationTapId.HasValue && _radio is { HasExited: false };
+
+    internal static bool CanSwitchAwdl(NetMode previous, NetMode selected, bool mt7925, bool liveStation,
+        bool retainedOrPending, bool activeAwdl) => mt7925 && liveStation && selected switch
+        {
+            NetMode.Off => retainedOrPending || previous == NetMode.Concurrent && activeAwdl,
+            NetMode.Concurrent => retainedOrPending,
+            _ => false
+        };
+
+    // Called under _lock. A mode epoch invalidates older requests; the radio generation
+    // stays unchanged because the same process still reports station and pipe events.
+    bool QueueStationMode(NetMode previous, NetMode selected)
+    {
+        bool pending = _stationModeEpoch == _wifiEpoch;
+        if (!CanSwitchAwdl(previous, selected, Mt76RadioBackend.IsMt7925(_profile), LiveStation(),
+                _stationRetained || pending, _launchGate.CurrentCount > 0 && _queuedStart != _wifiEpoch &&
+                State == RadioState.On && _awdlAttached && _awdld is { HasExited: false }))
+            return false;
+        if (pending && previous == selected || !pending && _stationRetained && selected == NetMode.Off) return true;
+        int epoch = _stationModeEpoch = ++_wifiEpoch;
+        Interlocked.Increment(ref _moveGen);
+        Monitor.PulseAll(_lock);
+        _ = Task.Run(() => SwitchStationMode(selected, epoch));
+        return true;
+    }
+
+    void SwitchStationMode(NetMode selected, int epoch)
+    {
+        _launchGate.Wait();
+        int generation = -1;
+        try
+        {
+            Guid? tapId;
+            lock (_lock)
+            {
+                if (epoch != _wifiEpoch || _cts.IsCancellationRequested) return;
+                generation = _launchGen;
+                tapId = LiveStation() ? _cfg.StationTapId : null;
+            }
+            if (tapId is not Guid id || !StationTap.HasIpv4Gateway(id))
+                throw new InvalidOperationException("the station TAP has no usable IPv4 address and gateway");
+            bool resume = selected == NetMode.Concurrent;
+            bool changedEndpoint = false;
+            long pipeVersion;
+            Process? stopping = null;
+            lock (_lock)
+            {
+                if (epoch != _wifiEpoch || _cts.IsCancellationRequested) return;
+                pipeVersion = _awdlPipeVersion;
+                if (!resume && _awdld is { HasExited: false } endpoint)
+                {
+                    changedEndpoint = true;
+                    stopping = endpoint;
+                    endpoint.Kill();
+                }
+                else if (resume && _awdld is not { HasExited: false })
+                {
+                    if (_awdlAttached) throw new InvalidOperationException("the previous AWDL pipe client has not detached");
+                    changedEndpoint = true;
+                    StartAwdld(_channel);
+                }
+            }
+            if (stopping is not null)
+            {
+                if (!stopping.WaitForExit(3000)) throw new TimeoutException("awdld did not exit");
+                _awdld = null;
+            }
+            var wait = Stopwatch.StartNew();
+            bool Confirmed() => AwdlPipeConfirmed(resume, _awdlAttached, changedEndpoint, pipeVersion, _awdlPipeVersion);
+            lock (_lock)
+            {
+                // A subsequent warm request uses this same radio generation. Finish the
+                // current pipe exchange before releasing the gate, even if its intent changed.
+                // Otherwise an old, buffered "client connected" can acknowledge a new daemon.
+                while (generation == _launchGen && LiveStation() && !Confirmed())
+                {
+                    var left = TimeSpan.FromSeconds(5) - wait.Elapsed;
+                    if (left <= TimeSpan.Zero) break;
+                    Monitor.Wait(_lock, left);
+                }
+                if (epoch != _wifiEpoch || generation != _launchGen || _cts.IsCancellationRequested) return;
+            }
+            // The lease or its default route may disappear while awdld changes clients.
+            bool tapReady = StationTap.HasIpv4Gateway(id);
+            lock (_lock)
+            {
+                if (epoch != _wifiEpoch || generation != _launchGen || _cts.IsCancellationRequested) return;
+                if (!tapReady || _cfg.StationTapId != id)
+                    throw new InvalidOperationException("the original station TAP lost its IPv4 address or gateway");
+                if (!LiveStation() || !Confirmed() || resume && _awdld is not { HasExited: false })
+                    throw new InvalidOperationException("the radio did not confirm the AWDL pipe change with a live station");
+                _stationRetained = !resume;
+                State = resume ? RadioState.On : RadioState.Off;
+                _detail = "";
+            }
+            Say(resume ? "MT7925: AirDrop resumed on the existing station radio" :
+                "MT7925: AirDrop paused; the existing station radio and TAP remain connected");
+        }
+        catch (Exception e)
+        {
+            lock (_lock)
+            {
+                if (epoch != _wifiEpoch || generation != _launchGen || _cts.IsCancellationRequested) return;
+                Say("MT7925: AWDL mode change failed: " + e.Message);
+                if (EffectiveMode() == NetMode.Off) Stop("station pause unavailable", giveBack: true, background: true);
+                else Start("AWDL resume unavailable", wake: false, restart: true);
+            }
+        }
+        finally
+        {
+            lock (_lock) if (_stationModeEpoch == epoch) _stationModeEpoch = -1;
+            _launchGate.Release();
+            Publish();
+        }
+    }
+
+    internal static bool AwdlPipeConfirmed(bool resume, bool attached, bool changedEndpoint,
+        long previousVersion, long version) => attached == resume && (!changedEndpoint || version > previousVersion);
 
     /// <summary>
     /// Cleans up any legacy TAP NetworkAddress override left by v2.3.5/v2.3.6 (#96).
@@ -278,10 +420,23 @@ public sealed class Supervisor : IDisposable
         bool applied;
         lock (_lock) applied = _cfg.TapMacApplied;
         if (!applied) return;
-        var why = TapMac.Apply(null);
+        var why = TapMac.ResetLegacy();
         if (why == "") lock (_lock) { _cfg.TapMacApplied = false; _cfg.Save(); }
         Say(why == "" ? "Wi-Fi: reset legacy TAP MAC override (air MAC translation is used instead)"
                       : "Wi-Fi: could not reset legacy TAP MAC override: " + why);
+    }
+
+    // A newer dedicated adapter can appear while the previous station still has a lease.
+    string? ReleaseStationTap(Guid? keep = null)
+    {
+        Guid? saved;
+        lock (_lock) saved = _cfg.StationTapId;
+        if (saved is not Guid id || id == keep) return null;
+        var why = TapNet.Release(id);
+        if (why == "")
+            lock (_lock)
+                if (_cfg.StationTapId == id) { _cfg.StationTapId = null; _cfg.Save(); }
+        return why;
     }
 
     /// <summary>Concurrent mode shows the router Windows' Wi-Fi MAC address (#96); a running radio restarts.</summary>
@@ -424,6 +579,7 @@ public sealed class Supervisor : IDisposable
         {
             _cfg.ManualCard = hardwareId;
             _cfg.ManualModel = model;
+            _vendorDriverReturned = false;
             _cfg.Save();
             Card.Manual = (hardwareId, model);
         }
@@ -460,7 +616,7 @@ public sealed class Supervisor : IDisposable
             if (!fromBle) _quickReleaseAt = DateTime.MinValue;
         }
         _lastUse = DateTime.UtcNow;
-        if (_cfg.Mode != NetMode.Off) Start("woken");
+        Start("woken", wake: true);
     }
 
     public void Touch()
@@ -479,58 +635,106 @@ public sealed class Supervisor : IDisposable
         }
     }
 
-    public void Start(string why)
+    public void Start(string why) => Start(why, wake: false);
+
+    internal static bool CanSkipStart(bool restart, bool wanted, bool startPending, bool stationModePending, RadioState state) =>
+        !restart && wanted && (startPending || stationModePending || state is RadioState.On or RadioState.Starting);
+
+    void Start(string why, bool wake, bool restart = false)
     {
+        int epoch;
         lock (_lock)
         {
-            if (_cts.IsCancellationRequested) return;
-            if (_wanted && State is RadioState.On or RadioState.Starting) return;
+            if (_cts.IsCancellationRequested || (wake && _cfg.Mode == NetMode.Off)) return;
+            // A window or BLE wake can arrive while the retained station is still waiting
+            // for the new awdld to attach. Keep that radio generation and its TAP alive.
+            if (CanSkipStart(restart, _wanted, _queuedStart == _wifiEpoch, _stationModeEpoch == _wifiEpoch, State)) return;
             _wanted = true;
-            _wifiEpoch++;
+            ++_launchGen;
+            Monitor.PulseAll(_lock);
+            _queuedStart = epoch = ++_wifiEpoch;
             _wifiCancel.Cancel();
             _wifiCancel = new();
             _holdFirmwareRetry = false;
             _restarts = 0;
             _retryAt = DateTime.MinValue;
         }
-        Say($"starting: {why}");
         // The peer's last channel even without a country (#4: the country only
         // arrives after the move, so every start sat on channel 6 first). On a
         // passive channel the radio waits for a beacon before transmitting, and
         // the 30 s check below falls back to the start channel.
-        _ = Task.Run(() => Launch(_cfg.PeerChannel != 0 ? _cfg.PeerChannel : _cfg.StartChannel));
+        _ = Task.Run(() => Launch(_cfg.PeerChannel != 0 ? _cfg.PeerChannel : _cfg.StartChannel, epoch, why));
     }
 
-    public void Stop(string why, bool giveBack)
+    public void Stop(string why, bool giveBack) => Stop(why, giveBack, background: false);
+
+    internal static bool CanSkipModeStop(bool wanted, bool stopPending, bool vendorReturned, RadioState state, bool daemonsStopped) =>
+        !wanted && (stopPending || (vendorReturned && state == RadioState.Off && daemonsStopped));
+
+    void Stop(string why, bool giveBack, bool background)
     {
         int epoch;
         lock (_lock)
         {
+            if (background)
+            {
+                if (_cts.IsCancellationRequested) return;
+                if (CanSkipModeStop(_wanted, _stoppingEpoch == _wifiEpoch, _vendorDriverReturned, State,
+                                    _radio is null && _awdld is null)) return;
+            }
             _wanted = false;
+            _stationRetained = false;
+            ++_launchGen; // Ignore firmware output from this session even if a new start arrives before it exits.
+            Monitor.PulseAll(_lock);
             _wifiJoinQueued = false;
             _runningStation = null;
             _runningStationConnected = false;
             _pendingManualSuccess = null;
             _stationVersion++;
-            epoch = ++_wifiEpoch;
+            _stoppingEpoch = epoch = ++_wifiEpoch;
             _wifiCancel.Cancel();
             _wifiCancel = new();
         }
-        Say($"stopping: {why}");
+        if (background)
+            _ = Task.Run(() =>
+            {
+                try { StopDevices(why, giveBack, epoch); }
+                catch (Exception e)
+                {
+                    lock (_lock)
+                        if (epoch == _wifiEpoch)
+                        {
+                            State = RadioState.Error;
+                            _detail = e.Message;
+                            _vendorDriverReturned = false;
+                        }
+                    Say("mode: card hand-back failed: " + e.Message);
+                    Publish();
+                }
+            });
+        else StopDevices(why, giveBack, epoch);
+    }
+
+    void StopDevices(string why, bool giveBack, int epoch)
+    {
         // Serialized with launches (round 2 #7): a launch in progress sees
         // _wanted false at its next check and returns; then the card goes back.
         _launchGate.Wait();
         try
         {
+            if (epoch != Volatile.Read(ref _wifiEpoch)) return;
+            Say($"stopping: {why}");
             // A give-back task from the previous session may still be waiting
             // for DHCP or its PnP fallback. Do not let it touch the card while
             // this stop is binding the vendor driver: that used to add a second
             // restart and a full extra 12 s to the hand-back.
             WaitForWifiReconnect("before stopping");
+            if (epoch != Volatile.Read(ref _wifiEpoch)) return;
             var sw = Stopwatch.StartNew();
             bool cleanRadio = KillDaemons();
+            bool restored = true;
             Say($"timing: radio stopped in {sw.ElapsedMilliseconds} ms (clean={cleanRadio})");
-            if (giveBack)
+            if (giveBack && epoch == Volatile.Read(ref _wifiEpoch))
             {
                 // The disconnected TAP used to keep its router-assigned IPv4
                 // address and the only default route. Windows then joined Wi-Fi
@@ -541,18 +745,29 @@ public sealed class Supervisor : IDisposable
                 var releaseWatch = Stopwatch.StartNew();
                 var releaseTask = Task.Run(() =>
                 {
-                    var result = TapNet.Release();
+                    var result = ReleaseStationTap();
                     return (Result: result, ElapsedMs: releaseWatch.ElapsedMilliseconds);
                 });
-                EnsureVendorDriver(reconnect: true, resetCard: !cleanRadio, epoch: epoch);
+                restored = EnsureVendorDriver(reconnect: true, resetCard: !cleanRadio, epoch: epoch, tapRelease: releaseTask);
                 var release = releaseTask.GetAwaiter().GetResult();
-                Say(release.Result == ""
-                    ? $"Wi-Fi: released the TAP address and default route before giving the card back ({release.ElapsedMs} ms)"
-                    : "Wi-Fi: could not release the TAP address: " + release.Result);
+                if (release.Result is not null)
+                    Say(release.Result == ""
+                        ? $"Wi-Fi: released the station TAP address and default route ({release.ElapsedMs} ms)"
+                        : "Wi-Fi: could not release the TAP address: " + release.Result);
             }
-            lock (_lock) { State = RadioState.Off; _wifi = ""; _channel = 0; }
+            lock (_lock)
+            {
+                if (epoch != _wifiEpoch) return;
+                State = restored ? RadioState.Off : RadioState.Error;
+                _detail = restored ? "" : "The radio stopped, but Windows' Wi-Fi driver has not been confirmed.";
+                _wifi = ""; _channel = 0;
+            }
         }
-        finally { _launchGate.Release(); }
+        finally
+        {
+            lock (_lock) if (_stoppingEpoch == epoch) _stoppingEpoch = -1;
+            _launchGate.Release();
+        }
         Publish();
     }
 
@@ -578,11 +793,26 @@ public sealed class Supervisor : IDisposable
     /// used to start radios concurrently and kill each other's (hardware, 2026-11-17).</summary>
     readonly SemaphoreSlim _launchGate = new(1, 1);
 
-    void Launch(int channel)
+    void Launch(int channel, int epoch, string why)
     {
         _launchGate.Wait();
-        try { LaunchLocked(channel); }
-        finally { _launchGate.Release(); }
+        try
+        {
+            if (epoch != Volatile.Read(ref _wifiEpoch)) return;
+            Say($"starting: {why}");
+            LaunchLocked(channel);
+        }
+        finally
+        {
+            bool completed;
+            lock (_lock)
+            {
+                completed = _queuedStart == epoch;
+                if (completed) _queuedStart = -1;
+            }
+            _launchGate.Release();
+            if (completed) Publish();
+        }
     }
 
     void LaunchLocked(int channel)
@@ -591,9 +821,11 @@ public sealed class Supervisor : IDisposable
         WaitForWifiReconnect("taking the card");
         if (!_wanted) return;
         channel = Mt76RadioBackend.ChannelFor(_profile, channel, _cfg.Country);
+        int gen;
         lock (_lock)
         {
             State = RadioState.Starting; _channel = channel; _detail = "";
+            _stationRetained = _awdlAttached = false;
             _earlyFirmwareError = false;
             // A scan the old radio never finished must not block auto-connect forever (Codex review #29).
             _scanBusy = false;
@@ -601,7 +833,7 @@ public sealed class Supervisor : IDisposable
             _mtkBackgroundScanSsid = null;
             _channelOpen = false;
             _hiddenProbed.Clear();
-            _launchGen++;
+            gen = ++_launchGen;
             _runningStation = null;
             _runningStationConnected = false;
             _stationRecorded = false;
@@ -613,25 +845,38 @@ public sealed class Supervisor : IDisposable
         {
             KillDaemons();
             string? staConf = null;
+            Guid? stationTapId = null;
             Wlan.Network? stationNet = null;
             var kernel = KernelDriver;
+            lock (_lock) _windowsOwnsStation = kernel;
             if (!kernel && EffectiveMode() == NetMode.Concurrent)
             {
                 var why = "";
-                var cardFree = !(Card.Find() is { } c && Card.TakenByProxy(c));
-                if (cardFree)
+                var card = Card.Find();
+                var cardFree = card is not null && !Card.TakenByProxy(card);
+                var nativeInterface = cardFree ? card?.NetworkInterfaceId : null;
+                if (nativeInterface is Guid profileInterface)
                 {
                     try
                     {
-                        var imported = _known.ImportFromWindows();
+                        var imported = _known.ImportFromWindows(profileInterface);
                         if (imported > 0) Say($"Wi-Fi: imported {imported} saved network(s) from Windows");
                     }
                     catch (Exception e) { Say("Wi-Fi: could not read Windows' saved networks: " + e.Message); }
                 }
-                if (cardFree && TapMac.WindowsWifiMac() is { } windowsMac && windowsMac != _cfg.WindowsMac)
-                    lock (_lock) { _cfg.WindowsMac = windowsMac; _cfg.Save(); }
+                if (card is not null && nativeInterface is Guid id && TapMac.WindowsWifiMac(id) is { } windowsMac)
+                {
+                    lock (_lock)
+                        if (_cfg.WindowsMac != windowsMac || _cfg.WindowsMacCard != card.InstanceId)
+                        {
+                            _cfg.WindowsMac = windowsMac;
+                            _cfg.WindowsMacCard = card.InstanceId;
+                            _cfg.Save();
+                        }
+                }
                 // The user's choice wins over what Windows was connected to.
-                var fresh = cardFree && !_userChose && !_userOff ? Wlan.Current(out why) : null;
+                var fresh = nativeInterface.HasValue && !_userChose && !_userOff
+                    ? Wlan.Current(out why, interfaceId: nativeInterface) : null;
                 // Not beside a wired connection: that left two default routes (issue #1).
                 var wired = fresh is null && _net is null && !_userChose && Wlan.WiredUp();
                 string? knownBad = null;
@@ -652,14 +897,14 @@ public sealed class Supervisor : IDisposable
                 // If Windows is already in the middle of connecting at boot, wait briefly
                 // instead of cutting it off; never call WlanConnect across saved profiles
                 // (blocked cold start for 6 minutes with 23 profiles, #4).
-                if (cardFree && !wired && !_userChose && !_userOff && fresh is null && _net is null && Wlan.IsConnecting())
+                if (nativeInterface.HasValue && !wired && !_userChose && !_userOff && fresh is null && _net is null && Wlan.IsConnecting(nativeInterface))
                 {
                     var end = DateTime.UtcNow + TimeSpan.FromSeconds(3);
                     while (DateTime.UtcNow < end && _wanted && fresh is null)
                     {
                         Thread.Sleep(250);
-                        fresh = Wlan.Current(out why);
-                        if (fresh is null && !Wlan.IsConnecting()) break;
+                        fresh = Wlan.Current(out why, interfaceId: nativeInterface);
+                        if (fresh is null && !Wlan.IsConnecting(nativeInterface)) break;
                     }
                 }
                 if (fresh is not null)
@@ -679,12 +924,22 @@ public sealed class Supervisor : IDisposable
                 lock (_lock) _staSsid = net?.Ssid ?? "";
                 if (net is not null && (net.Open || net.Passphrase is not null || net.PskHex is not null))
                 {
-                    string? staMac;
-                    lock (_lock) staMac = _cfg.KeepWindowsMac ? TapMac.FormatColon(_cfg.WindowsMac) : null;
-                    staConf = Wlan.WriteStaConfig(net, _cfg.DataPlaneAccel, _cfg.StationWifi6, staMac);
-                    stationNet = net;
-                    Say($"Wi-Fi: joining \"{net.Ssid}\" ({net.Security}, channel {net.Channel}) beside AirDrop" +
-                        (staMac is not null ? " (using Windows' Wi-Fi MAC address)" : ""));
+                    if (StationTap.Find(out var radioId) is { } tap && Guid.TryParse(tap.Id, out var tapId))
+                    {
+                        stationTapId = tapId;
+                        string? staMac;
+                        lock (_lock) staMac = TapMac.StationMac(_cfg, card?.InstanceId);
+                        staConf = Wlan.WriteStaConfig(net, radioId, _cfg.DataPlaneAccel, _cfg.StationWifi6, staMac);
+                        stationNet = net;
+                        Say($"Wi-Fi: joining \"{net.Ssid}\" ({net.Security}, channel {net.Channel}) beside AirDrop" +
+                            (staMac is not null ? " (using Windows' Wi-Fi MAC address)" : ""));
+                    }
+                    else
+                    {
+                        const string error = "a dedicated TAP-Windows adapter was not found";
+                        lock (_lock) { _wifi = "failed"; _wifiError = error; }
+                        Say("Wi-Fi: " + error);
+                    }
                 }
                 else if (net is null && !wired && !_userOff && !_userChose &&
                          why is "Wi-Fi is not connected" or "no WLAN interface" or "" &&
@@ -705,49 +960,57 @@ public sealed class Supervisor : IDisposable
             // With nekodrop-wlan.sys the card stays where it is: Windows runs
             // the station, the radio only drives AWDL through the driver.
             // Stop may have run meanwhile: never take the card or start a radio for it (Codex review #10).
-            if (!_wanted) { lock (_lock) State = RadioState.Off; Publish(); return; }
+            if (!_wanted || gen != Volatile.Read(ref _launchGen)) return;
+            lock (_lock) _vendorDriverReturned = false;
             if (!kernel) TakeCard();
-            else if (Card.Find() is { } kc) { _profile = kc.Profile; _caps = kc.Profile.Capabilities; }
-            if (!_wanted) { lock (_lock) State = RadioState.Off; Publish(); return; }
+            else if (Card.Find() is { } kc) { _profile = kc.Profile; _caps = kc.Profile.Capabilities; _takenCard = kc; }
+            if (!_wanted || gen != Volatile.Read(ref _launchGen)) return;
             if (!kernel && EffectiveMode() == NetMode.Concurrent) EnsureTapMac();
+            if (ReleaseStationTap(keep: stationTapId) is { Length: > 0 } tapError)
+                Say("Wi-Fi: could not release the previous TAP address: " + tapError);
             channel = Mt76RadioBackend.ChannelFor(_profile, channel, _cfg.Country);
             lock (_lock) _channel = channel;
             var launch = CardCatalog.BuildRadioLaunch(_profile, channel, kernel, _cfg.Country, staConf, true, _cfg.FastUnlock,
                                                       _cfg.CoexPlan, btCoexBalanced: true, highThroughput: _cfg.HighThroughput);
             _startedAt = DateTime.UtcNow;
-            int gen;
             lock (_lock)
             {
-                gen = _launchGen;
+                if (!_wanted || gen != _launchGen) return;
                 _runningStation = stationNet;
+                if (stationTapId.HasValue && _cfg.StationTapId != stationTapId)
+                {
+                    _cfg.StationTapId = stationTapId;
+                    _cfg.Save();
+                }
                 _runningJoinOrigin = ReferenceEquals(stationNet, _net) ? _joinOrigin : JoinOrigin.Inherited;
                 _runningUserChose = _userChose;
             }
             var radio = _radio = Spawn(Path.Combine(_root, "radio", launch.ExeName), launch.Args, line => OnRadioLine(line, gen));
-            // awdld connects to the radio's pipe; give the firmware time to boot.
-            for (int i = 0; i < 100 && _wanted && State == RadioState.Starting && !radio.HasExited; i++) Thread.Sleep(100);
-            if (!_wanted) return;
-            if (radio.HasExited) throw new InvalidOperationException("the radio exited during bring-up: " + _detail);
-            bool useHe80 = Mt76RadioBackend.IsMt7925(_profile) ? launch.Args.Contains("--he80") : _cfg.HighThroughput;
-            string[] awdlArgs = useHe80
-                ? ["-c", channel.ToString(), "-H", "-M", "1500"]
-                : ["-c", channel.ToString()];
-            // An awdld built from the pinned winawdl source predates -H/-M (the
-            // released binary has them). Launched with flags it does not know it
-            // prints its usage and exits, which reads as a radio that keeps
-            // failing: the card goes back to Windows and AirDrop disappears with
-            // no hint why. Start it without them instead.
-            string awdldExe = Path.Combine(_root, "awdl", "awdld.exe");
-            if (useHe80 && !AwdldTakesHighThroughput(awdldExe))
+            // A ready line, a process exit or a stop request wakes this launch immediately.
+            void RadioExited(object? sender, EventArgs args) { lock (_lock) Monitor.PulseAll(_lock); }
+            radio.Exited += RadioExited;
+            try
             {
-                awdlArgs = ["-c", channel.ToString()];
-                Say("awdld does not take -H/-M (built from source?): starting without high throughput");
+                radio.EnableRaisingEvents = true;
+                var wait = Stopwatch.StartNew();
+                lock (_lock)
+                    while (_wanted && gen == _launchGen && State == RadioState.Starting && !radio.HasExited)
+                    {
+                        var left = TimeSpan.FromSeconds(10) - wait.Elapsed;
+                        if (left <= TimeSpan.Zero) break;
+                        Monitor.Wait(_lock, left);
+                    }
             }
-            _awdld = Spawn(awdldExe, awdlArgs, OnAwdldLine);
+            finally { radio.Exited -= RadioExited; }
+            if (!_wanted || gen != Volatile.Read(ref _launchGen)) return;
+            if (radio.HasExited) throw new InvalidOperationException("the radio exited during bring-up: " + _detail);
+            _awdlHe80 = Mt76RadioBackend.IsMt7925(_profile) ? launch.Args.Contains("--he80") : _cfg.HighThroughput;
+            StartAwdld(channel);
         }
         catch (Exception e)
         {
             try { File.Delete(Path.Combine(ServiceConfig.Folder, "run", "sta.conf")); } catch (Exception) { }
+            if (gen != Volatile.Read(ref _launchGen)) return;
             if (Mt76RadioBackend.IsMt7925(_profile))
             {
                 KillDaemons();
@@ -810,6 +1073,17 @@ public sealed class Supervisor : IDisposable
         }
     }
     static readonly object _probeLock = new();
+    void StartAwdld(int channel)
+    {
+        string exe = Path.Combine(_root, "awdl", "awdld.exe");
+        string[] args = ["-c", channel.ToString()];
+        if (_awdlHe80)
+        {
+            if (AwdldTakesHighThroughput(exe)) args = ["-c", channel.ToString(), "-H", "-M", "1500"];
+            else Say("awdld does not take -H/-M (built from source?): starting without high throughput");
+        }
+        _awdld = Spawn(exe, args, OnAwdldLine);
+    }
     static bool? _awdldTakesHighThroughput;
     /* awdld warns for every frame it does not parse, several a second (issue #1):
        the first is logged, then one count a minute. */
@@ -891,12 +1165,37 @@ public sealed class Supervisor : IDisposable
         Say("radio: " + line);
         if (generation != Volatile.Read(ref _launchGen)) return;
         var text = NormalizeRadioLine(line);
-        if (text.StartsWith("ready on channel", StringComparison.Ordinal))
+        // The validated NIC_CAPA address is available even when the vendor WLAN returned all zeros.
+        if (TapMac.Mt7925FirmwareMac(text) is { } factoryMac)
+        {
+            lock (_lock)
+                if (_wanted && generation == _launchGen && _takenCard is { } card &&
+                    Mt76RadioBackend.IsMt7925(card.Profile) &&
+                    (_cfg.HardwareMac != factoryMac || _cfg.HardwareMacCard != card.InstanceId))
+                {
+                    _cfg.HardwareMac = factoryMac;
+                    _cfg.HardwareMacCard = card.InstanceId;
+                    _cfg.Save();
+                }
+        }
+        if (text == "client gone" || text.StartsWith("client connected (", StringComparison.Ordinal))
+        {
+            lock (_lock)
+            {
+                if (generation != _launchGen) return;
+                _awdlAttached = text != "client gone";
+                ++_awdlPipeVersion;
+                Monitor.PulseAll(_lock);
+            }
+        }
+        else if (text.StartsWith("ready on channel", StringComparison.Ordinal))
         {
             bool bootScan, bootBackground;
             lock (_lock)
             {
+                if (!_wanted || generation != _launchGen) return;
                 State = RadioState.On;
+                Monitor.PulseAll(_lock);
                 bootScan = _wantBootScan;
                 bootBackground = _pendingConnect is null;
                 _wantBootScan = false;
@@ -1032,6 +1331,7 @@ public sealed class Supervisor : IDisposable
                 {
                     if (generation != _launchGen || !_wanted) break;
                     _runningStationConnected = value == "connected";
+                    Monitor.PulseAll(_lock);
                     if (_wifi != value)
                     {
                         _stationVersion++;
@@ -1167,9 +1467,11 @@ public sealed class Supervisor : IDisposable
 
     void Relaunch(int channel, Wlan.Network? requested = null)
     {
+        int epoch = Volatile.Read(ref _wifiEpoch);
         _launchGate.Wait();
         try
         {
+            if (!_wanted || _stationRetained || _stationModeEpoch == _wifiEpoch || epoch != Volatile.Read(ref _wifiEpoch)) return;
             // A queued scan result must not restart the radio after a newer
             // manual selection, disconnect or stop superseded its target.
             if (requested is not null)
@@ -1213,6 +1515,27 @@ public sealed class Supervisor : IDisposable
             var slept = DateTime.UtcNow - lastRound > TimeSpan.FromSeconds(30);
             lastRound = DateTime.UtcNow;
             if (!_wanted) continue;
+            bool retained;
+            lock (_lock)
+            {
+                // The launch gate owner is reconciling awdld; a missing endpoint is expected.
+                if (_stationModeEpoch == _wifiEpoch) continue;
+                retained = _stationRetained && _cfg.Mode == NetMode.Off;
+                if (retained && (slept || !LiveStation()))
+                {
+                    Stop("retained station is no longer available", giveBack: true, background: true);
+                    continue;
+                }
+            }
+            if (retained)
+            {
+                if (DateTime.UtcNow - _probeAt >= TimeSpan.FromSeconds(15))
+                {
+                    _probeAt = DateTime.UtcNow;
+                    try { await ProbeGateway(); } catch (Exception e) { Say("gateway probe: " + e.Message); }
+                }
+                continue;
+            }
             if (slept && State is RadioState.On or RadioState.Error && _launchGate.CurrentCount > 0)
             {
                 Say("Windows woke from sleep; restarting the radio");
@@ -1356,13 +1679,16 @@ public sealed class Supervisor : IDisposable
         bool connected, wanted;
         Wlan.Network? station;
         int stationVersion;
+        Guid? stationTapId;
         lock (_lock)
         {
             // Not judged when the user turned Wi-Fi off or no station is set up (round 2 #11).
-            wanted = EffectiveMode() == NetMode.Concurrent && State == RadioState.On && !_userOff && _staSsid != "";
+            wanted = (_stationRetained || EffectiveMode() == NetMode.Concurrent && State == RadioState.On) &&
+                     !_userOff && _staSsid != "";
             connected = wanted && _wifi == "connected";
             station = _runningStationConnected ? _runningStation : null;
             stationVersion = _stationVersion;
+            stationTapId = _cfg.StationTapId;
         }
         if (!wanted)
         {
@@ -1396,9 +1722,9 @@ public sealed class Supervisor : IDisposable
         if (DateTime.UtcNow - _connectedAt < TimeSpan.FromSeconds(20)) return; /* DHCP first */
         lock (_lock)
             if (DateTime.UtcNow < _yieldUntil) return; /* paused for AirDrop, not judged */
-        var adapter = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
-            .FirstOrDefault(n => n.Name == "nekodrop" && n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up);
-        var props = adapter?.GetIPProperties();
+        var adapter = stationTapId is Guid tapId ? StationTap.Find(tapId) : null;
+        var props = adapter?.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up
+            ? adapter.GetIPProperties() : null;
         static bool V4(System.Net.IPAddress a) =>
             a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !a.Equals(System.Net.IPAddress.Any);
         var gateway = props?.GatewayAddresses.Select(g => g.Address).FirstOrDefault(V4);
@@ -1452,6 +1778,12 @@ public sealed class Supervisor : IDisposable
     void Failed(string why, bool rememberedOnly = false)
     {
         _probeFails++;
+        lock (_lock)
+            if (_stationRetained && _cfg.Mode == NetMode.Off && _stationModeEpoch != _wifiEpoch && _probeFails >= 4)
+            {
+                Stop("retained station: " + why, giveBack: true, background: true);
+                return;
+            }
         if (_probeFails == 4)
         {
             Say($"{why} for a minute; joining Wi-Fi again");
@@ -1476,10 +1808,13 @@ public sealed class Supervisor : IDisposable
     {
         var card = Card.Find() ?? throw new InvalidOperationException(
             "no supported Wi-Fi card found (Settings > Wi-Fi card lets you choose the model by hand)");
+        _takenCard = card;
+        if (Card.PendingBind(card.HardwareId) is not null)
+            throw new InvalidOperationException("Windows is still changing the Wi-Fi driver");
         _profile = card.Profile;
         _cardLabel = $"{card.Profile.VendorName} {card.Profile.FamilyName}";
         _caps = card.Profile.Capabilities;
-        if (Card.TakenByProxy(card)) return;
+        if (card.Started && Card.TakenByProxy(card)) return;
         // Only the vendor's INF is the one to give the card back to, never the proxy's (issue #12).
         // Not checked against the vendor's provider names: OEM repackages of
         // Intel's driver carry other names, and refusing them would leave the
@@ -1493,8 +1828,8 @@ public sealed class Supervisor : IDisposable
         // went missing, then back them all up before taking the card.
         if (!Card.BoundToProxy(card))
         {
-            WlanBackup.Restore(Say, TimeSpan.Zero);
-            WlanBackup.Save(Say);
+            WlanBackup.Restore(Say, TimeSpan.Zero, card.InstanceId);
+            WlanBackup.Save(Say, card);
         }
         var inf = Path.Combine(_root, "driver", card.Profile.ProxyInfName);
         Say($"taking the card from {Path.GetFileName(card.InfPath)}");
@@ -1510,13 +1845,14 @@ public sealed class Supervisor : IDisposable
         // The proxy's device interface appears once the UMDF host has started.
         for (int i = 0; i < 300; i++)
         {
-            var now = Card.Find();
-            if (now is not null && Card.TakenByProxy(now)) return;
+            if (!_wanted) return;
+            var now = Card.Find(card.InstanceId);
+            if (now is { Started: true } && Card.PendingBind(card.HardwareId) is null && Card.TakenByProxy(now)) return;
             Thread.Sleep(100);
         }
         // Bound but never started (issue #12: Windows 10, then "register proxy not
         // openable (error 259)" in a loop with the card held): say why, give it back.
-        var after = Card.Find();
+        var after = Card.Find(card.InstanceId);
         var state = after is null ? "the card disappeared"
             : $"driver service '{after.Service}', provider '{after.Provider}', INF {Path.GetFileName(after.InfPath)}, " +
               $"Device Manager problem code {after.Problem}";
@@ -1796,6 +2132,8 @@ public sealed class Supervisor : IDisposable
     /// </summary>
     void SetTapMetric()
     {
+        var tap = StationTap.Find();
+        if (tap is null) return;
         foreach (var family in new[] { "ipv4", "ipv6" })
         {
             try
@@ -1805,7 +2143,7 @@ public sealed class Supervisor : IDisposable
                     UseShellExecute = false, CreateNoWindow = true,
                     RedirectStandardOutput = true, RedirectStandardError = true,
                 };
-                foreach (var a in new[] { "interface", family, "set", "interface", "nekodrop", $"metric={TapMetric}" })
+                foreach (var a in new[] { "interface", family, "set", "interface", tap.Name, $"metric={TapMetric}" })
                     psi.ArgumentList.Add(a);
                 using var p = Process.Start(psi);
                 if (p is null) continue;
@@ -1835,41 +2173,38 @@ public sealed class Supervisor : IDisposable
     /// <summary>The card runs nekodrop's kernel Wi-Fi driver (nekodrop-wlan.sys).</summary>
     static bool KernelDriver => Card.Find() is { } k && Card.ByKernelDriver(k);
 
-    void EnsureVendorDriver(bool reconnect = false, bool resetCard = true, int epoch = -1)
+    bool EnsureVendorDriver(bool reconnect = false, bool resetCard = true, int epoch = -1, Task? tapRelease = null)
     {
-        var card = Card.Find();
-        // Ours (running or not), or left with no driver by a failed bind: the vendor's driver goes back on.
-        var ours = card is not null && (Card.BoundToProxy(card) || Card.ByKernelDriver(card));
-        if (card is null || (!ours && card.InfPath != ""))
+        lock (_lock) _vendorDriverReturned = false;
+        if (_takenCard is { } taken && DeferPendingBind(taken, epoch)) return false;
+        var card = Card.Find(_takenCard?.InstanceId);
+        if (card is null)
         {
-            if (reconnect)
+            if (_takenCard is null) return true; // No card had been taken.
+            Say("Wi-Fi: the PCI card being returned is not present");
+            return false;
+        }
+        // Ours (running or not), or left with no driver by a failed bind: the vendor's driver goes back on.
+        var ours = Card.BoundToProxy(card) || Card.ByKernelDriver(card);
+        if (!ours && card.InfPath != "")
+        {
+            if (reconnect && resetCard)
             {
-                var instance = card?.InstanceId ?? "";
-                if (card is { InfPath: not "" })
+                try
                 {
-                    if (resetCard)
-                    {
-                        try
-                        {
-                            Card.Restart(card.InstanceId);
-                            Say($"Wi-Fi: restarted the Wi-Fi device ({Path.GetFileName(card.InfPath)})");
-                        }
-                        catch (Exception e) { Say("Wi-Fi: " + e.Message); }
-                    }
-                    else
-                    {
-                        Say("Wi-Fi: skipped the PnP restart after a clean radio stop");
-                    }
+                    Card.Restart(card.InstanceId);
+                    Say($"Wi-Fi: restarted the Wi-Fi device ({Path.GetFileName(card.InfPath)})");
                 }
-                ReconnectWindowsWifi(instance, resetOnFailure: true, epoch: epoch);
+                catch (Exception e) { Say("Wi-Fi: " + e.Message); }
             }
-            return;
+            return ConfirmVendorDriver(card, card.InfPath, reconnect, epoch, tapRelease,
+                                       reconnect && resetCard ? null : card);
         }
         var vendor = card.Profile.VendorName;
         if (_cfg.VendorInf == "" || !File.Exists(_cfg.VendorInf))
         {
             Say($"cannot give the card back: {vendor}'s INF is not known; run give-card.ps1");
-            return;
+            return false;
         }
         var fullInf = Path.GetFullPath(_cfg.VendorInf);
         var infDir = Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF"));
@@ -1881,7 +2216,7 @@ public sealed class Supervisor : IDisposable
             (File.GetAttributes(fullInf) & FileAttributes.ReparsePoint) != 0)
         {
             Say($"refusing untrusted VendorInf path: {_cfg.VendorInf}");
-            return;
+            return false;
         }
         // An earlier build recorded the proxy's own INF as Intel's (issue #12):
         // binding it again would keep Windows without Wi-Fi.
@@ -1892,7 +2227,7 @@ public sealed class Supervisor : IDisposable
                 Say($"{Path.GetFileName(fullInf)} on record is nekodrop's own driver, not {vendor}'s; " +
                     $"run Start menu > nekodrop - restore Windows Wi-Fi to get {vendor}'s driver back");
                 lock (_lock) { _cfg.VendorInf = ""; _cfg.Save(); }
-                return;
+                return false;
             }
         }
         catch (IOException) { }
@@ -1902,18 +2237,71 @@ public sealed class Supervisor : IDisposable
             var bindWatch = Stopwatch.StartNew();
             Card.Bind(card.HardwareId, fullInf);
             Say($"Wi-Fi: driver binding returned after {bindWatch.ElapsedMilliseconds} ms");
-            // Once the vendor driver's WLAN interface is up, put back the saved networks it lacks.
-            // On a user-requested give-back, also join the default network instead of leaving
-            // Windows disconnected until the user clicks the Wi-Fi icon.
-            if (reconnect) ReconnectWindowsWifi(card.InstanceId, resetOnFailure: true, epoch: epoch);
-            else _ = Task.Run(() => WlanBackup.Restore(Say, TimeSpan.FromSeconds(60)));
+            if (DeferPendingBind(card, epoch)) return false;
+            var confirmed = ConfirmVendorDriver(card, fullInf, reconnect, epoch, tapRelease);
+            if (confirmed && !reconnect)
+                _ = Task.Run(() => WlanBackup.Restore(Say, TimeSpan.FromSeconds(60), card.InstanceId));
+            return confirmed;
         }
-        catch (Exception e) { Say("giving the card back failed: " + e.Message); }
+        catch (Exception e) { Say("giving the card back failed: " + e.Message); return false; }
+    }
+
+    bool ConfirmVendorDriver(Card.Info target, string inf, bool reconnect, int epoch, Task? tapRelease, Card.Info? observed = null)
+    {
+        var elapsed = Stopwatch.StartNew();
+        do
+        {
+            if (epoch >= 0 && epoch != Volatile.Read(ref _wifiEpoch)) return false;
+            observed ??= Card.Find(target.InstanceId);
+            if (Card.VendorDriverStarted(observed, target.InstanceId, inf))
+            {
+                lock (_lock) _vendorDriverReturned = true;
+                _takenCard = null;
+                if (reconnect)
+                {
+                    // PCI bind and TAP lease release overlap; native DHCP must follow both.
+                    tapRelease?.GetAwaiter().GetResult();
+                    if (epoch < 0 || epoch == Volatile.Read(ref _wifiEpoch))
+                        ReconnectWindowsWifi(target.InstanceId, resetOnFailure: true, epoch: epoch);
+                }
+                return true;
+            }
+            if (elapsed.Elapsed >= TimeSpan.FromSeconds(5)) break;
+            Thread.Sleep(100);
+            observed = null;
+        } while (true);
+        Say($"Wi-Fi: no started {Path.GetFileName(inf)} on {target.InstanceId}; observed " +
+            $"{Path.GetFileName(observed?.InfPath)}, service {observed?.Service}, problem {observed?.Problem}");
+        return false;
+    }
+
+    bool DeferPendingBind(Card.Info card, int epoch)
+    {
+        if (Card.PendingBind(card.HardwareId) is not { } pending) return false;
+        Say("Wi-Fi: the previous Windows driver bind is still running");
+        if (epoch >= 0) _ = RetryHandBackAfterBind(pending, epoch);
+        return true;
+    }
+
+    async Task RetryHandBackAfterBind(Task pending, int epoch)
+    {
+        try { await pending.WaitAsync(_cts.Token); }
+        catch (Exception) { /* A failed bind also needs the vendor driver restored. */ }
+        try { await _launchGate.WaitAsync(_cts.Token); }
+        catch (OperationCanceledException) { return; }
+        try
+        {
+            lock (_lock)
+                if (epoch == _wifiEpoch && !_wanted)
+                    Stop("previous driver bind finished", giveBack: true, background: true);
+        }
+        finally { _launchGate.Release(); }
     }
 
     /// <summary>Gives the card back, then asks Windows to join its default saved Wi-Fi.</summary>
-    void ReconnectWindowsWifi(string instanceId = "", bool resetOnFailure = false, int epoch = -1)
+    void ReconnectWindowsWifi(string instanceId, bool resetOnFailure = false, int epoch = -1)
     {
+        if (string.IsNullOrEmpty(instanceId)) return;
         var preferred = _net?.Ssid;
         if (string.IsNullOrWhiteSpace(preferred))
         {
@@ -1936,15 +2324,22 @@ public sealed class Supervisor : IDisposable
             return;
         }
         CancellationToken token;
-        lock (_lock) token = _wifiCancel.Token;
+        string? hardwareMac;
+        lock (_lock)
+        {
+            if (epoch >= 0 && epoch != _wifiEpoch) return;
+            token = _wifiCancel.Token;
+            hardwareMac = TapMac.HardwareMac(_cfg, instanceId);
+        }
         var task = Task.Run(() =>
         {
-            var ok = WlanBackup.RestoreAndConnect(Say, preferred, token);
+            if (token.IsCancellationRequested) return;
+            var ok = WlanBackup.RestoreAndConnect(Say, instanceId, preferred, token, hardwareMac);
             // A newer start/stop has taken over the card. Never run a PnP
             // restart from an old session: it would reset the card while the
             // next session is binding it.
             if (token.IsCancellationRequested || (epoch >= 0 && epoch != Volatile.Read(ref _wifiEpoch))) return;
-            if (ok || !resetOnFailure || string.IsNullOrEmpty(instanceId)) return;
+            if (ok || !resetOnFailure) return;
             // Fast path failed to reach IPv4 Internet. Keep the clean-stop
             // shortcut for the common case, but do not leave the card in a
             // degraded state: retry once through the full PnP reset.
@@ -1952,11 +2347,12 @@ public sealed class Supervisor : IDisposable
             try
             {
                 var card = Card.Find();
-                if (card is { InfPath: not "" } && !Card.BoundToProxy(card) && !Card.ByKernelDriver(card))
+                if (card is { InfPath: not "" } && string.Equals(card.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase) &&
+                    !Card.BoundToProxy(card) && !Card.ByKernelDriver(card))
                 {
                     Card.Restart(card.InstanceId);
                     if (token.IsCancellationRequested || (epoch >= 0 && epoch != Volatile.Read(ref _wifiEpoch))) return;
-                    WlanBackup.RestoreAndConnect(Say, preferred, token);
+                    WlanBackup.RestoreAndConnect(Say, instanceId, preferred, token, hardwareMac);
                 }
             }
             catch (Exception e) { Say("Wi-Fi: PnP fallback failed: " + e.Message); }
@@ -2042,9 +2438,18 @@ public sealed class Supervisor : IDisposable
         return clean;
     }
 
-    public void Dispose()
+    public void Dispose() => Shutdown("service stopped", giveBack: EffectiveMode() != NetMode.Concurrent);
+
+    internal void Shutdown(string why, bool giveBack)
     {
-        _cts.Cancel();
-        Stop("service stopped", giveBack: EffectiveMode() != NetMode.Concurrent);
+        // The service host stops the worker before it disposes its singleton.
+        // Only the first call should hand the physical card back.
+        lock (_lock)
+        {
+            if (_cts.IsCancellationRequested) return;
+            giveBack |= _stationRetained || _stationModeEpoch == _wifiEpoch;
+            _cts.Cancel();
+        }
+        Stop(why, giveBack);
     }
 }

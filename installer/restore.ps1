@@ -227,8 +227,23 @@ function Select-VendorInfPackage(
   return $null
 }
 
+# Earlier backups recorded only the WLAN GUID. Use that GUID's PnP owner when
+# the vendor driver returned with a new GUID.
+function Test-WlanBackupOwner($Index, [string]$InstanceId, [guid]$CurrentGuid) {
+  if (-not $Index -or -not $InstanceId) { return $false }
+  if ($Index.InstanceId) { return $Index.InstanceId -eq $InstanceId }
+  $old = [guid]::Empty
+  if (-not [guid]::TryParse([string]$Index.Interface, [ref]$old)) { return $false }
+  if ($old -eq $CurrentGuid) { return $true }
+  $key = "HKLM:\SYSTEM\CurrentControlSet\Control\Network\{4d36e972-e325-11ce-bfc1-08002be10318}\$($old.ToString('B'))\Connection"
+  return (Get-ItemPropertyValue -LiteralPath $key -Name PnpInstanceID -ErrorAction SilentlyContinue) -eq $InstanceId
+}
+
 if ($SelfTest) {
   $fail = @()
+  $wifiGuid = [guid]'11111111-1111-1111-1111-111111111111'
+  if (Test-WlanBackupOwner @{ InstanceId='USB\other'; Interface=$wifiGuid } 'PCI\selected' $wifiGuid) { $fail += 'imported backup belonging to another device' }
+  if (-not (Test-WlanBackupOwner @{ Interface=$wifiGuid } 'PCI\selected' $wifiGuid)) { $fail += 'rejected matching legacy backup' }
   function Dev([string]$id, [string]$svc = '', [string]$inf = '', [string]$prov = '', [string]$name = '') {
     [pscustomobject]@{ InstanceId = $id; Service = $svc; DriverInfPath = $inf; DriverProvider = $prov; FriendlyName = $name }
   }
@@ -476,27 +491,44 @@ public static extern bool UpdateDriverForPlugAndPlayDevicesW(System.IntPtr hwnd,
 '4. Saved Wi-Fi networks'
 # The service backs up Windows' saved networks before taking the card; add
 # back any the Wi-Fi interface lacks now (it can come back under a new GUID).
-$backup = Join-Path $state 'wlan-backup'
-if (Test-Path $backup) {
+$backupRoot = Join-Path $state 'wlan-backup'
+$backup = $null
+if ($dev -and (Test-Path -LiteralPath $backupRoot)) {
   Start-Service WlanSvc -ErrorAction SilentlyContinue
-  for ($i = 0; $i -lt 30 -and -not ((netsh wlan show interfaces | Out-String) -match 'GUID'); $i++) { Start-Sleep 1 }
+  for ($i = 0; $i -lt 30; $i++) {
+    $adapters = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.PnPDeviceID -eq $dev.InstanceId -and $_.Status -ne 'Not Present' })
+    if ($adapters.Count -eq 1) { break }
+    Start-Sleep 1
+  }
+  if ($adapters.Count -eq 1) {
+    $wifi = $adapters[0]
+    # The primary backup remains flat. A second owner's snapshot is stored in a subdirectory.
+    $folders = @(Get-Item -LiteralPath $backupRoot) + @(Get-ChildItem -LiteralPath $backupRoot -Directory | Where-Object { $_.Name -match '^[A-Fa-f0-9]{64}$' })
+    foreach ($folder in $folders) {
+      if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+      try { $index = Get-Content -LiteralPath (Join-Path $folder.FullName 'index.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { continue }
+      if (Test-WlanBackupOwner $index $dev.InstanceId $wifi.InterfaceGuid) { $backup = $folder.FullName; break }
+    }
+  }
+}
+if ($backup) {
   # The interface's own profiles, read back through netsh (its text output is localized).
   $tmp = Join-Path $state 'wlan-current'
   Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Force $tmp | Out-Null
-  netsh wlan export profile folder="$tmp" | Out-Null
+  netsh wlan export profile interface="$($wifi.Name)" folder="$tmp" | Out-Null
   $have = @(Get-ChildItem $tmp -Filter *.xml | ForEach-Object { try { ([xml](Get-Content $_.FullName -Raw)).WLANProfile.name } catch { } })
   Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
   $added = 0
   foreach ($f in Get-ChildItem $backup -Filter *.xml) {
     try { $name = ([xml](Get-Content $f.FullName -Raw)).WLANProfile.name } catch { continue }
     if ($have -contains $name) { continue }
-    netsh wlan add profile filename="$($f.FullName)" user=all | Out-Null
+    netsh wlan add profile filename="$($f.FullName)" interface="$($wifi.Name)" user=all | Out-Null
     if ($LASTEXITCODE -eq 0) { $added++ }
   }
   "   restored $added saved network(s)"
 } else {
-  '   no backup (nekodrop before 0.1.9 kept none)'
+  '   no matching backup or Windows WLAN interface for this card'
 }
 
 '5. Network'

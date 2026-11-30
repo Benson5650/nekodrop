@@ -73,7 +73,6 @@ public:
       }
     }
     if (_shm) _shm->reset();
-    _connected = true;
     return true;
   }
 
@@ -105,22 +104,15 @@ public:
     return true;
   }
 
-  bool send(radio_link_type type, std::span<const uint8_t> payload) {
-    if (!_connected) return false;
-    std::lock_guard<std::mutex> lock(_write_mutex);
-    if (!_rx_batch.empty()) {
-      const bool ok = write_all(_rx_batch.data(), static_cast<DWORD>(_rx_batch.size()));
-      _rx_batch.clear();
-      if (!ok) return false;
-    }
-    const radio_link_header header{static_cast<uint16_t>(type), 0,
-                                   static_cast<uint32_t>(payload.size())};
-    /* One write for the two: a frame is then one system call, not two. */
-    _out.resize(sizeof(header) + payload.size());
-    std::memcpy(_out.data(), &header, sizeof(header));
-    if (!payload.empty())
-      std::memcpy(_out.data() + sizeof(header), payload.data(), payload.size());
-    return write_all(_out.data(), static_cast<DWORD>(_out.size()));
+  // Publish the connection only after HELLO so RX cannot precede it.
+  bool send_hello(const radio_link_hello &hello) {
+    struct {
+      radio_link_header header;
+      radio_link_hello hello;
+    } msg{{RADIO_LINK_HELLO, 0, sizeof(hello)}, hello};
+    static_assert(sizeof(msg) == sizeof(msg.header) + sizeof(hello));
+    _connected = write_all(&msg, sizeof(msg));
+    return _connected;
   }
 
   /* Appends a framed packet into the RX data plane: zero-copy shared-memory
@@ -132,6 +124,7 @@ public:
       return true;
     }
     std::lock_guard<std::mutex> lock(_write_mutex);
+    if (!_connected) return false;
     const radio_link_header header{static_cast<uint16_t>(type), 0,
                                    static_cast<uint32_t>(payload.size())};
     const size_t at = _rx_batch.size();
@@ -216,7 +209,6 @@ private:
   HANDLE _write_event = nullptr;
   std::atomic<bool> _connected{false};
   std::mutex _write_mutex;
-  std::vector<uint8_t> _out;      /* under _write_mutex */
   std::vector<uint8_t> _rx_batch; /* under _write_mutex */
   std::vector<uint8_t> _in = std::vector<uint8_t>(kBufferBytes);
   DWORD _taken = 0, _filled = 0;

@@ -23,7 +23,7 @@
 |---|---|---|
 | **同时**（默认，支持时） | 用户态驱动同时开两个 MAC 上下文：一个 BSS_STA 连你的路由器，一个 LISTENER 做 AWDL，固件分时切换信道（与 ForbiddenItlwm 的 coex 模式相同）。Windows 看到的网络是一个 TAP 以太网适配器，DHCP/ARP 由系统自己完成 | 只支持 WPA2-PSK / 开放网络；WPA3、企业网退回“按需” |
 | 按需 | 平时网卡在 Intel 驱动下正常上网；手机打开 AirDrop 时（蓝牙广播）或你点“发送”时，服务接管网卡，传完自动还回 | 传输期间断网几十秒 |
-| 关闭 | 网卡始终归 Intel 驱动 | — |
+| 关闭 | 已联网的 MT7925 保留 station TAP，只停 awdld。其他情况下将网卡交给 Windows | — |
 
 “同时”模式的连接参数（SSID、BSSID、信道、密码）在接管网卡前，由服务通过 WLAN API 从 Windows 当前连接和配置文件里读出，用户不需要重新输入。
 

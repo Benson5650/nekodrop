@@ -29,7 +29,8 @@ public static class Card
     /// <param name="Provider">the bound driver's provider (class key ProviderName)</param>
     /// <param name="Problem">Device Manager's problem code (0: none, or the device is not started yet)</param>
     public sealed record Info(string InstanceId, string HardwareId, string Service, string InfPath,
-                              AdapterProfile Profile, string Provider = "", uint Problem = 0);
+                              AdapterProfile Profile, string Provider = "", uint Problem = 0, Guid? NetworkInterfaceId = null,
+                              bool Started = false);
 
     /// <summary>The user's manual choice (Settings, "Wi-Fi card"): a PCI hardware ID and a CardCatalog.ManualModels key.</summary>
     public static (string HardwareId, string Model) Manual { get; set; } = ("", "");
@@ -38,7 +39,7 @@ public static class Card
     /// The card to drive: a card the catalog recognizes by its ID first; when
     /// there is none, the card the user matched to a model by hand.
     /// </summary>
-    public static Info? Find()
+    public static Info? Find(string? instanceId = null)
     {
         Info? manual = null;
         var (manualHw, manualModel) = Manual;
@@ -50,6 +51,7 @@ public static class Card
             for (uint i = 0; SetupDiEnumDeviceInfo(set, i, ref data); i++)
             {
                 var id = InstanceId(set, ref data);
+                if (instanceId is not null && !id.Equals(instanceId, StringComparison.OrdinalIgnoreCase)) continue;
                 // Only active profiles: cards listed for diagnostics only are never taken.
                 var profile = CardCatalog.MatchActive(id);
                 if (profile is null && manual is null && manualHw.Length > 0 &&
@@ -70,10 +72,11 @@ public static class Card
     static Info Describe(IntPtr set, ref SP_DEVINFO_DATA data, string id, AdapterProfile profile)
     {
         var service = RegistryProperty(set, ref data, SPDRP_SERVICE);
-        var (inf, provider) = DriverInf(id);
-        uint problem = 0;
-        if (CM_Get_DevNode_Status(out _, out var p, data.DevInst, 0) == 0) problem = p;
-        return new Info(id, profile.HardwareId, service, inf, profile, provider, problem);
+        var (inf, provider, interfaceId) = DriverInfo(id);
+        const uint DN_STARTED = 0x8;
+        bool hasStatus = CM_Get_DevNode_Status(out var status, out var problem, data.DevInst, 0) == 0;
+        return new Info(id, profile.HardwareId, service, inf, profile, provider, problem, interfaceId,
+                        hasStatus && (status & DN_STARTED) != 0);
     }
 
     /// <summary>A PCI device that may be a Wi-Fi card, for the manual choice.</summary>
@@ -135,7 +138,14 @@ public static class Card
         card.Profile.Capabilities.SupportsKernelDriver &&
         string.Equals(card.Service, "nekodrop-wlan", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Binds `inf` to the card, whatever ranks higher.</summary>
+    internal static bool VendorDriverStarted(Info? card, string instanceId, string inf) =>
+        card is { Started: true, Problem: 0, Service.Length: > 0, InfPath.Length: > 0 } &&
+        card.InstanceId.Equals(instanceId, StringComparison.OrdinalIgnoreCase) &&
+        Path.GetFileName(card.InfPath).Equals(Path.GetFileName(inf), StringComparison.OrdinalIgnoreCase) &&
+        !BoundToProxy(card) && !ByKernelDriver(card);
+
+    static readonly CardBindings Bindings = new();
+    internal static Task? PendingBind(string hardwareId) => Bindings.Pending(hardwareId);
     /// <summary>
     /// Binds `inf` to the card, whatever ranks higher. The call has been seen to
     /// block for minutes (hardware, 2026-11-17); after `timeout` the caller goes
@@ -143,7 +153,7 @@ public static class Card
     /// </summary>
     public static void Bind(string hardwareId, string inf, TimeSpan? timeout = null)
     {
-        var call = Task.Run(() =>
+        Bindings.Run(hardwareId, inf, timeout ?? TimeSpan.FromSeconds(45), () =>
         {
             if (!UpdateDriverForPlugAndPlayDevicesW(IntPtr.Zero, hardwareId, inf, INSTALLFLAG_FORCE, out _))
             {
@@ -152,9 +162,6 @@ public static class Card
                     $"binding {Path.GetFileName(inf)} failed: 0x{w.NativeErrorCode:x8} {w.Message}", w);
             }
         });
-        if (!call.Wait(timeout ?? TimeSpan.FromSeconds(45)))
-            return; /* still running; the device state decides */
-        if (call.Exception is { } e) throw e.InnerException ?? e;
     }
 
     /// <summary>
@@ -218,18 +225,22 @@ public static class Card
             : "";
     }
 
-    /// <summary>The INF the card is bound to, as a full path (C:\Windows\INF\oemNN.inf), and its provider.</summary>
-    static (string Inf, string Provider) DriverInf(string instanceId)
+    /// <summary>The current Windows network interface of this PCI instance after the vendor driver binds.</summary>
+    public static Guid? NetworkInterfaceId(string instanceId) => DriverInfo(instanceId).InterfaceId;
+
+    static (string Inf, string Provider, Guid? InterfaceId) DriverInfo(string instanceId)
     {
         using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
             $@"SYSTEM\CurrentControlSet\Enum\{instanceId}");
         var driver = key?.GetValue("Driver") as string;
-        if (driver is null) return ("", "");
+        if (driver is null) return ("", "", null);
         using var cls = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
             $@"SYSTEM\CurrentControlSet\Control\Class\{driver}");
         var inf = cls?.GetValue("InfPath") as string;
         var provider = cls?.GetValue("ProviderName") as string ?? "";
-        return (inf is null ? "" : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF", inf), provider);
+        Guid? interfaceId = Guid.TryParse(cls?.GetValue("NetCfgInstanceId") as string, out var guid) ? guid : null;
+        return (inf is null ? "" : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF", inf),
+                provider, interfaceId);
     }
 
     const uint DIGCF_PRESENT = 0x2, DIGCF_ALLCLASSES = 0x4, SPDRP_SERVICE = 0x4, INSTALLFLAG_FORCE = 0x1,

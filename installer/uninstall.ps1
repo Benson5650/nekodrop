@@ -170,6 +170,7 @@ if ($SelfTest) {
   $fail = @()
   $temps = @()
   try {
+    & (Join-Path $PSScriptRoot 'setup-tap.ps1') -SelfTest
     $tmp = Join-Path $env:TEMP ('nekodrop-uninstall-selftest-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmp -ErrorAction Stop | Out-Null
     $temps += $tmp
@@ -265,17 +266,8 @@ Try-Step 'Firewall' {
   Get-NetFirewallRule -Group 'nekodrop AirDrop' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction Stop
 }
 
-# Only the adapter setup-tap.ps1 made and named "nekodrop"; the TAP-Windows
-# driver stays, other programs (VPNs) may use it (#22).
-Try-Step 'TAP adapter' {
-  foreach ($a in @(Get-NetAdapter -Name 'nekodrop' -IncludeHidden -ErrorAction SilentlyContinue |
-                   Where-Object { $_.InterfaceDescription -like 'TAP-Windows Adapter V9*' })) {
-    if ($a.PnPDeviceID) {
-      pnputil /remove-device $a.PnPDeviceID | Out-Null
-      if ($LASTEXITCODE -ne 0) { throw "pnputil /remove-device exited $LASTEXITCODE" }
-    }
-  }
-}
+# The TAP-Windows package can also be in use by another program.
+Try-Step 'TAP adapter' { & (Join-Path $PSScriptRoot 'setup-tap.ps1') -Uninstall }
 
 Try-Step 'Files' {
   Get-AppxPackage -AllUsers -Name nekodrop.shell -ErrorAction SilentlyContinue | Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue
