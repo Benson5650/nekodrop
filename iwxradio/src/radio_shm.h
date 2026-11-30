@@ -129,9 +129,10 @@ public:
 
   void wake_rx() {
     if (!_layout || !_rx_event) return;
-    MemoryBarrier();
-    if (InterlockedCompareExchange(&_layout->rx.waiting, 0, 0) != 0) {
-      InterlockedExchange(&_layout->rx.waiting, 0);
+    RadioShmRing &ring = _layout->rx;
+    // An empty batch must leave the consumer armed for the first frame.
+    if (ring.write_pos == ring.read_pos) return;
+    if (InterlockedCompareExchange(&ring.waiting, 0, 1) == 1) {
       SetEvent(_rx_event);
     }
   }

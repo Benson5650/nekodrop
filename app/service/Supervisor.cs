@@ -1038,6 +1038,8 @@ public sealed class Supervisor : IDisposable
                 _runningUserChose = _userChose;
             }
             var radio = _radio = Spawn(Path.Combine(_root, "radio", launch.ExeName), launch.Args, line => OnRadioLine(line, gen));
+            lock (_lock)
+                if (_visiblePanels.Count != 0 && Mt76RadioBackend.IsMt7925(_profile)) RadioCommand("panel-open");
             // A ready line, a process exit or a stop request wakes this launch immediately.
             void RadioExited(object? sender, EventArgs args) { lock (_lock) Monitor.PulseAll(_lock); }
             radio.Exited += RadioExited;
@@ -2021,12 +2023,29 @@ public sealed class Supervisor : IDisposable
     bool IsCooling(WifiSelection.AccessPoint ap, DateTime now) =>
         _failedAccessPoints.TryGetValue(ap.Key, out var until) && now < until;
 
+    // Each control connection owns its visibility hint until it disconnects.
+    readonly HashSet<object> _visiblePanels = [];
+
+    internal void SetPanelVisible(object client, bool visible)
+    {
+        lock (_lock)
+        {
+            bool wasOpen = _visiblePanels.Count != 0;
+            if (visible) _visiblePanels.Add(client);
+            else _visiblePanels.Remove(client);
+            bool open = _visiblePanels.Count != 0;
+            if (open != wasOpen && Mt76RadioBackend.IsMt7925(_profile))
+                RadioCommand(open ? "panel-open" : "panel-closed");
+        }
+    }
+
     void RadioCommand(string line)
     {
         try
         {
-            if (_radio is { HasExited: false } r)
+            lock (_lock)
             {
+                if (_radio is not { HasExited: false } r) return;
                 r.StandardInput.WriteLine(line);
                 r.StandardInput.Flush();
             }

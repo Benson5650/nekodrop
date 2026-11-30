@@ -27,8 +27,14 @@ public sealed class ControlPipe(Supervisor sup)
             var server = Create();
             try { await server.WaitForConnectionAsync(ct); }
             catch (OperationCanceledException) { server.Dispose(); break; }
-            _ = Task.Run(() => Serve(server, ct), ct);
+            _ = Task.Run(() => ServeAndRelease(server, ct), ct);
         }
+    }
+
+    async Task ServeAndRelease(NamedPipeServerStream pipe, CancellationToken ct)
+    {
+        try { await Serve(pipe, ct); }
+        finally { sup.SetPanelVisible(pipe, false); }
     }
 
     static NamedPipeServerStream Create()
@@ -64,6 +70,7 @@ public sealed class ControlPipe(Supervisor sup)
                 {
                     case "status": await Send(writer, sup.Snapshot()); break;
                     case "wake": sup.Wake(retry: (bool?)cmd?["retry"] == true, fromBle: (bool?)cmd?["fromBle"] == true); break;
+                    case "panel-visible": sup.SetPanelVisible(pipe, (bool?)cmd?["on"] == true); break;
                     case "touch": sup.Touch(); break;
                     case "transfer-done": sup.TransferDone(); break;
                     case "stop": sup.Stop("asked by the client", giveBack: true); break;

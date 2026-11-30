@@ -66,6 +66,7 @@ using Clock = std::chrono::steady_clock;
 using Mac = std::array<uint8_t, 6>;
 
 std::atomic<bool> g_stop{false};
+std::atomic<bool> g_panel_open{false};
 /* The firmware asserted or the card stopped completing frames: the daemon
  * exits so NekoDropService starts a fresh radio (Supervisor's watchdog). */
 std::atomic<bool> g_card_dead{false};
@@ -554,7 +555,6 @@ public:
           did++;
         }
       }
-      auto last_busy_check = Clock::now();
       while (!local.empty()) {
         handle(local.front());
         local.pop_front();
@@ -639,13 +639,26 @@ public:
       } else {
         _stalled_since = Clock::time_point{};
       }
-      last_busy_check = Clock::now();
-      if (did) {
+      if (mt7925) {
+        // Drain productive passes immediately. Beacons and firmware completions
+        // must not restart the low-latency window after the queues are drained.
+        if (!did) {
+          const uint64_t t = now_us();
+          const bool recent_data = _last_awdl_data_us && t - _last_awdl_data_us < 80000;
+          // schedule() looks 2 ms ahead. Stay runnable if a 1 ms sleep
+          // could cross its next router/AWDL switch.
+          const bool switch_due = _timeshare &&
+              _away[_aw.entry(t + 2000)] != _away[_aw.entry(t + 4000)];
+          if (g_panel_open.load(std::memory_order_relaxed) || _mt7925_unicast_inflight || recent_data || _ps_asked || switch_due)
+            YieldProcessor();
+          else
+            Sleep(1);
+        }
+      } else if (did) {
         idle = 0;
-        _last_busy_at = last_busy_check;
-      } else if (_mt7925_unicast_inflight > 0 || !data.empty() ||
-                 (_last_busy_at != Clock::time_point{} &&
-                  last_busy_check - _last_busy_at < std::chrono::milliseconds(80))) {
+        _last_busy_at = Clock::now();
+      } else if (!data.empty() || (_last_busy_at != Clock::time_point{} &&
+                                  Clock::now() - _last_busy_at < std::chrono::milliseconds(80))) {
         YieldProcessor();
       } else if (++idle > 200) {
         Sleep(1);
@@ -2747,6 +2760,11 @@ int main(int argc, char **argv) {
     std::thread([&relay] {
       char line[128];
       while (!g_stop && std::fgets(line, sizeof(line), stdin)) {
+        line[std::strcspn(line, "\r\n")] = 0;
+        if (std::strcmp(line, "panel-open") == 0 || std::strcmp(line, "panel-closed") == 0) {
+          g_panel_open.store(std::strcmp(line, "panel-open") == 0, std::memory_order_relaxed);
+          continue;
+        }
         if (std::strncmp(line, "rejoin", 6) == 0) {
           relay.push({kRejoinRequest, {}});
           continue;
