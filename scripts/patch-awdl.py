@@ -1179,3 +1179,120 @@ patch_once(
     '\t\t joined, stats->tx_action, stats->tx_data, winawdl_unicast_rx(), tree);\n',
     'main.c print unicast rx',
 )
+
+# 13. main.c, io_win.c & win_internal.h: a fixed AWDL address (-a).  A random
+# address per run changes the link-local IPv6 address (EUI-64), so every peer's
+# neighbour and mDNS caches keep pointing at an address that no longer exists:
+# macOS starts listing the PC several times and PC to PC transfers connect to
+# the previous address.  The service derives the address from MachineGuid and
+# the system volume serial and passes it here; without -a the address stays
+# random, as before (#142).
+win_internal_h = root / 'awdl' / 'win' / 'win_internal.h'
+patch_once(
+    win_internal_h,
+    'winawdl_set_fixed_mac',
+    '#pragma once\n'
+    '\n'
+    'struct radio_client;\n',
+    '#pragma once\n'
+    '\n'
+    'struct radio_client;\n'
+    '\n'
+    '/* nekodrop (#142): use this address for AWDL instead of a random one;\n'
+    ' * "xx:xx:xx:xx:xx:xx", locally administered and unicast. 0 on success. */\n'
+    'int winawdl_set_fixed_mac(const char *text);\n',
+    'win_internal.h fixed AWDL address',
+)
+patch_once(
+    io_win_c,
+    'nekodrop (#142): the AWDL address the service derived',
+    '#include <bcrypt.h>\n'
+    '#include <errno.h>\n'
+    '#include <string.h>\n',
+    '#include <bcrypt.h>\n'
+    '#include <errno.h>\n'
+    '#include <stdio.h>\n'
+    '#include <string.h>\n'
+    '\n'
+    '/* nekodrop (#142): the AWDL address the service derived for this machine.\n'
+    ' * A fresh random one per run makes every peer\'s neighbour cache and mDNS\n'
+    ' * record stale, so they keep answering on an address that is gone. */\n'
+    'static struct ether_addr fixed_ether_addr;\n'
+    'static int fixed_ether_addr_set;\n'
+    '\n'
+    'int winawdl_set_fixed_mac(const char *text) {\n'
+    '\tunsigned v[ETHER_ADDR_LEN];\n'
+    '\tint i;\n'
+    '\n'
+    '\tif (sscanf(text, "%x:%x:%x:%x:%x:%x", &v[0], &v[1], &v[2], &v[3], &v[4],\n'
+    '\t\t   &v[5]) != ETHER_ADDR_LEN)\n'
+    '\t\treturn -EINVAL;\n'
+    '\tfor (i = 0; i < ETHER_ADDR_LEN; i++) {\n'
+    '\t\tif (v[i] > 0xff)\n'
+    '\t\t\treturn -EINVAL;\n'
+    '\t\tfixed_ether_addr.ether_addr_octet[i] = (uint8_t) v[i];\n'
+    '\t}\n'
+    '\t/* Locally administered and unicast: never a real card\'s address. */\n'
+    '\tif (!(fixed_ether_addr.ether_addr_octet[0] & 0x02) ||\n'
+    '\t    (fixed_ether_addr.ether_addr_octet[0] & 0x01))\n'
+    '\t\treturn -EINVAL;\n'
+    '\tfixed_ether_addr_set = 1;\n'
+    '\treturn 0;\n'
+    '}\n',
+    'io_win.c fixed AWDL address parser',
+)
+patch_once(
+    io_win_c,
+    'static int choose_ether_addr',
+    '\taddr->ether_addr_octet[0] = (uint8_t) ((addr->ether_addr_octet[0] | 0x02) & 0xFE);\n'
+    '\treturn 0;\n'
+    '}\n',
+    '\taddr->ether_addr_octet[0] = (uint8_t) ((addr->ether_addr_octet[0] | 0x02) & 0xFE);\n'
+    '\treturn 0;\n'
+    '}\n'
+    '\n'
+    '/* The address the service asked for, or a random one. */\n'
+    'static int choose_ether_addr(struct ether_addr *addr) {\n'
+    '\tif (fixed_ether_addr_set) {\n'
+    '\t\t*addr = fixed_ether_addr;\n'
+    '\t\treturn 0;\n'
+    '\t}\n'
+    '\treturn random_ether_addr(addr);\n'
+    '}\n',
+    'io_win.c choose the fixed AWDL address',
+)
+patch_once(
+    io_win_c,
+    'choose_ether_addr(&state->if_ether_addr)',
+    '\tif (random_ether_addr(&state->if_ether_addr) < 0 ||\n',
+    '\tif (choose_ether_addr(&state->if_ether_addr) < 0 ||\n',
+    'io_win.c use the fixed AWDL address',
+)
+patch_once(
+    main_c,
+    'fixed AWDL address',
+    '\twhile ((option = getopt(argc, argv, "c:nrs:lj:HM:v")) != -1) {\n',
+    '\twhile ((option = getopt(argc, argv, "a:c:nrs:lj:HM:v")) != -1) {\n',
+    'main.c getopt -a',
+)
+patch_once(
+    main_c,
+    "option == 'a'",
+    "\t\t} else if (option == 'v') {\n",
+    "\t\t} else if (option == 'a') {\n"
+    '\t\t\tif (winawdl_set_fixed_mac(optarg) < 0) {\n'
+    '\t\t\t\tfprintf(stderr, "awdld: -a wants xx:xx:xx:xx:xx:xx, locally "\n'
+    '\t\t\t\t\t\t "administered\\n");\n'
+    '\t\t\t\treturn EXIT_FAILURE;\n'
+    '\t\t\t}\n'
+    "\t\t} else if (option == 'v') {\n",
+    'main.c handle -a',
+)
+patch_once(
+    main_c,
+    '[-a mac]',
+    '\t\t\t\t"usage: %s [-c 6|44|149] [-n] [-r] [-s 1|2] [-l] [-j us] [-v] "\n',
+    '\t\t\t\t"usage: %s [-c 6|44|149] [-a mac] [-n] [-r] [-s 1|2] [-l] "\n'
+    '\t\t\t\t"[-j us] [-v] "\n',
+    'main.c usage -a',
+)

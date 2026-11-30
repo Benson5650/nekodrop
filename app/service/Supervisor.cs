@@ -1134,7 +1134,95 @@ public sealed class Supervisor : IDisposable
             if (AwdldTakesHighThroughput(exe)) args = ["-c", channel.ToString(), "-H", "-M", "1500"];
             else Say("awdld does not take -H/-M (built from source?): starting without high throughput");
         }
+        if (_cfg.StableAwdlAddress)
+        {
+            if (AwdldTakesFixedAddress(exe)) args = [.. args, "-a", StableAwdlMac()];
+            else Say("awdld does not take -a (built from source?): the AWDL address changes every run");
+        }
         _awdld = Spawn(exe, args, OnAwdldLine);
+    }
+
+    /// <summary>
+    /// The AWDL address this machine uses for this boot (#142): a random one per run
+    /// changes the link-local IPv6 address, and every peer's neighbour and mDNS caches
+    /// then point at an address that no longer exists. Derived from the MachineGuid, the
+    /// system volume serial and the boot time, so it stays the same while Windows runs
+    /// and differs on the next boot: Apple devices rotate their AWDL address for the same
+    /// reason, and a PC that never changes it could be followed. 64-bit FNV-1a over the
+    /// three, locally administered and unicast, never a real card's address.
+    /// </summary>
+    static string StableAwdlMac()
+    {
+        if (_stableAwdlMac is { } known) return known;
+        var input = new System.Text.StringBuilder();
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
+            input.Append(key?.GetValue("MachineGuid") as string ?? "");
+        }
+        catch (Exception) { }
+        uint serial = 0;
+        try
+        {
+            if (!GetVolumeInformation(@"C:\", null, 0, out serial, out _, out _, null, 0))
+                serial = 0;
+        }
+        catch (Exception) { }
+        input.Append(serial.ToString("x8"));
+        /* Boot time: the same for every start of awdld in this Windows session. */
+        long bootSeconds = (DateTime.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64)).Ticks /
+                           TimeSpan.TicksPerSecond;
+        input.Append(bootSeconds.ToString("x16"));
+        ulong hash = 14695981039346656037UL;
+        foreach (char c in input.ToString()) hash = (hash ^ (byte)c) * 1099511628211UL;
+        string mac = $"02:{(hash >> 32) & 0xff:x2}:{(hash >> 24) & 0xff:x2}:{(hash >> 16) & 0xff:x2}:" +
+                     $"{(hash >> 8) & 0xff:x2}:{hash & 0xff:x2}";
+        _stableAwdlMac = mac;
+        return mac;
+    }
+    static string? _stableAwdlMac;
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode,
+        SetLastError = true)]
+    static extern bool GetVolumeInformation(string root, System.Text.StringBuilder? label, int labelSize,
+        out uint serial, out uint maxComponent, out uint flags, System.Text.StringBuilder? fs, int fsSize);
+
+    static bool? _awdldTakesFixedAddress;
+    static readonly object _fixedAddressProbeLock = new();
+    static bool AwdldTakesFixedAddress(string exe)
+    {
+        lock (_fixedAddressProbeLock)
+        {
+            if (_awdldTakesFixedAddress is { } known) return known;
+            bool takes = true;
+            try
+            {
+                var info = new ProcessStartInfo(exe, "-a 02:00:00:00:00:00 -Z")
+                {
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+                using var probe = Process.Start(info);
+                if (probe is not null)
+                {
+                    var err = probe.StandardError.ReadToEndAsync();
+                    var outp = probe.StandardOutput.ReadToEndAsync();
+                    if (!probe.WaitForExit(2000))
+                    {
+                        try { probe.Kill(true); } catch (Exception) { }
+                    }
+                    string said = err.GetAwaiter().GetResult() + outp.GetAwaiter().GetResult();
+                    /* -Z is a deliberately unknown option, so every awdld prints
+                     * "option -- Z"; only "option -- a" says the flag is missing. */
+                    takes = !said.Contains("option -- a", StringComparison.Ordinal);
+                }
+            }
+            catch (Exception) { }
+            _awdldTakesFixedAddress = takes;
+            return takes;
+        }
     }
     static bool? _awdldTakesHighThroughput;
     /* awdld warns for every frame it does not parse, several a second (issue #1):

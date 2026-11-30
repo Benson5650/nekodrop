@@ -54,6 +54,15 @@ public sealed class ServiceConfig
     /// </summary>
     public bool HighThroughput { get; set; }
     /// <summary>
+    /// The same AWDL address for every awdld start in one Windows session (awdld -a, #142),
+    /// derived from this machine's MachineGuid, volume serial and boot time. A random one per
+    /// run changes the link-local IPv6 address too, so every peer's neighbour and mDNS caches
+    /// keep pointing at an address that is gone: macOS lists the PC several times and PC to PC
+    /// transfers connect to the previous address. It changes on the next boot, so the card
+    /// cannot be followed forever. On by default; off goes back to random per run.
+    /// </summary>
+    public bool StableAwdlAddress { get; set; } = true;
+    /// <summary>
     /// Experimental station data-plane acceleration. It turns on both Intel
     /// RX Block Ack reordering (sta.conf ba=1) and the two TAP writer threads
     /// (sta.conf tap_writers=2). Off by default: it can raise multi-connection
