@@ -1162,12 +1162,12 @@ public sealed class Supervisor : IDisposable
 
     // A failed write of learned settings must not escape the asynchronous
     // process output handler and terminate the service while it owns the card.
-    internal static void SaveLearnedRadioSettings(Action save, Action<string> log)
+    internal static void SaveLearnedRadioSettings(string source, Action save, Action<string> log)
     {
         try { save(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            log("could not save settings learned from the radio: " + e.Message);
+            log($"could not save settings learned from the radio ({source}, 0x{e.HResult:X8}): {e.Message}");
         }
     }
 
@@ -1186,7 +1186,7 @@ public sealed class Supervisor : IDisposable
                 {
                     _cfg.HardwareMac = factoryMac;
                     _cfg.HardwareMacCard = card.InstanceId;
-                    SaveLearnedRadioSettings(_cfg.Save, Say);
+                    SaveLearnedRadioSettings("hardware-mac", _cfg.Save, Say);
                 }
         }
         if (text == "client gone" || text.StartsWith("client connected (", StringComparison.Ordinal))
@@ -1264,7 +1264,7 @@ public sealed class Supervisor : IDisposable
                     lock (_lock)
                     {
                         _cfg.Country = value;
-                        SaveLearnedRadioSettings(_cfg.Save, Say);
+                        SaveLearnedRadioSettings(name, _cfg.Save, Say);
                     }
                     Publish();
                 }
@@ -1274,12 +1274,9 @@ public sealed class Supervisor : IDisposable
                 {
                     lock (_lock)
                     {
-                        if (_cfg.PeerChannel != ch)
-                        {
-                            _peerChannelSince = DateTime.UtcNow;
-                            _cfg.PeerChannel = ch;
-                            SaveLearnedRadioSettings(_cfg.Save, Say);
-                        }
+                        if (_cfg.PeerChannel != ch) _peerChannelSince = DateTime.UtcNow;
+                        _cfg.PeerChannel = ch;
+                        SaveLearnedRadioSettings(name, _cfg.Save, Say);
                     }
                     if (_channel != ch) _ = Task.Run(() => MoveWhenIdle(ch));
                 }
@@ -1327,7 +1324,7 @@ public sealed class Supervisor : IDisposable
                     if (fallback)
                     {
                         _cfg.UnsupportedNetworks[ssid] = new UnsupportedNetwork { Reason = value, SeenUtc = DateTime.UtcNow };
-                        SaveLearnedRadioSettings(_cfg.Save, Say);
+                        SaveLearnedRadioSettings(name, _cfg.Save, Say);
                         _fallbackReason = value;
                     }
                 }

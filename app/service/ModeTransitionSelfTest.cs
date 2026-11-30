@@ -53,13 +53,14 @@ static class ModeTransitionSelfTest
               !Supervisor.CanSkipStart(false, false, false, false, off),
               "an explicit fallback restart and a wake from native idle still start the radio");
         var saveErrors = new List<string>();
+        Supervisor.SaveLearnedRadioSettings("peer-channel", () => throw new UnauthorizedAccessException("access denied"), saveErrors.Add);
+        Supervisor.SaveLearnedRadioSettings("peer-country", () => throw new IOException("file busy"), saveErrors.Add);
+        Check(saveErrors.Count == 2 && saveErrors[0].Contains("peer-channel, 0x80070005") &&
+              saveErrors[0].Contains("access denied") && saveErrors[1].Contains("peer-country") && saveErrors[1].Contains("file busy"),
+              "recoverable config errors identify their source without escaping the radio output handler");
         bool savedRadioSettings = false;
-        Supervisor.SaveLearnedRadioSettings(() => savedRadioSettings = true, saveErrors.Add);
-        Check(savedRadioSettings && saveErrors.Count == 0, "learned radio settings still save normally");
-        Supervisor.SaveLearnedRadioSettings(() => throw new UnauthorizedAccessException("access denied"), saveErrors.Add);
-        Supervisor.SaveLearnedRadioSettings(() => throw new IOException("file busy"), saveErrors.Add);
-        Check(saveErrors.Count == 2 && saveErrors[0].Contains("access denied") && saveErrors[1].Contains("file busy"),
-              "recoverable config errors are logged without escaping the radio output handler");
+        Supervisor.SaveLearnedRadioSettings("peer-channel", () => savedRadioSettings = true, saveErrors.Add);
+        Check(savedRadioSettings && saveErrors.Count == 2, "a later radio event can save after a write error");
         Check(Supervisor.NormalizeRadioLine("[+031.062s] radio: client gone") == "client gone" &&
               Supervisor.NormalizeRadioLine("[+031.077s] radio: client connected (shm=0)") == "client connected (shm=0)",
               "the existing MT7925 radio pipe messages work without a new executable");
