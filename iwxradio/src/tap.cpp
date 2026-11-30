@@ -115,9 +115,9 @@ bool TapAdapter::open(const std::string &wanted, std::string &error) {
     const std::string component = reg_string(key, "ComponentId");
     const std::string id = reg_string(key, "NetCfgInstanceId");
     RegCloseKey(key);
-    if (component != "tap0901" || id.empty()) continue;
+    if (_stricmp(component.c_str(), "tap0901") != 0 || id.empty()) continue;
     const std::string name = connection_name(id);
-    if (!wanted.empty() && wanted != id && wanted != name) continue;
+    if (!wanted.empty() && _stricmp(wanted.c_str(), id.c_str()) != 0 && wanted != name) continue;
     const std::string path = "\\\\.\\Global\\" + id + ".tap";
     HANDLE cand = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
                               FILE_ATTRIBUTE_SYSTEM | FILE_FLAG_OVERLAPPED, nullptr);

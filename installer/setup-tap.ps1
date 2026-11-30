@@ -1,72 +1,154 @@
-#Requires -RunAsAdministrator
-# nekodrop's own TAP-Windows adapter, named "nekodrop", on DHCP. In concurrent
-# mode the radio bridges the Wi-Fi station to it, so Windows gets its address
-# from the router through it. Never another program's TAP adapter: those may
-# carry static addresses (a VPN's), which is what broke the first test.
-param([string]$TapSetup = (Join-Path $PSScriptRoot 'tap-windows.exe'))
+# Set up the dedicated TAP-Windows bridge for Concurrent mode.
+param([string]$TapSetup = (Join-Path $PSScriptRoot 'tap-windows.exe'), [switch]$Uninstall, [switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
-$name = 'nekodrop'
-$tapinstall = Join-Path $env:ProgramFiles 'TAP-Windows\bin\tapinstall.exe'
-$tapinf = Join-Path $env:ProgramFiles 'TAP-Windows\driver\OemVista.inf'
+$aliases = 'nekodrop', 'nekodrop-tap', 'nekodrop-tap-backup'
+$creatable = 'nekodrop', 'nekodrop-tap'
 
-function TapAdapters { @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue |
-                         Where-Object { $_.InterfaceDescription -like 'TAP-Windows Adapter V9*' -and $_.Status -ne 'Not Present' }) }
-
-# A previous install or Windows device removal can leave a phantom 'nekodrop'
-# adapter with status "Not Present": -IncludeHidden matched it, skipped creating
-# a live adapter, and timed out waiting for IPv4 (issue #20). Remove any phantom
-# copy first so a fresh adapter can take the name 'nekodrop'.
-foreach ($ghost in @(Get-NetAdapter -Name $name -IncludeHidden -ErrorAction SilentlyContinue | Where-Object Status -eq 'Not Present')) {
-  "removing stale '$name' adapter ($($ghost.PnPDeviceID))"
-  if ($ghost.PnPDeviceID) {
-    try { & pnputil.exe /remove-device $ghost.PnPDeviceID | Out-Host } catch { }
+# Match the radio's ComponentId check. A custom virtual NIC can have the same
+# connection name, and other programs can own their own tap0901 interfaces.
+function Get-TapGuids {
+  $class = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}'
+  $root = Get-Item -LiteralPath $class
+  foreach ($sub in $root.GetSubKeyNames() -match '^[0-9]{4}$') {
+    $key = Get-Item -LiteralPath (Join-Path $class $sub)
+    $id = [guid]::Empty
+    if ($key.GetValue('ComponentId') -eq 'tap0901' -and
+        [guid]::TryParse([string]$key.GetValue('NetCfgInstanceId'), [ref]$id)) { $id }
   }
 }
 
-$existing = Get-NetAdapter -Name $name -IncludeHidden -ErrorAction SilentlyContinue |
-            Where-Object Status -ne 'Not Present' | Select-Object -First 1
-if (-not $existing) {
-  $before = TapAdapters | ForEach-Object InterfaceGuid
+function Test-Tap($adapter, $tapGuids) {
+  $id = [guid]::Empty
+  [guid]::TryParse([string]$adapter.InterfaceGuid, [ref]$id) -and $tapGuids -contains $id
+}
+
+function Select-Tap($adapters, $tapGuids) {
+  foreach ($alias in $aliases) {
+    foreach ($a in $adapters) {
+      if ($a.Name -eq $alias -and $a.Status -ne 'Not Present' -and (Test-Tap $a $tapGuids)) { return $a }
+    }
+  }
+}
+
+function New-TapName($adapters) {
+  foreach ($alias in $creatable) {
+    if ($adapters.Name -notcontains $alias) { return $alias }
+  }
+  throw "Cannot create a dedicated TAP: '$($creatable -join "' and '")' are occupied. No existing adapter was changed."
+}
+
+function Get-TapForRemoval($adapters, $tapGuids, $createdGuid) {
+  foreach ($a in $adapters) {
+    # Before ownership was recorded, setup always created its TAP as 'nekodrop'.
+    if (($a.Name -eq 'nekodrop' -or ($a.Name -eq 'nekodrop-tap' -and $createdGuid -eq [string]([guid]$a.InterfaceGuid))) -and
+        $a.PnPDeviceID -and (Test-Tap $a $tapGuids)) { $a }
+  }
+}
+
+if ($SelfTest) {
+  function Adapter($name, $id, $status = 'Disconnected') {
+    [pscustomobject]@{ Name = $name; InterfaceGuid = [guid]$id; Status = $status; PnPDeviceID = 'test' }
+  }
+  $vnic = Adapter 'nekodrop' '00000000-0000-0000-0000-000000000001'
+  $backup = Adapter 'nekodrop-tap-backup' '00000000-0000-0000-0000-000000000002'
+  $vpn = Adapter 'VPN' '00000000-0000-0000-0000-000000000003'
+  $alt = Adapter 'nekodrop-tap' '00000000-0000-0000-0000-000000000004' 'Disabled'
+  $canonical = Adapter 'nekodrop' '00000000-0000-0000-0000-000000000005'
+  $supported = $vpn.InterfaceGuid, $backup.InterfaceGuid, $alt.InterfaceGuid, $canonical.InterfaceGuid
+  if ((Select-Tap @($vnic,$vpn,$backup) $supported) -ne $backup) { throw 'did not select the existing backup TAP' }
+  if ((Select-Tap @($backup,$vnic,$alt) $supported) -ne $alt) { throw 'did not prefer the dedicated alternate TAP' }
+  if ((Select-Tap @($backup,$alt,$canonical) $supported) -ne $canonical) { throw 'did not prefer the canonical TAP' }
+  $canonical.Status = 'Not Present'
+  if ((Select-Tap @($canonical,$backup) $supported) -ne $backup) { throw 'selected a phantom' }
+  if ((Select-Tap @($vnic,$vpn) $supported) -or (New-TapName @($vnic,$vpn)) -ne 'nekodrop-tap' -or
+      (New-TapName @($vpn)) -ne 'nekodrop') { throw 'conflicting or unrelated adapter selected' }
+  $blocked = $false
+  try { New-TapName @($vnic,$alt) | Out-Null } catch { $blocked = $true }
+  if (-not $blocked) { throw 'accepted two occupied creation names' }
+  $all = @($vnic,$vpn,$backup,$alt,$canonical)
+  $owned = @(Get-TapForRemoval $all $supported ([string]$alt.InterfaceGuid))
+  if ($owned.Count -ne 2 -or $owned -notcontains $canonical -or $owned -notcontains $alt) { throw 'wrong owned TAPs' }
+  $legacy = @(Get-TapForRemoval $all $supported ([string]$backup.InterfaceGuid))
+  if ($legacy.Count -ne 1 -or $legacy[0] -ne $canonical) { throw 'selected a reused or backup TAP for removal' }
+  'dedicated TAP selection and uninstall ownership self-test passed'
+  return
+}
+
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'TAP setup requires an administrator PowerShell.' }
+
+$stateDir = Join-Path $env:ProgramData 'nekodrop'
+$marker = Join-Path $stateDir 'installer-created-tap.guid'
+$tapGuids = @(Get-TapGuids)
+$adapters = @(Get-NetAdapter -IncludeHidden)
+if ($Uninstall) {
+  $createdGuid = if (Test-Path -LiteralPath $marker -PathType Leaf) { ([string](Get-Content -Raw -LiteralPath $marker)).Trim() }
+  foreach ($a in @(Get-TapForRemoval $adapters $tapGuids $createdGuid)) {
+    & pnputil.exe /remove-device $a.PnPDeviceID | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "pnputil /remove-device exited $LASTEXITCODE" }
+  }
+  return
+}
+
+$tap = Select-Tap $adapters $tapGuids
+if (-not $tap) {
+  $name = New-TapName $adapters
+  $tapinstall = Join-Path $env:ProgramFiles 'TAP-Windows\bin\tapinstall.exe'
+  $tapinf = Join-Path $env:ProgramFiles 'TAP-Windows\driver\OemVista.inf'
+  $before = @($adapters | ForEach-Object InterfaceGuid)
+  function Find-NewTap {
+    $known = @(Get-TapGuids)
+    $new = @(Get-NetAdapter -IncludeHidden | Where-Object {
+      $_.Status -ne 'Not Present' -and $before -notcontains $_.InterfaceGuid -and (Test-Tap $_ $known)
+    })
+    if ($new.Count -gt 1) { throw 'Several new TAP adapters appeared; cannot identify the installer-created one.' }
+    if ($new.Count) { $new[0] }
+  }
   if (-not ((Test-Path $tapinstall) -and (Test-Path $tapinf))) {
     if (-not (Test-Path $TapSetup)) { throw "TAP-Windows installer not found: $TapSetup" }
-    # Installs the driver and tapinstall; usually adds one adapter itself.
-    $p = Start-Process $TapSetup -ArgumentList '/S', '/SELECT_UTILITIES=1' -Wait -PassThru
+    $p = Start-Process $TapSetup -ArgumentList '/S', '/SELECT_UTILITIES=1' -Wait -PassThru -WindowStyle Hidden
     if ($p.ExitCode -ne 0) { throw "TAP-Windows setup failed ($($p.ExitCode))" }
+    Start-Sleep 2
+    $tap = Find-NewTap
   }
-  Start-Sleep 2
-  $new = TapAdapters | Where-Object { $before -notcontains $_.InterfaceGuid } | Select-Object -First 1
-  if (-not $new) {
+  if (-not $tap) {
     if (-not (Test-Path $tapinstall)) { throw 'tapinstall.exe is missing after TAP-Windows setup' }
     & $tapinstall install $tapinf tap0901 | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "tapinstall exited $LASTEXITCODE" }
     Start-Sleep 3
-    $new = TapAdapters | Where-Object { $before -notcontains $_.InterfaceGuid } | Select-Object -First 1
+    $tap = Find-NewTap
   }
-  if (-not $new) { throw 'no new TAP adapter appeared' }
-  if ($new.Status -eq 'Disabled') { Enable-NetAdapter -Name $new.Name -Confirm:$false -ErrorAction SilentlyContinue }
-  Rename-NetAdapter -Name $new.Name -NewName $name
-  "created TAP adapter '$name' ($($new.InterfaceDescription))"
-} elseif ($existing.Status -eq 'Disabled') {
-  Enable-NetAdapter -Name $name -Confirm:$false
-  "enabled TAP adapter '$name'"
+  if (-not $tap) { throw 'no new TAP adapter appeared' }
+  Rename-NetAdapter -InputObject $tap -NewName $name
+  if ($name -eq 'nekodrop-tap') {
+    New-Item -ItemType Directory -Force $stateDir | Out-Null
+    Set-Content -LiteralPath $marker -Value ([string]([guid]$tap.InterfaceGuid)) -Encoding ASCII
+  }
+  "created TAP adapter '$name' ($($tap.InterfaceDescription))"
+} else {
+  $name = $tap.Name
 }
-# A new adapter's IP interface turns up a few seconds after it does: setting
-# it at once failed with "no MSFT_NetIPInterface object" (issue #12).
+
+# Refresh the selected instance after rename/enable before configuring IPv4.
+$id = [guid]$tap.InterfaceGuid
 $deadline = (Get-Date).AddSeconds(30)
-while (-not (Get-NetIPInterface -InterfaceAlias $name -AddressFamily IPv4 -ErrorAction SilentlyContinue)) {
-  if ((Get-Date) -gt $deadline) {
-    $a = Get-NetAdapter -Name $name -IncludeHidden -ErrorAction SilentlyContinue
-    throw "the '$name' adapter has no IPv4 interface after 30 s (status: $(if ($a) { $a.Status } else { 'missing' }))"
-  }
+$enableRequested = $false
+do {
+  $tap = Get-NetAdapter -Name $name -IncludeHidden -ErrorAction SilentlyContinue |
+         Where-Object { [guid]$_.InterfaceGuid -eq $id -and $_.Status -ne 'Not Present' } | Select-Object -First 1
+  if ($tap -and $tap.Status -eq 'Disabled') {
+    if (-not $enableRequested) { Enable-NetAdapter -InputObject $tap -Confirm:$false; $enableRequested = $true }
+  } elseif ($tap -and $tap.ifIndex -gt 0 -and
+            (Get-NetIPInterface -InterfaceIndex $tap.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue)) { break }
+  if ((Get-Date) -gt $deadline) { throw "The selected TAP '$name' has no IPv4 interface after 30 s." }
   Start-Sleep -Milliseconds 500
-}
-# Addresses from the router, whatever was set before.
-Set-NetIPInterface -InterfaceAlias $name -AddressFamily IPv4 -Dhcp Enabled
-Get-NetIPAddress -InterfaceAlias $name -AddressFamily IPv4 -PrefixOrigin Manual -ErrorAction SilentlyContinue |
+} while ($true)
+$index = $tap.ifIndex
+Set-NetIPInterface -InterfaceIndex $index -AddressFamily IPv4 -Dhcp Enabled
+Get-NetIPAddress -InterfaceIndex $index -AddressFamily IPv4 -PrefixOrigin Manual -ErrorAction SilentlyContinue |
   Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
-Get-NetRoute -InterfaceAlias $name -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
+Get-NetRoute -InterfaceIndex $index -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
   Where-Object Protocol -eq 'NetMgmt' | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
-Set-DnsClientServerAddress -InterfaceAlias $name -ResetServerAddresses
-# After any wired adapter: Windows often gives Ethernet a default route metric
-# of 256 + 25 = 281, which lost to 75 + 75 = 150 (issues #1, #11).
-Set-NetIPInterface -InterfaceAlias $name -InterfaceMetric 500 -ErrorAction SilentlyContinue
-Get-NetIPInterface -InterfaceAlias $name -AddressFamily IPv4 | Select-Object InterfaceAlias, Dhcp, ConnectionState
+Set-DnsClientServerAddress -InterfaceIndex $index -ResetServerAddresses
+Set-NetIPInterface -InterfaceIndex $index -InterfaceMetric 500 -ErrorAction SilentlyContinue
+Get-NetIPInterface -InterfaceIndex $index -AddressFamily IPv4 | Select-Object InterfaceAlias, Dhcp, ConnectionState
