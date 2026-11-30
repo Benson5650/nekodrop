@@ -248,7 +248,12 @@ private:
   uint8_t _tx_ba_token = 0;
   unsigned _tx_ba_tries = 0;
   uint64_t _tx_ba_last_ask = 0;
-  bool _tx_batching = false, _tx_batch_dirty = false;
+  /* #88: what the TX Block Ack negotiation saw, printed once when it fails. A
+   * card whose requests leave but whose answer never arrives cannot be told from
+   * one whose requests are never acknowledged without these counts. */
+  unsigned _ap_ba_requests = 0;   /* ADDBA requests the AP sent us */
+  unsigned _ap_ba_answers = 0;    /* ADDBA answers the AP sent us */
+  unsigned _our_ba_answers = 0;   /* our answers actually handed to the radio */  bool _tx_batching = false, _tx_batch_dirty = false;
   uint64_t _tx_wait_dropped = 0;
   std::vector<uint8_t> _tx_frame, _tx_translated;
   struct PendingEth { std::vector<uint8_t> frame; bool protect = false; };
