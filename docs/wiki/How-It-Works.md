@@ -59,7 +59,7 @@
 
 | radio | 程序名 | 负责的网卡 | 来源 |
 |---|---|---|---|
-| `iwxradio` | `nekodrop-radio.exe` | Intel AX200 / AX201 / AX210 / AX211 / AX411 / AX203 / 9560、BE200（实验性） | 移植自 OpenBSD / itlwm 的 `iwx` 驱动（ForbiddenItlwm） |
+| `iwxradio` | `nekodrop-radio.exe` | Intel AX200 / AX201 / AX210 / AX211 / AX411 / AX203 / 9560、BE200 / BE201（实验性） | 移植自 OpenBSD / itlwm 的 `iwx` 驱动（ForbiddenItlwm） |
 | `mtradio` | `nekodrop-radio-mt.exe` | MediaTek MT7902、MT7925 | 从 Linux `mt76` 移植到用户态 |
 | `mtkradio` | `nekodrop-radio-mtk.exe` | MediaTek MT7922 / AMD RZ616、MT7921 / AMD RZ608 | 从 Linux `mt76` 移植到用户态 |
 | devourer | `nekodrop-radio-rtl.exe` | Realtek RTL8852CE | 基于 winawdl / devourer |
@@ -67,7 +67,7 @@
 radio 会加载网卡固件，通过用户态 DMA 和网卡交换数据，然后在同一张卡上开两个“接口”：
 
 - **接口 0：AWDL**。监听和发送苹果的 AWDL 帧。AirDrop 一般在信道 6、44 或 149 上。
-- **接口 1：普通 Wi-Fi 客户端**。像普通电脑一样连你的路由器，支持 WPA2（四次握手等）。**只有部分 radio 有这个能力**：Intel 和 MT7902 / MT7925 / MT7922 有；RTL8852CE、MT7921、BE200（目前）没有或暂时关闭，所以它们只能按需运行。
+- **接口 1：普通 Wi-Fi 客户端**。像普通电脑一样连你的路由器，支持 WPA2（四次握手等）。**只有部分 radio 有这个能力**：Intel 和 MT7902 / MT7925 / MT7922 有；RTL8852CE、MT7921、BE200 / BE201（目前）没有或暂时关闭，所以它们只能按需运行。
 
 服务会读取每张卡的能力清单（`CardCatalog`）：卡不支持同时联网，就自动按需运行；卡的 Wi-Fi 客户端不支持 2.4 GHz（MediaTek 这几张），同时模式就只连路由器的 5 GHz。
 

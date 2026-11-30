@@ -28,6 +28,7 @@ For what "Concurrent" and "On demand" mean, see [Modes](Modes-Concurrent-vs-On-D
 | AX411 / Killer AX1690 | Concurrent / On demand | ✅ Yes | ✅ User-tested ([#37](https://github.com/zheznanohana/nekodrop/issues/37)) |
 | AX203 (Arrow Lake, `8086:7740`); AX211 on the same ID | Concurrent / On demand | ✅ Yes | 🧪 Experimental; AX203 run on real hardware, AX211 on Arrow Lake added in v2.4.5 ([#30](https://github.com/zheznanohana/nekodrop/issues/30)) |
 | BE200 (Wi-Fi 7, `8086:272B`) | **On demand only** | — | 🧪 Experimental. Concurrent crashes its firmware, so until that's fixed, choosing Concurrent runs on demand ([#153](https://github.com/zheznanohana/nekodrop/issues/153)) |
+| BE201 (Wi-Fi 7, CNVi, `8086:A840`) | **On demand only** | — | 🧪 Experimental. AirDrop works both ways with an iPhone and a Mac on one tested PC (sending about 2–4 MB/s, receiving up to about 8 MB/s); Concurrent has not been tried. BE211 on the same ID is not supported |
 
 ### MediaTek / AMD
 
@@ -60,7 +61,7 @@ These don't work today. Plain "please support my card" issues are closed (see [S
 
 - **Qualcomm** (WCN6855 / QCNFA765 / WCN7850 and others): not feasible as a user-mode driver today.
 - **Broadcom** (including Broadcom cards in Apple computers): AWDL lives in closed firmware with no open implementation.
-- **Intel Wi-Fi 7 CNVi cards** (BE201 / BE211, Panther Lake `8086:E440`, which Windows may show as "AX211"), Meteor Lake `8086:7E40`, the old Intel 9260, and 9560 on 8th/9th-gen platforms (`9DF0` / `A370`).
+- **Intel Wi-Fi 7 CNVi cards** (BE211, Panther Lake `8086:E440`, which Windows may show as "AX211"), Meteor Lake `8086:7E40`, the old Intel 9260, and 9560 on 8th/9th-gen platforms (`9DF0` / `A370`).
 - **Other Realtek** (RTL8852BE, RTL8851BE, RTL8922AE, …) and **other MediaTek** (such as MT7927).
 - **USB Wi-Fi adapters and wired Ethernet**: nekodrop uses the PC's built-in PCIe / CNVi Wi-Fi card; a wired adapter can't run AirDrop ([#144](https://github.com/zheznanohana/nekodrop/issues/144)).
 

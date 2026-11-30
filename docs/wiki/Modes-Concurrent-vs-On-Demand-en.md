@@ -54,7 +54,7 @@ MediaTek MT7902, MT7925 and MT7922 can **only join a router's 5 GHz band** in Co
 
 ### Cards without Concurrent mode
 
-BE200, MT7921 / RZ608 and RTL8852CE run on demand only. If you choose Concurrent, nekodrop still runs on demand and shows "AirDrop on standby (on demand)". That's not a fault.
+BE200, BE201, MT7921 / RZ608 and RTL8852CE run on demand only. If you choose Concurrent, nekodrop still runs on demand and shows "AirDrop on standby (on demand)". That's not a fault.
 
 ## On-demand mode
 
@@ -79,7 +79,7 @@ While the card is borrowed, **Windows loses Wi-Fi** and the taskbar Wi-Fi icon d
 | Card supports Concurrent, you mostly use Wi-Fi, you AirDrop often | **Wi-Fi and AirDrop together** |
 | You need a hotspot, enterprise / campus 802.1X, or an app that wants a wireless adapter | **Take the card when sharing** |
 | You rarely AirDrop and want the vendor driver's full Wi-Fi speed | **Take the card when sharing** |
-| Card is BE200 / MT7921 / RTL8852CE | On demand only; either choice runs the same |
+| Card is BE200 / BE201 / MT7921 / RTL8852CE | On demand only; either choice runs the same |
 | PC is on Ethernet | Concurrent is fine; Ethernet isn't affected. You can also disconnect nekodrop's Wi-Fi in **Wi-Fi…** for faster AirDrop |
 | You don't want to be visible for now | **Pause AirDrop** |
 
