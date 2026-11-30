@@ -1728,6 +1728,30 @@ public sealed class Supervisor : IDisposable
                 return;
             }
             _pendingScans = 0;
+            /* A 5 GHz-only station (MT7922/MT7902) inheriting Windows' 2.4 GHz network
+             * that has no 5 GHz access point: staying would leave the PC offline (#162).
+             * Give the card back and remember the network, as for an unsupported one. */
+            if (!found && pc.Origin == JoinOrigin.Inherited && !_caps.StationOn24GHz)
+            {
+                bool fallback;
+                lock (_lock)
+                {
+                    fallback = !_userChose && EffectiveMode() == NetMode.Concurrent;
+                    if (fallback)
+                    {
+                        _cfg.UnsupportedNetworks[pc.Ssid] = new UnsupportedNetwork { Reason = "24ghz-only", SeenUtc = DateTime.UtcNow };
+                        _cfg.Save();
+                        _fallbackReason = "24ghz-only";
+                    }
+                }
+                if (fallback)
+                {
+                    Say($"Wi-Fi: \"{pc.Ssid}\" has no 5 GHz access point and this card joins 5 GHz only; giving the card back to Windows, AirDrop runs on demand");
+                    _ = Task.Run(() => Stop("2.4 GHz-only Wi-Fi", giveBack: true));
+                    Publish();
+                    return;
+                }
+            }
             var why = found ? WifiConnect(pc.Ssid, pc.Password, pc.Auto, false, pc.Origin, pc.Retry)
                             : $"\"{pc.Ssid}\" was not found";
             if (why != "") lock (_lock) _wifiError = why;
