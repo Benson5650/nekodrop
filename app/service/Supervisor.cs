@@ -64,7 +64,8 @@ public sealed class Supervisor : IDisposable
     CancellationTokenSource _wifiCancel = new();
     bool _earlyFirmwareError, _holdFirmwareRetry;
     DateTime _lastUse = DateTime.UtcNow, _lastData = DateTime.UtcNow, _startedAt;
-    long _rxToUs;
+    long _rxToUs, _rxAwdl;
+    DateTime _lastAwdlHeard = DateTime.MinValue;
     int _restarts;
     /// <summary>When the next restart may run after the radio found no contiguous DMA memory (#30).</summary>
     DateTime _retryAt = DateTime.MinValue;
@@ -1380,6 +1381,13 @@ public sealed class Supervisor : IDisposable
                 if (n != _rxToUs) { _lastData = DateTime.UtcNow; _lastUse = DateTime.UtcNow; }
                 _rxToUs = n;
             }
+            // "... N AWDL action frames": the peer still visits our channel (#122).
+            var a = Array.IndexOf(parts, "AWDL");
+            if (a > 0 && long.TryParse(parts[a - 1].TrimEnd(','), out var awdl))
+            {
+                if (awdl > _rxAwdl) _lastAwdlHeard = DateTime.UtcNow;
+                _rxAwdl = awdl;
+            }
         }
         else if (text.Contains("transmitting allowed here", StringComparison.Ordinal))
         {
@@ -1594,6 +1602,19 @@ public sealed class Supervisor : IDisposable
     // for a while, and never comes right after the radio started.
     static readonly TimeSpan PeerChannelSteady = TimeSpan.FromSeconds(15);
     static readonly TimeSpan MoveAfterStart = TimeSpan.FromSeconds(45);
+    // #122 (2.4.8): the iPhone named 149 for 20 s while the PC still heard its
+    // AWDL frames on 44 about once a second; the move cut a pending /Ask and
+    // the iPhone was not reachable on 149 for 27 s. Its channel sequence
+    // visits both, so while AWDL frames keep arriving on our channel a hop
+    // waits, up to PeerChannelLong in case those frames are another device's.
+    static readonly TimeSpan PeerHeardRecently = TimeSpan.FromSeconds(10);
+    static readonly TimeSpan PeerChannelLong = TimeSpan.FromSeconds(120);
+
+    internal static bool ChannelMoveReady(bool hop, TimeSpan sinceData, TimeSpan peerSteady, TimeSpan sinceStart,
+                                          TimeSpan sinceAwdlHeard) =>
+        sinceData > TimeSpan.FromSeconds(10) &&
+        (!hop || (peerSteady >= PeerChannelSteady && sinceStart >= MoveAfterStart &&
+                  (sinceAwdlHeard >= PeerHeardRecently || peerSteady >= PeerChannelLong)));
 
     async Task MoveWhenIdle(int channel)
     {
@@ -1611,8 +1632,8 @@ public sealed class Supervisor : IDisposable
             // From the start channel (6) a move is as prompt as before; only
             // the hop between 44 and 149 waits for a steady peer.
             var hop = _channel is 44 or 149;
-            if (now - _lastData > TimeSpan.FromSeconds(10) &&
-                (!hop || (now - _peerChannelSince >= PeerChannelSteady && now - _startedAt >= MoveAfterStart))) break;
+            if (ChannelMoveReady(hop, now - _lastData, now - _peerChannelSince, now - _startedAt,
+                                 now - _lastAwdlHeard)) break;
             await Task.Delay(1000);
         }
         if (_wanted && _channel != channel && Volatile.Read(ref _moveGen) == gen)

@@ -6,15 +6,19 @@
 
 ---
 
-## Unreleased
+## v2.4.10 (Preview / 预览版)
 
 ### 中文
 
-- **新增 Intel BE201（`8086:A840`，Wi-Fi 7，CNVi）实验性支持，按需模式**（[#165](https://github.com/zheznanohana/nekodrop/issues/165)）：沿用 AX203 的集成 CNVi 启动流程和 BE200 的 FM 射频 / MLD 路径，固件为 linux-firmware 的 `iwlwifi-bz-b0-fm-c0-100`（内嵌 PNVM）。只有 `A840` 走新路径，其他网卡不受影响。同一 ID 的 BE211（WH 射频）固件不同，安装器会按设备名拒绝。已在一台真机上验证与 iPhone、Mac 双向 AirDrop 可用（发送约 2–4 MB/s，接收最高约 8 MB/s，MLD 路径还没有 A-MPDU）；同时连 Wi-Fi 还没有试，欢迎提交诊断报告。
+- **iPhone 在 44 / 149 信道间来回报告时，电脑跟着换信道，把正在等待的传输弄丢**（[#122](https://github.com/zheznanohana/nekodrop/issues/122)）：iPhone 的 AWDL 本来就轮流使用 44 和 149，电脑在当前信道上一直能听到它，但只要它连续 15 秒报告另一个信道，电脑就重启无线跳过去。结果 iPhone 显示「等待中」而电脑没有弹出接收提醒，换过去后还要等几十秒才重新找到对方。现在只要当前信道上还持续收到 AWDL 帧就不跳；当前信道安静 10 秒、或对方连续 2 分钟都在另一个信道时才跳。
+- **MT7925 空闲时 CPU 占用高**（[#181](https://github.com/zheznanohana/nekodrop/pull/181)，感谢 @Benson5650）：没有传输时，radio 和 awdld 各自一直占着一个线程忙等。现在空闲时会休眠，作者实测待机 CPU 从约 7.3% 降到约 0.14%；主面板或发送窗口打开、或正在传输和切信道时仍保持快速响应。省电轮询只对 MT7925 生效。
+- **新增 Intel BE201（`8086:A840`，Wi-Fi 7，CNVi）实验性支持，按需模式**（[#165](https://github.com/zheznanohana/nekodrop/issues/165)，感谢 @Zhanyuanium，[#182](https://github.com/zheznanohana/nekodrop/pull/182)）：沿用 AX203 的集成 CNVi 启动流程和 BE200 的 FM 射频 / MLD 路径，固件为 linux-firmware 的 `iwlwifi-bz-b0-fm-c0-100`（内嵌 PNVM）。只有 `A840` 走新路径，其他网卡不受影响。同一 ID 的 BE211（WH 射频）固件不同，安装器会按设备名拒绝。已在一台真机上验证与 iPhone、Mac 双向 AirDrop 可用（发送约 2–4 MB/s，接收最高约 8 MB/s，MLD 路径还没有 A-MPDU）；同时连 Wi-Fi 还没有试，欢迎提交诊断报告。
 
 ### English
 
-- **Experimental Intel BE201 (`8086:A840`, Wi-Fi 7, CNVi), on demand** ([#165](https://github.com/zheznanohana/nekodrop/issues/165)): the AX203's integrated-CNVi boot with the BE200's FM radio / MLD path, using linux-firmware's `iwlwifi-bz-b0-fm-c0-100` (PNVM embedded). Only `A840` takes the new path; other cards are unchanged. BE211 (WH radio) shares the ID but needs other firmware, so the installer refuses it by device name. AirDrop verified both ways with an iPhone and a Mac on one real PC (sending about 2–4 MB/s, receiving up to about 8 MB/s; the MLD path has no A-MPDU yet); Concurrent has not been tried; diagnostic reports welcome.
+- **The PC followed the iPhone back and forth between channels 44 and 149 and lost a pending transfer** ([#122](https://github.com/zheznanohana/nekodrop/issues/122)): an iPhone's AWDL visits both 44 and 149, and the PC kept hearing it on its own channel, yet whenever the iPhone named the other channel for 15 s the PC restarted its radio to follow. The iPhone then showed "Waiting" with no prompt on the PC, and after the move it took tens of seconds to find the iPhone again. The PC now stays while AWDL frames keep arriving on its channel, and hops only once its channel has been quiet for 10 s or the peer has named the other channel for 2 minutes.
+- **High idle CPU on MT7925** ([#181](https://github.com/zheznanohana/nekodrop/pull/181), thanks @Benson5650): with no transfer, the radio and awdld each kept a thread busy. They now sleep when idle (measured idle CPU fell from about 7.3% to about 0.14%) and stay fully responsive while the main panel or share sheet is open, during transfers and around channel switches. The idle polling change applies to MT7925 only.
+- **Experimental Intel BE201 (`8086:A840`, Wi-Fi 7, CNVi), on demand** ([#165](https://github.com/zheznanohana/nekodrop/issues/165), thanks @Zhanyuanium, [#182](https://github.com/zheznanohana/nekodrop/pull/182)): the AX203's integrated-CNVi boot with the BE200's FM radio / MLD path, using linux-firmware's `iwlwifi-bz-b0-fm-c0-100` (PNVM embedded). Only `A840` takes the new path; other cards are unchanged. BE211 (WH radio) shares the ID but needs other firmware, so the installer refuses it by device name. AirDrop verified both ways with an iPhone and a Mac on one real PC (sending about 2–4 MB/s, receiving up to about 8 MB/s; the MLD path has no A-MPDU yet); Concurrent has not been tried; diagnostic reports welcome.
 
 ---
 

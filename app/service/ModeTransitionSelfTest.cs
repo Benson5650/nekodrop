@@ -20,6 +20,15 @@ static class ModeTransitionSelfTest
         Check(!Returned(null) && !Returned(native with { Service = profile.ProxyService }),
               "a missing card or the proxy must keep hand-back pending");
 
+        TimeSpan S(int s) => TimeSpan.FromSeconds(s);
+        Check(Supervisor.ChannelMoveReady(false, S(11), S(0), S(0), S(0)), "a move from channel 6 only waits for idle data");
+        Check(!Supervisor.ChannelMoveReady(false, S(5), S(60), S(60), S(60)), "a move waits while data flows");
+        Check(!Supervisor.ChannelMoveReady(true, S(11), S(20), S(60), S(1)),
+              "#122: no 44/149 hop while the peer is still heard on our channel");
+        Check(Supervisor.ChannelMoveReady(true, S(11), S(20), S(60), S(11)), "a hop once our channel went quiet");
+        Check(Supervisor.ChannelMoveReady(true, S(11), S(120), S(150), S(1)), "a hop after the peer stayed 120 s elsewhere");
+        Check(!Supervisor.ChannelMoveReady(true, S(11), S(20), S(30), S(60)), "no hop right after the radio started");
+
         var off = Supervisor.RadioState.Off;
         Check(Supervisor.CanSkipModeStop(false, false, true, off, true), "idle native Off/OnDemand is immediate");
         Check(!Supervisor.CanSkipModeStop(false, false, false, off, true), "unknown custody must retry");
