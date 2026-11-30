@@ -398,7 +398,7 @@ public partial class WifiWindow : Window
         HiddenForm.Visibility = Visibility.Collapsed;
     }
 
-    void SwitchMode_Click(object sender, RoutedEventArgs e) => A.Service.SetMode("concurrent");
+    void SwitchMode_Click(object sender, RoutedEventArgs e) => A.QuickModes.Select("concurrent");
 
     void Portal_Click(object sender, RoutedEventArgs e)
     {

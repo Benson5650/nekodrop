@@ -6,6 +6,38 @@
         Title="nekodrop" Width="420" Height="700"
         WindowStartupLocation="Manual" ResizeMode="NoResize" ShowInTaskbar="False" AllowDrop="True"
         Foreground="{DynamicResource Text}" FontFamily="{DynamicResource UiFont}" FontSize="13">
+  <Window.Resources>
+    <Style x:Key="QuickMode" TargetType="RadioButton">
+      <Setter Property="GroupName" Value="QuickNetworkMode"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="row" Background="Transparent" CornerRadius="4" Padding="8,6">
+              <DockPanel>
+                <Grid Width="12" Height="12" DockPanel.Dock="Left" Margin="0,0,8,0" VerticalAlignment="Center">
+                  <Ellipse x:Name="ring" Stroke="{DynamicResource Text3}" StrokeThickness="1.5"/>
+                  <Ellipse x:Name="dot" Width="6" Height="6" Fill="{DynamicResource Accent}" Visibility="Hidden"/>
+                </Grid>
+                <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+              </DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="row" Property="Background" Value="{DynamicResource CardHover}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="dot" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="ring" Property="Stroke" Value="{DynamicResource Accent}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
   <Grid x:Name="Root">
     <Grid.RowDefinitions>
       <RowDefinition Height="40"/>
@@ -106,11 +138,15 @@
           </DockPanel>
           <Border Style="{StaticResource Rule}" Margin="0,10,0,8"/>
           <TextBlock Text="{local:T tray.mode}" Style="{StaticResource Dim11}" Margin="0,0,0,4"/>
-          <StackPanel x:Name="ModeList"/>
+          <StackPanel>
+            <RadioButton x:Name="QuickConcurrent" Style="{StaticResource QuickMode}" Tag="concurrent" Content="{local:T mode.concurrent.short}" Click="QuickMode_Click"/>
+            <RadioButton x:Name="QuickOnDemand" Style="{StaticResource QuickMode}" Tag="ondemand" Content="{local:T mode.ondemand.short}" Click="QuickMode_Click"/>
+            <RadioButton x:Name="QuickOff" Style="{StaticResource QuickMode}" Tag="off" Content="{local:T mode.off.short}" Click="QuickMode_Click"/>
+          </StackPanel>
           <Border Style="{StaticResource Rule}" Margin="0,8,0,8"/>
           <DockPanel>
             <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="{local:T tray.report}" Click="Report_Click" FontSize="11"/>
-            <TextBlock x:Name="ChannelTip" Style="{StaticResource Dim11}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBlock x:Name="ChannelTip" Style="{StaticResource Dim11}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"/>
           </DockPanel>
         </StackPanel>
       </Border>

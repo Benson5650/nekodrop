@@ -18,6 +18,7 @@ public partial class SettingsWindow : Window
     static App A => App.Instance;
     string _folder;
     readonly List<string> _trusted;
+    bool _modeEdited;
     string _releasesUrl = Updater.ReleasesPage;
 
     public SettingsWindow(string tab = "general")
@@ -61,10 +62,15 @@ public partial class SettingsWindow : Window
         (s.HubIcon switch { "desktop" => HubDesktop, "laptop" => HubLaptop, _ => HubAuto }).IsChecked = true;
         _trusted = [.. s.AlwaysAccept];
         ShowTrusted();
-        var mode = (string?)A.Service.Last?["mode"] ?? "concurrent";
+        var mode = A.QuickModes.Requested ?? (string?)A.Service.Last?["mode"] ?? "concurrent";
         ModeConcurrent.IsChecked = mode == "concurrent";
         ModeOnDemand.IsChecked = mode == "ondemand";
         ModeOff.IsChecked = mode == "off";
+        foreach (var option in new[] { ModeConcurrent, ModeOnDemand, ModeOff })
+        {
+            option.Checked += ModeEdited;
+            option.Click += ModeEdited;
+        }
         FastUnlockBox.IsChecked = (bool?)A.Service.Last?["fastUnlock"] ?? false;
         CoexPlanBox.IsChecked = (bool?)A.Service.Last?["coexPlan"] ?? false;
         HighThroughputBox.IsChecked = (bool?)A.Service.Last?["highThroughput"] ?? false;
@@ -86,6 +92,8 @@ public partial class SettingsWindow : Window
         A.Service.RequestCards();
         (tab switch { "network" => TabNetwork, "appleid" => TabAppleId, "mta" => TabMta, "hardware" => TabHardware, "updates" => TabUpdates, _ => TabGeneral }).IsChecked = true;
     }
+
+    void ModeEdited(object sender, RoutedEventArgs e) => _modeEdited = true;
 
     void Tab_Checked(object sender, RoutedEventArgs e)
     {
@@ -375,8 +383,12 @@ public partial class SettingsWindow : Window
         try { Shell.Register(s.StartWithWindows); } catch (Exception) { }
         A.Engine.Apply(s);
         A.ApplyMta();
-        var mode = ModeConcurrent.IsChecked == true ? "concurrent" : ModeOnDemand.IsChecked == true ? "ondemand" : "off";
-        if (mode != (string?)A.Service.Last?["mode"]) A.Service.SetMode(mode);
+        if (_modeEdited)
+        {
+            _modeEdited = false;
+            var mode = ModeConcurrent.IsChecked == true ? "concurrent" : ModeOnDemand.IsChecked == true ? "ondemand" : "off";
+            if (mode != (A.QuickModes.Requested ?? (string?)A.Service.Last?["mode"])) A.QuickModes.Select(mode);
+        }
         var fastUnlock = FastUnlockBox.IsChecked == true;
         if (fastUnlock != ((bool?)A.Service.Last?["fastUnlock"] ?? false)) A.Service.SetFastUnlock(fastUnlock);
         var coexPlan = CoexPlanBox.IsChecked == true;

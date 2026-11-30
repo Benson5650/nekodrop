@@ -12,14 +12,16 @@ namespace NekoDrop;
 /// Bluetooth beacon runs where WinRT Bluetooth is allowed. One JSON command a
 /// line in, one event a line out (see engine.py's docstring).
 /// </summary>
-public sealed class Engine : IDisposable
+public sealed class Engine
 {
     Process? _process;
-    readonly object _lock = new();
+    bool _retiring;
 
-    public event Action<JsonObject>? Event;
+    public event Action<Process, JsonObject>? Event;
     public event Action<string>? Log;
-    public bool Running => _process is { HasExited: false };
+    public bool Running => !_retiring && _process is { HasExited: false };
+    public bool IsCurrent(Process source) => !_retiring && ReferenceEquals(source, _process);
+    public bool IsRetiring(Process source) => _retiring && ReferenceEquals(source, _process);
 
     static string Root => AppContext.BaseDirectory;
 
@@ -47,22 +49,39 @@ public sealed class Engine : IDisposable
         return null;
     }
 
-    public bool Start(Settings s, out string error)
+    // Capture the user's current choices on the dispatcher before starting Python on a worker.
+    sealed record Options(string DeviceName, string SaveFolder, bool Ask, string ServiceId,
+                          string MediaFormat, bool AppleIdOn, string Receive);
+
+    public async Task StartAsync(Settings s)
     {
-        error = "";
-        var python = Python();
-        var script = Script();
-        if (python is null || script is null)
-        {
-            error = python is null ? "Python not found" : "airdrop\\engine.py not found";
-            return false;
-        }
-        Directory.CreateDirectory(s.SaveFolder);
         if (s.ServiceId.Length != 12)
         {
             s.ServiceId = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(6)).ToLowerInvariant();
             s.Save();
         }
+        var options = new Options(s.DeviceName, s.SaveFolder, s.Ask, s.ServiceId, s.MediaFormat, s.AppleIdOn, s.Receive);
+        var process = await Task.Run(() => Launch(options));
+        _process = process;
+        _retiring = false;
+        process.OutputDataReceived += (_, e) =>
+        {
+            if (string.IsNullOrWhiteSpace(e.Data)) return;
+            try { if (JsonNode.Parse(e.Data) is JsonObject o) Event?.Invoke(process, o); }
+            catch (System.Text.Json.JsonException) { Log?.Invoke(e.Data); }
+        };
+        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) Log?.Invoke(e.Data); };
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+        if (s.DeviceName != options.DeviceName || s.SaveFolder != options.SaveFolder || s.Ask != options.Ask)
+            Apply(s);
+    }
+
+    static Process Launch(Options s)
+    {
+        var python = Python() ?? throw new FileNotFoundException("Python not found");
+        var script = Script() ?? throw new FileNotFoundException("airdrop\\engine.py not found");
+        Directory.CreateDirectory(s.SaveFolder);
         var psi = new ProcessStartInfo(python)
         {
             UseShellExecute = false,
@@ -93,56 +112,65 @@ public sealed class Engine : IDisposable
             psi.Environment["NEKODROP_IDENTITY"] = AppleId.Dir;
             psi.Environment["NEKODROP_RECEIVE"] = s.Receive == "contacts" ? "contacts" : "everyone";
         }
-        try { _process = Process.Start(psi); }
-        catch (Exception e) { error = e.Message; return false; }
-        if (_process is null) { error = "the engine did not start"; return false; }
-        _process.OutputDataReceived += (_, e) =>
-        {
-            if (string.IsNullOrWhiteSpace(e.Data)) return;
-            try { if (JsonNode.Parse(e.Data) is JsonObject o) Event?.Invoke(o); }
-            catch (System.Text.Json.JsonException) { Log?.Invoke(e.Data); }
-        };
-        _process.ErrorDataReceived += (_, e) => { if (e.Data is not null) Log?.Invoke(e.Data); };
-        _process.BeginOutputReadLine();
-        _process.BeginErrorReadLine();
-        return true;
+        return Process.Start(psi) ?? throw new InvalidOperationException("the engine did not start");
     }
 
-    public void Send(JsonObject command)
+    bool Send(JsonObject command)
     {
-        lock (_lock)
+        if (!Running) return false;
+        try
         {
-            if (!Running) return;
-            try
-            {
-                _process!.StandardInput.WriteLine(command.ToJsonString());
-                _process.StandardInput.Flush();
-            }
-            catch (IOException) { }
+            _process!.StandardInput.WriteLine(command.ToJsonString());
+            _process.StandardInput.Flush();
+            return true;
         }
+        catch (IOException) { return false; }
     }
 
     public void Look(bool on) => Send(new JsonObject { ["do"] = "look", ["on"] = on });
-    public void Answer(string id, bool accept) => Send(new JsonObject { ["do"] = "answer", ["id"] = id, ["accept"] = accept });
+    public bool Answer(string id, bool accept) => Send(new JsonObject { ["do"] = "answer", ["id"] = id, ["accept"] = accept });
     public void Cancel(string id) => Send(new JsonObject { ["do"] = "cancel", ["id"] = id });
 
-    public void SendFiles(string id, string peer, IEnumerable<string> files)
+    public bool SendFiles(string id, string peer, IEnumerable<string> files)
     {
         var list = new JsonArray();
         foreach (var f in files) list.Add(f);
-        Send(new JsonObject { ["do"] = "send", ["id"] = id, ["peer"] = peer, ["files"] = list });
+        return Send(new JsonObject { ["do"] = "send", ["id"] = id, ["peer"] = peer, ["files"] = list });
     }
 
     public void Apply(Settings s) =>
         Send(new JsonObject { ["do"] = "set", ["name"] = s.DeviceName, ["folder"] = s.SaveFolder, ["ask"] = s.Ask });
 
-    public void Dispose()
+    // All lifecycle requests originate on the dispatcher. Retire this exact process
+    // before waiting so queued events and UI commands cannot reach a replacement.
+    public async Task<bool> StopAsync()
     {
-        Send(new JsonObject { ["do"] = "quit" });
-        try
+        if (_process is not { } process) return false;
+        _retiring = true;
+        await Task.Run(async () =>
         {
-            if (_process is { HasExited: false } && !_process.WaitForExit(3000)) _process.Kill();
-        }
-        catch (InvalidOperationException) { }
+            if (process.HasExited) return;
+            // A child with a backed-up stdin must still hit the exit deadline.
+            var quit = Task.Run(() =>
+            {
+                try { process.StandardInput.WriteLine("{\"do\":\"quit\"}"); process.StandardInput.Flush(); }
+                catch (IOException) { }
+                catch (InvalidOperationException) { }
+            });
+            if (!process.WaitForExit(3000))
+            {
+                try { process.Kill(); }
+                catch (InvalidOperationException) when (process.HasExited) { }
+                if (!process.WaitForExit(3000)) throw new TimeoutException("the previous engine did not exit");
+            }
+            await quit;
+        });
+        // Redirected stdout can still hold a final transfer result after process exit.
+        using var drain = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        try { await process.WaitForExitAsync(drain.Token); }
+        catch (OperationCanceledException) when (drain.IsCancellationRequested) { }
+        process.Dispose();
+        _process = null;
+        return true;
     }
 }

@@ -18,6 +18,7 @@ public sealed class App : Application
     {
         if (args.Contains("--localization-selftest")) return L.SelfTest();
         if (args.Contains("--wifi-portal-selftest")) return WifiPortalSelfTest.Run();
+        if (args.Contains("--quick-mode-selftest")) return QuickModeSelectionSelfTest.Run();
         if (args.Contains("--unregister")) { Shell.Unregister(); try { AppleId.SignOut(); } catch (Exception) { } return 0; }
         // Chosen in the Share sheet: send what was shared, like Explorer's verb.
         if (args.Length == 0 && Shell.SharedFiles() is { Length: > 0 } shared) args = ["--send", .. shared];
@@ -69,6 +70,8 @@ public sealed class App : Application
     public AppModel Model { get; } = new();
     public Settings Settings { get; } = Settings.Load();
     public ServiceLink Service { get; } = new();
+    QuickModeSelection? _quickModes;
+    internal QuickModeSelection QuickModes => _quickModes ??= new(Service.SetModeAsync, Service.RequestStatus);
     public Engine Engine { get; } = new();
     public MtaEngine Mta { get; } = new();
     public LocalSendEngine LocalSend { get; } = new();
@@ -96,6 +99,8 @@ public sealed class App : Application
 
     static bool IsAirDropRequestId(string id) => !MtaEngine.IsMtaRequest(id) && !LocalSendEngine.IsRequest(id) &&
                                                   !QuickShareEngine.IsRequest(id) && !HuaweiShareEngine.IsRequest(id);
+    static bool IsAirDropPeer(string id) => !MtaEngine.IsMtaPeer(id) && !LocalSendEngine.IsPeer(id) &&
+                                            !QuickShareEngine.IsPeer(id) && !HuaweiShareEngine.IsPeer(id);
 
     void SyncMtaRadioYield()
     {
@@ -114,7 +119,7 @@ public sealed class App : Application
         {
             case RelayEnd.Mta: Mta.Look(true); break;
             case RelayEnd.LocalSend: LocalSend.Look(true); break;
-            default: Service.Wake(); Engine.Look(true); break;
+            default: Service.Wake(); LookForAirDrop(true); break;
         }
     }
     readonly Dictionary<string, SpeedMeter> _rxSpeed = [];
@@ -185,6 +190,9 @@ public sealed class App : Application
         {
             if (up) return;
             Model.Status = L.T("status.noService");
+            Model.ModeChanging = false;
+            Model.ModeNotice = "";
+            _quickModes?.Disconnected();
             Model.Air = "service_stopped";
             Model.RadioOn = false;
         });
@@ -192,8 +200,15 @@ public sealed class App : Application
         Model.MtaOn = Settings.MtaOn;
         Model.RelayOn = Settings.RelayOn;
         Service.Start();
-        Engine.Event += o => Dispatcher.BeginInvoke(() => OnEngine(o));
-        Engine.Event += o => EngineLog(o.ToJsonString());
+        Engine.Event += (source, o) => Dispatcher.BeginInvoke(() =>
+        {
+            if (_quitting) return;
+            if (Engine.IsCurrent(source) && !_restartEngine) OnEngine(o);
+            else if (Engine.IsRetiring(source) && ((string?)o["event"] is "stored" or "lost" ||
+                     (string?)o["event"] == "send" && (string?)o["state"] is "done" or "sent" or "failed" or "declined" or "cancelled"))
+                OnEngine(o);
+        });
+        Engine.Event += (_, o) => EngineLog(o.ToJsonString());
         Engine.Log += EngineLog;
         Mta.Event += o => Dispatcher.BeginInvoke(() => OnEngine(o));
         Mta.Event += o =>
@@ -249,14 +264,61 @@ public sealed class App : Application
 
     void StartEngine()
     {
-        if (Engine.Running) return;
-        try { Identity.Ensure(); } catch (Exception e) { Model.Detail = L.T("err.identity") + e.Message; }
-        _engineIf = AwdlIndex();
-        _notReceivingSince = null;
-        if (!Engine.Start(Settings, out var error)) Model.Detail = L.T("err.engine") + error;
+        if (!Engine.Running && !_quitting) _ = UpdateEngine();
     }
 
+    // The dispatcher owns the desired state. Requests during an exit share the
+    // same wait; once the child has exited we read the latest user choices.
+    bool _restartEngine, _engineBusy, _quitting, _checkingEngine;
+    bool? _pendingLook;
+    int _engineRevision;
+    Task _engineWork = Task.CompletedTask;
     int _engineIf = -1;
+
+    Task UpdateEngine(bool restart = false)
+    {
+        _restartEngine |= restart || _quitting || !Settings.Discoverable;
+        if (_engineBusy) return _engineWork;
+        _engineBusy = true;
+        _engineRevision++;
+        return _engineWork = RunEngine();
+    }
+
+    async Task RunEngine()
+    {
+        try
+        {
+            do
+            {
+                if (!_restartEngine && Engine.Running) return;
+                if (await Engine.StopAsync() && !_quitting) OnEngine(new() { ["event"] = "airdrop-stopped" });
+                if (_quitting || !Settings.Discoverable) return;
+
+                var (index, identityError) = await Task.Run(() =>
+                {
+                    string? error = null;
+                    try { Identity.Ensure(); } catch (Exception e) { error = e.Message; }
+                    return (AwdlIndex(), error);
+                });
+                if (_quitting || !Settings.Discoverable) return;
+                if (identityError is not null) Model.Detail = L.T("err.identity") + identityError;
+                _engineIf = index;
+                _notReceivingSince = null;
+                _restartEngine = false;
+                try { await Engine.StartAsync(Settings); }
+                catch (Exception) when (_restartEngine) { /* a newer request superseded this launch */ }
+            } while (_restartEngine);
+            if (_pendingLook is bool look) Engine.Look(look);
+        }
+        catch (Exception e) { Model.Detail = L.T("err.engine") + e.Message; }
+        finally { _engineBusy = false; _pendingLook = null; }
+    }
+
+    void LookForAirDrop(bool on)
+    {
+        if (_engineBusy && !Engine.Running) _pendingLook = on;
+        else Engine.Look(on);
+    }
 
     static readonly object EngineLogLock = new();
 
@@ -295,10 +357,15 @@ public sealed class App : Application
     /// comes back if it exits, and starts over when awdl0 is re-created (a radio
     /// restart gives it a new interface the old sockets do not belong to).
     /// </summary>
-    void EngineWatchdog()
+    async void EngineWatchdog()
     {
-        if (!Settings.Discoverable || (string?)Service.Last?["radio"] != "on") return;
-        var now = AwdlIndex();
+        if (_engineBusy || _checkingEngine || _quitting || !Settings.Discoverable || (string?)Service.Last?["radio"] != "on") return;
+        var revision = _engineRevision;
+        _checkingEngine = true;
+        int now;
+        try { now = await Task.Run(AwdlIndex); }
+        finally { _checkingEngine = false; }
+        if (_quitting || revision != _engineRevision || !Settings.Discoverable || (string?)Service.Last?["radio"] != "on") return;
         if (now < 0) return; /* no awdl0 yet: wait for awdld */
         if (!Engine.Running)
         {
@@ -315,8 +382,7 @@ public sealed class App : Application
         else if (now != _engineIf
                  || _notReceivingSince is { } since && DateTime.UtcNow - since > TimeSpan.FromSeconds(30))
         {
-            Engine.Dispose();
-            StartEngine();
+            _ = UpdateEngine(restart: true);
         }
     }
 
@@ -652,7 +718,7 @@ public sealed class App : Application
         _send.Show();
         if (_send.WindowState == WindowState.Minimized) _send.WindowState = WindowState.Normal;
         _send.Activate();
-        Engine.Look(true);
+        LookForAirDrop(true);
         Mta.Look(true);
         LocalSend.Look(true);
         QuickShare.Look(true);
@@ -771,8 +837,7 @@ public sealed class App : Application
     {
         _airDropActive.Clear();
         SyncMtaRadioYield();
-        Engine.Dispose();
-        if (Settings.Discoverable) StartEngine();
+        _ = UpdateEngine(restart: true);
     }
 
     System.Windows.Threading.DispatcherTimer? _appleIdTimer;
@@ -817,7 +882,7 @@ public sealed class App : Application
         Mta.Apply(Settings);
         LocalSend.Apply(Settings);
         if (on) { StartEngine(); Service.Wake(); }
-        else { _airDropActive.Clear(); SyncMtaRadioYield(); Engine.Dispose(); }
+        else { _airDropActive.Clear(); SyncMtaRadioYield(); _ = UpdateEngine(); }
     }
 
     public void ApplyMta()
@@ -873,7 +938,7 @@ public sealed class App : Application
         _window.Activate();
         if (opening) _window.Reveal();
         _lookTimer?.Stop();
-        Engine.Look(true);
+        LookForAirDrop(true);
         Mta.Look(true);
         LocalSend.Look(true);
         QuickShare.Look(true);
@@ -899,7 +964,7 @@ public sealed class App : Application
             if (_send is not null || _window is { IsVisible: true }) { _lookTimer.Stop(); return; }
             if (Model.Devices.Any(d => d.Busy) || Model.Requests.Count > 0) return; // check again in 90 s
             _lookTimer.Stop();
-            Engine.Look(false);
+            LookForAirDrop(false);
             Mta.Look(false);
             LocalSend.Look(false);
             QuickShare.Look(false);
@@ -908,15 +973,17 @@ public sealed class App : Application
         _lookTimer.Start();
     }
 
-    void Quit()
+    async void Quit()
     {
+        if (_quitting) return;
+        _quitting = true;
         _wake.Dispose();
         Mta.Dispose();
         LocalSend.Dispose();
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnQuickShareNetworkChanged;
         QuickShare.Dispose();
         Huawei.Dispose();
-        Engine.Dispose();
+        await UpdateEngine();
         Service.Dispose();
         if (_tray is not null) _tray.Visible = false;
         Shutdown();
@@ -1092,10 +1159,14 @@ public sealed class App : Application
         else if (BridgeForRequest(id) is { } bridge) bridge.Answer(id, accept);
         else
         {
+            if (!Engine.Answer(id, accept))
+            {
+                OnEngine(new() { ["event"] = "lost", ["id"] = id, ["reason"] = "cancelled" });
+                return;
+            }
             if (accept) _airDropActive.Add(id);
             else _airDropActive.Remove(id);
             SyncMtaRadioYield();
-            Engine.Answer(id, accept);
         }
         if (_requests.TryGetValue(id, out var r))
         {
@@ -1176,7 +1247,8 @@ public sealed class App : Application
         if (MtaEngine.IsMtaPeer(d.Id)) Mta.SendFiles(id, d.Id, files);
         else if (LocalSendEngine.IsPeer(d.Id)) LocalSend.SendFiles(id, d.Id, files);
         else if (BridgeForPeer(d.Id) is { } bridge) bridge.SendFiles(id, d.Id, files);
-        else Engine.SendFiles(id, d.Id, files);
+        else if (!Engine.SendFiles(id, d.Id, files))
+            OnEngine(new() { ["event"] = "send", ["id"] = id, ["state"] = "failed", ["reason"] = "AirDrop engine unavailable" });
     }
 
     /// <summary>
@@ -1218,14 +1290,14 @@ public sealed class App : Application
         {
             _airDropActive.Clear();
             SyncMtaRadioYield();
-            Engine.Dispose();
-            StartEngine();
+            _ = UpdateEngine(restart: true);
         }
         _lastRadio = radio ?? "";
         Model.RadioOn = radio == "on";
         var stateMode = (string?)o["effectiveMode"] ?? (string?)o["mode"] ?? "";
         var card = (string?)o["card"] ?? "";
         Model.Mode = (string?)o["mode"] ?? "";
+        Model.ModeChanging = (bool?)o["modeChanging"] ?? false;
         Model.Channel = (int?)o["channel"] ?? 0;
         Model.Ssid = WifiPortal.ConnectedSsid(o);
         Model.Air = card == "" && stateMode != "off" ? "no_adapter" : radio switch
@@ -1249,6 +1321,9 @@ public sealed class App : Application
         Model.Detail = radio == "error" ? (string?)o["detail"] ?? "" :
             fallback != "" ? L.F("wifi.fallback", UnsupportedNetworkText(fallback)) :
             wifi == "" ? "" : wifi.StartsWith("unsupported") ? "Wi-Fi：" + wifi[13..] : "Wi-Fi：" + WifiText(wifi);
+        Model.ModeNotice = radio == "error" || fallback != "" || wifi.StartsWith("unsupported") || wifi == "failed"
+            ? Model.Detail : mode == "concurrent" && stateMode == "ondemand" ? L.T("mode.effectiveOnDemand") : "";
+        _quickModes?.Observe(Model.Mode);
         if (_tray is not null) _tray.Text = "nekodrop — " + NekoDrop.MainWindow.Status(Model.Air).Label;
     }
 
@@ -1278,16 +1353,19 @@ public sealed class App : Application
         {
             case "qs-stopped":
             case "hw-stopped":
+            case "airdrop-stopped":
             {
-                bool huawei = ev == "hw-stopped";
-                Func<string, bool> isRequest = huawei ? HuaweiShareEngine.IsRequest : QuickShareEngine.IsRequest;
-                Func<string, bool> isPeer = huawei ? HuaweiShareEngine.IsPeer : QuickShareEngine.IsPeer;
-                string protocol = huawei ? HuaweiShareEngine.Protocol : QuickShareEngine.Protocol;
-                foreach (var req in _requests.Keys.Where(isRequest).ToArray())
+                (Func<string, bool> Request, Func<string, bool> Peer, string Protocol) stopped = ev switch
+                {
+                    "hw-stopped" => (HuaweiShareEngine.IsRequest, HuaweiShareEngine.IsPeer, HuaweiShareEngine.Protocol),
+                    "qs-stopped" => (QuickShareEngine.IsRequest, QuickShareEngine.IsPeer, QuickShareEngine.Protocol),
+                    _ => (IsAirDropRequestId, IsAirDropPeer, "airdrop"),
+                };
+                foreach (var req in _requests.Keys.Where(stopped.Request).ToArray())
                     OnEngine(new() { ["event"] = "lost", ["id"] = req, ["reason"] = "cancelled" });
-                foreach (var tx in _sendInfo.Where(pair => isPeer(pair.Value.DeviceId)).Select(pair => pair.Key).ToArray())
+                foreach (var tx in _sendInfo.Where(pair => stopped.Peer(pair.Value.DeviceId)).Select(pair => pair.Key).ToArray())
                     OnEngine(new() { ["event"] = "send", ["id"] = tx, ["state"] = "cancelled" });
-                foreach (var stale in Model.Devices.Where(d => d.Protocol == protocol).ToList())
+                foreach (var stale in Model.Devices.Where(d => d.Protocol == stopped.Protocol).ToList())
                     Model.Devices.Remove(stale);
                 break;
             }
@@ -1498,8 +1576,7 @@ public sealed class App : Application
                 var reason = (string?)o["reason"] ?? "";
                 if (state == "failed" && string.Equals(reason, "cancelled", StringComparison.OrdinalIgnoreCase))
                     state = "cancelled";
-                var isAirDropSend = !MtaEngine.IsMtaPeer(info.DeviceId) && !LocalSendEngine.IsPeer(info.DeviceId) &&
-                                    BridgeForPeer(info.DeviceId) is null;
+                var isAirDropSend = IsAirDropPeer(info.DeviceId);
                 if (isAirDropSend && state is "sending" or "finishing" && _airDropActive.Add(id))
                     SyncMtaRadioYield();
                 var failure = state == "failed" ? SendRules.FailureStatus(reason, info.Files) : "";
