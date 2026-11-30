@@ -6,6 +6,24 @@
 
 ---
 
+## v2.4.7 (Preview / 预览版)
+
+### 中文
+
+- **MT7925 暂停/恢复 AirDrop 时不再断网**（[#163](https://github.com/zheznanohana/nekodrop/pull/163)，感谢 @Futaoj）：以前暂停 AirDrop 会把网卡交还 Windows，重新联网要十几秒；现在同时连 Wi-Fi 模式下暂停只停 AirDrop，Wi-Fi 一直在线，恢复也只要几十毫秒。选「按需」才会把网卡交还 Windows。
+- **电脑上插着 USB 无线网卡等其他网卡时，同时连 Wi-Fi 模式连不上网**（#163）：现在按 PCI 设备找 Windows 的 Wi-Fi 接口，按设备身份找 nekodrop 自己的 TAP 适配器，不再被其他虚拟网卡或 USB 网卡的名字、MAC 地址弄混；还原已保存的 Wi-Fi 时也只还原到这张网卡上。
+- **AWDL 网卡偶尔初始化失败，iPhone 发现不了电脑**（[#164](https://github.com/zheznanohana/nekodrop/pull/164)，感谢 @CaoLiang114）：Windows 给新建的 awdl0 接口挂 IPv6 协议栈时可能晚一点，期间返回错误 1168，之前直接失败。现在整个 IPv6 配置在 10 秒内重试，并记录日志。
+- **网卡只能连 5 GHz、而 Windows 连的是只有 2.4 GHz 的网络时，电脑直接断网**（[#162](https://github.com/zheznanohana/nekodrop/issues/162)）：MT7922 等网卡在同时连 Wi-Fi 模式下只能连 5 GHz。如果找不到同名的 5 GHz 热点，现在会把网卡交还 Windows、改用按需模式，主界面显示原因，电脑保持联网。
+
+### English
+
+- **MT7925 stays online when AirDrop is paused or resumed** ([#163](https://github.com/zheznanohana/nekodrop/pull/163), thanks @Futaoj): pausing used to hand the card back to Windows, and getting online again took over ten seconds. In Concurrent mode pausing now stops only AirDrop and the Wi-Fi station stays up; resuming takes tens of milliseconds. Choosing On demand hands the card back.
+- **Concurrent mode offline with a second (e.g. USB) Wi-Fi adapter present** (#163): Windows' Wi-Fi interface is now found by the card's PCI instance and nekodrop's TAP adapter by device identity, so other virtual or USB adapters' names and MAC addresses no longer confuse it; saved networks are restored to this card's interface only.
+- **The AWDL interface sometimes failed to come up, so the iPhone couldn't see the PC** ([#164](https://github.com/zheznanohana/nekodrop/pull/164), thanks @CaoLiang114): Windows can attach IPv6 to the new awdl0 adapter a moment late and answer error 1168 meanwhile, which used to fail at once. The whole IPv6 setup now retries for up to 10 s, with log lines.
+- **A 5 GHz-only card left the PC offline on a 2.4 GHz-only network** ([#162](https://github.com/zheznanohana/nekodrop/issues/162)): in Concurrent mode cards such as the MT7922 join 5 GHz only. When Windows' network has no 5 GHz access point, nekodrop now gives the card back to Windows and runs AirDrop on demand, shows why in the main window, and the PC stays online.
+
+---
+
 ## v2.4.6 (Preview / 预览版)
 
 ### 中文
