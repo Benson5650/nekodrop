@@ -9,6 +9,8 @@
 #   interface: every AWDL data frame is dropped, so the iPhone sees the PC but
 #   no AirDrop gets through until the next restart.  Waiting for the old one
 #   to go fixes it; other errors fail at once, as before.
+# - awdl0 IPv6 setup retries ERROR_NOT_FOUND across the IP Helper calls
+#   while Windows attaches the stack to the new Wintun adapter.
 # - Experimental high-throughput flags (-H for Apple AWDL TLV 12 Wi-Fi 6 HE80
 #   capability on 5 GHz 80 MHz; -M <mtu> for Wintun MTU up to 1500, inspired by
 #   YiHoooong/owly feat/windows-mtkradio, #65). Both stay off/1450 unless passed.
@@ -83,6 +85,121 @@ patch_once(
     '\trow.NlMtu = HOST_MTU;\n',
     '\trow.NlMtu = host_mtu;\n',
     'configure_ip6 uses host_mtu',
+)
+
+# 2b. Retry the complete IPv6 configuration while the stack attaches to awdl0.
+patch_once(
+    host_if_c,
+    '#define STACK_WAIT_MS 10000',
+    '#define STACK_WAIT_MS 3000\n',
+    '#define STACK_WAIT_MS 10000\n',
+    'awdl0 IPv6 retry deadline',
+)
+patch_once(
+    host_if_c,
+    'const char **api)',
+    '/* The IPv6 stack attaches to a new adapter a moment after it is created. */\n'
+    'static DWORD wait_for_ip6(const NET_LUID *luid, MIB_IPINTERFACE_ROW *row) {\n'
+    '\tfor (int waited = 0;; waited += STACK_POLL_MS) {\n'
+    '\t\tInitializeIpInterfaceEntry(row);\n'
+    '\t\trow->Family = AF_INET6;\n'
+    '\t\trow->InterfaceLuid = *luid;\n'
+    '\t\tDWORD error = GetIpInterfaceEntry(row);\n'
+    '\t\tif (error != ERROR_NOT_FOUND || waited >= STACK_WAIT_MS)\n'
+    '\t\t\treturn error;\n'
+    '\t\tSleep(STACK_POLL_MS);\n'
+    '\t}\n'
+    '}\n'
+    '\n'
+    'static DWORD configure_ip6(const struct host_if *host) {\n'
+    '\tMIB_IPINTERFACE_ROW row;\n'
+    '\tDWORD error = wait_for_ip6(&host->luid, &row);\n',
+    'static DWORD configure_ip6(const struct host_if *host, const char **api) {\n'
+    '\tMIB_IPINTERFACE_ROW row;\n'
+    '\tInitializeIpInterfaceEntry(&row);\n'
+    '\trow.Family = AF_INET6;\n'
+    '\trow.InterfaceLuid = host->luid;\n'
+    '\t*api = "GetIpInterfaceEntry";\n'
+    '\tDWORD error = GetIpInterfaceEntry(&row);\n',
+    'awdl0 IPv6 configuration uses a fresh interface entry',
+)
+patch_once(
+    host_if_c,
+    '*api = "SetIpInterfaceEntry";',
+    '\terror = SetIpInterfaceEntry(&row);\n',
+    '\t*api = "SetIpInterfaceEntry";\n'
+    '\terror = SetIpInterfaceEntry(&row);\n',
+    'awdl0 IPv6 interface settings stage',
+)
+patch_once(
+    host_if_c,
+    'configure_ip6_with_retry(',
+    '\terror = CreateUnicastIpAddressEntry(&address);\n'
+    '\treturn error == ERROR_OBJECT_ALREADY_EXISTS ? NO_ERROR : error;\n'
+    '}\n',
+    '\t*api = "CreateUnicastIpAddressEntry";\n'
+    '\terror = CreateUnicastIpAddressEntry(&address);\n'
+    '\treturn error == ERROR_OBJECT_ALREADY_EXISTS ? NO_ERROR : error;\n'
+    '}\n'
+    '\n'
+    'static void log_ip6(const struct host_if *host, const char *api, DWORD error,\n'
+    '\t\t    ULONGLONG started, const char *status) {\n'
+    '\tNET_IFINDEX index = 0;\n'
+    '\tif (ConvertInterfaceLuidToIndex(&host->luid, &index) != NO_ERROR)\n'
+    '\t\tindex = 0;\n'
+    '\tfprintf(stderr, "awdl0 IPv6 %s: %s (error %lu, LUID 0x%016llx, "\n'
+    '\t\t"ifIndex %lu, elapsed %llu ms)\\n", api, status, error,\n'
+    '\t\t(unsigned long long) host->luid.Value, (unsigned long) index,\n'
+    '\t\t(unsigned long long) (GetTickCount64() - started));\n'
+    '}\n'
+    '\n'
+    'static DWORD configure_ip6_with_retry(const struct host_if *host, ULONGLONG started) {\n'
+    '\tconst char *api;\n'
+    '\tconst char *last_retry_api = NULL;\n'
+    '\tDWORD error = configure_ip6(host, &api);\n'
+    '\twhile (error == ERROR_NOT_FOUND) {\n'
+    '\t\tif (last_retry_api == NULL || strcmp(last_retry_api, api) != 0) {\n'
+    '\t\t\tlog_ip6(host, api, error, started, "waiting for interface");\n'
+    '\t\t\tlast_retry_api = api;\n'
+    '\t\t}\n'
+    '\t\tULONGLONG elapsed = GetTickCount64() - started;\n'
+    '\t\tif (elapsed >= STACK_WAIT_MS)\n'
+    '\t\t\tbreak;\n'
+    '\t\tDWORD remaining = (DWORD) (STACK_WAIT_MS - elapsed);\n'
+    '\t\tSleep(remaining < STACK_POLL_MS ? remaining : STACK_POLL_MS);\n'
+    '\t\tif (GetTickCount64() - started >= STACK_WAIT_MS)\n'
+    '\t\t\tbreak;\n'
+    '\t\terror = configure_ip6(host, &api);\n'
+    '\t}\n'
+    '\tif (error != NO_ERROR)\n'
+    '\t\tlog_ip6(host, api, error, started,\n'
+    '\t\t\terror == ERROR_NOT_FOUND ? "retry deadline reached" : "failed");\n'
+    '\telse if (last_retry_api)\n'
+    '\t\tlog_ip6(host, api, error, started, "configured after retry");\n'
+    '\treturn error;\n'
+    '}\n',
+    'awdl0 IPv6 configuration retry and diagnostics',
+)
+patch_once(
+    host_if_c,
+    'cannot register IPv6 address notifications',
+    '\tDWORD code = configure_ip6(host);\n'
+    '\tif (code == NO_ERROR)\n'
+    '\t\tcode = NotifyUnicastIpAddressChange(AF_INET6, on_address_change, host, TRUE,\n'
+    '\t\t\t\t\t\t    &host->address_watch);\n'
+    '\tif (code != NO_ERROR)\n'
+    '\t\treturn fail(host, error, error_len, "cannot configure IPv6 on the adapter", code);\n',
+    '\tULONGLONG started = GetTickCount64();\n'
+    '\tDWORD code = configure_ip6_with_retry(host, started);\n'
+    '\tif (code != NO_ERROR)\n'
+    '\t\treturn fail(host, error, error_len, "cannot configure IPv6 on the adapter", code);\n'
+    '\tcode = NotifyUnicastIpAddressChange(AF_INET6, on_address_change, host, TRUE,\n'
+    '\t\t\t\t\t    &host->address_watch);\n'
+    '\tif (code != NO_ERROR) {\n'
+    '\t\tlog_ip6(host, "NotifyUnicastIpAddressChange", code, started, "failed");\n'
+    '\t\treturn fail(host, error, error_len, "cannot register IPv6 address notifications", code);\n'
+    '\t}\n',
+    'awdl0 IPv6 address notification diagnostics',
 )
 
 # 3. frame_fixup.h & frame_fixup.c: optional AWDL TLV 12 Wi-Fi 6 HE80 capability (-H)
