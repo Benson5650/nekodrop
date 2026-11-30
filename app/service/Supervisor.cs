@@ -238,6 +238,57 @@ public sealed class Supervisor : IDisposable
         catch (Exception e) { Say("card: " + e.Message); }
     }
 
+    /// <summary>
+    /// Hyper-V and WinNAT reserve TCP port ranges when Windows boots (#170). When one of
+    /// them covers AirDrop's ports, the engine cannot bind and phones cannot deliver files;
+    /// the only trace is "port 877x unavailable" in the engine log. Windows has no API for
+    /// that list, so ask netsh, and say how to keep the range for AirDrop.
+    /// </summary>
+    void WarnIfAirDropPortsReserved()
+    {
+        static List<(int First, int Last)> Reserved(string protocol)
+        {
+            var ranges = new List<(int, int)>();
+            try
+            {
+                var psi = new ProcessStartInfo("netsh", $"int {protocol} show excludedportrange protocol=tcp")
+                {
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+                using var probe = Process.Start(psi);
+                if (probe is null) return ranges;
+                string text = probe.StandardOutput.ReadToEnd();
+                if (!probe.WaitForExit(3000))
+                {
+                    try { probe.Kill(true); } catch (Exception) { }
+                }
+                foreach (var line in text.Split('\n'))
+                {
+                    var m = System.Text.RegularExpressions.Regex.Match(line, @"^\s*(\d+)\s+(\d+)\s*$");
+                    if (m.Success && int.TryParse(m.Groups[1].Value, out var first) &&
+                        int.TryParse(m.Groups[2].Value, out var last))
+                        ranges.Add((first, last));
+                }
+            }
+            catch (Exception) { }
+            return ranges;
+        }
+
+        (int First, int Last)[] ours = [(8770, 8779), (18771, 18779), (28771, 28779)];
+        var reserved = Reserved("ipv6").Concat(Reserved("ipv4")).Distinct().ToList();
+        var hits = reserved.Where(r => ours.Any(o => r.First <= o.Last && o.First <= r.Last)).ToList();
+        if (hits.Count == 0) return;
+        Say("ports: AirDrop needs " + string.Join(", ", ours.Select(o => $"{o.First}-{o.Last}")) +
+            ", and Windows reserved " + string.Join(", ", hits.Select(r => $"{r.First}-{r.Last}").Distinct()) +
+            " for Hyper-V/WinNAT: the engine cannot bind them, so phones will not deliver files. " +
+            "To keep the range for AirDrop, in an administrator window: net stop winnat, then " +
+            "netsh int ipv6 add excludedportrange protocol=tcp startport=8770 numberofports=10, " +
+            "then net start winnat, and restart nekodrop.");
+    }
+
     /// <summary>Called once when the service starts.</summary>
     public void Boot()
     {
@@ -245,6 +296,7 @@ public sealed class Supervisor : IDisposable
         // Wi-Fi key: never leave one behind across a restart.
         try { File.Delete(Path.Combine(ServiceConfig.Folder, "run", "sta.conf")); } catch (Exception) { }
         SayHeader();
+        WarnIfAirDropPortsReserved();
         _ = Task.Run(SetTapMetric);
         if (KernelDriver) Start("boot (kernel driver: Windows keeps Wi-Fi)");
         else if (EffectiveMode() == NetMode.Concurrent) Start("boot (concurrent mode)");
