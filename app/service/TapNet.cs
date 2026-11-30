@@ -13,20 +13,22 @@ namespace NekoDrop.Service;
 /// </summary>
 static class TapNet
 {
-    const string Adapter = "nekodrop";
-
     /// <summary>Removes the TAP adapter's IPv4 addresses and default routes.
     /// Returns "" or what went wrong.</summary>
-    public static string Release()
+    public static string Release(Guid tapId)
     {
-        const string command = """
+        var adapter = StationTap.Find(tapId);
+        if (adapter is null) return "";
+        var command = $$"""
             $ErrorActionPreference = 'Stop'
-            $tap = 'nekodrop'
-            Get-NetIPAddress -InterfaceAlias $tap -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+            $tap = Get-NetAdapter -Name '{{adapter.Name}}' -ErrorAction Stop
+            if ([guid]$tap.InterfaceGuid -ne [guid]'{{adapter.Id}}') { throw 'Station TAP changed before lease release' }
+            Get-NetIPAddress -InterfaceIndex $tap.ifIndex -AddressFamily IPv4 -PolicyStore ActiveStore -ErrorAction SilentlyContinue |
                 Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
-            Get-NetRoute -InterfaceAlias $tap -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
+            Get-NetRoute -InterfaceIndex $tap.ifIndex -DestinationPrefix '0.0.0.0/0' -PolicyStore ActiveStore -ErrorAction SilentlyContinue |
                 Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
-            $left = @(Get-NetIPAddress -InterfaceAlias $tap -AddressFamily IPv4 -ErrorAction SilentlyContinue)
+            $left = @(Get-NetIPAddress -InterfaceIndex $tap.ifIndex -AddressFamily IPv4 -PolicyStore ActiveStore -ErrorAction SilentlyContinue |
+                Where-Object { $_.IPAddress -notlike '169.254.*' })
             if ($left.Count -gt 0) {
                 throw ('TAP still has IPv4: ' + (($left | ForEach-Object { $_.IPAddress }) -join ', '))
             }

@@ -23,6 +23,7 @@ public partial class WifiWindow : Window
 
     (string Ip, string Gateway, bool Limited) _address = ("", "", false);
     string _connectedSsid = "";
+    string? _stationTapId;
     int _addressVersion;
     bool _readingAddress, _closed;
     readonly bool _watchConnectivity;
@@ -75,7 +76,8 @@ public partial class WifiWindow : Window
             {
                 var version = _addressVersion;
                 (string Ip, string Gateway, bool Limited) result = ("", "", false);
-                try { result = await Task.Run(Address); }
+                var tapId = _stationTapId;
+                try { result = await Task.Run(() => Address(tapId)); }
                 catch (NetworkInformationException) { }
                 if (_closed || version != _addressVersion) continue;
                 _address = result;
@@ -86,12 +88,13 @@ public partial class WifiWindow : Window
         finally { _readingAddress = false; }
     }
 
-    void SetConnectedSsid(string ssid)
+    void SetConnectedSsid(string ssid, string? tapId = null)
     {
         if (_closed) return;
-        if (_connectedSsid != ssid)
+        if (_connectedSsid != ssid || _stationTapId != tapId)
         {
             _connectedSsid = ssid;
+            _stationTapId = tapId;
             _address = ("", "", false);
             PortalFallback.Visibility = Visibility.Collapsed;
             RefreshAddress();
@@ -152,11 +155,14 @@ public partial class WifiWindow : Window
         _ => s,
     };
 
-    static (string Ip, string Gateway, bool Limited) Address()
+    static (string Ip, string Gateway, bool Limited) Address(string? tapId)
     {
         foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
         {
-            if (n.Name != "nekodrop" || n.OperationalStatus != OperationalStatus.Up) continue;
+            if (n.OperationalStatus != OperationalStatus.Up) continue;
+            // Older services did not advertise the station interface.
+            if (tapId is null ? n.Name != "nekodrop" :
+                !Guid.TryParse(tapId, out var target) || !Guid.TryParse(n.Id, out var id) || id != target) continue;
             var p = n.GetIPProperties();
             var ip = p.UnicastAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork)?.Address.ToString() ?? "";
             var gw = p.GatewayAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork)?.Address.ToString() ?? "";
@@ -179,7 +185,7 @@ public partial class WifiWindow : Window
         NotConcurrent.Visibility = concurrent ? Visibility.Collapsed : Visibility.Visible;
         Concurrent.Visibility = concurrent ? Visibility.Visible : Visibility.Collapsed;
 
-        SetConnectedSsid(WifiPortal.ConnectedSsid(o));
+        SetConnectedSsid(WifiPortal.ConnectedSsid(o), (string?)o["stationTapId"]);
 
         // The current connection: the design's card with an accent stripe when connected.
         var stateBrush = "Text2";

@@ -81,6 +81,29 @@ static class WifiSelection
     {
         var errors = new List<string>();
         void Check(bool ok, string why) { if (!ok) errors.Add("Wi-Fi selection: " + why); }
+        var stationConfig = new ServiceConfig { WindowsMac = "021122334455" };
+        const string pci = @"PCI\test\1";
+        Check(TapMac.StationMac(stationConfig, pci) is null, "unscoped legacy MAC must not be used");
+        stationConfig.WindowsMacCard = pci;
+        Check(TapMac.StationMac(stationConfig, @"PCI\test\2") is null &&
+              TapMac.StationMac(stationConfig, null) is null, "MAC belongs to a single card instance");
+        Check(TapMac.StationMac(stationConfig, pci.ToUpperInvariant()) == "02:11:22:33:44:55",
+              "radio restart can reuse the selected card's own MAC");
+        const string firmware = "MT7925 firmware WM2, MAC C4:13:75:01:02:03";
+        Check(TapMac.Mt7925FirmwareMac(firmware) == "C41375010203" &&
+              TapMac.Mt7925FirmwareMac("station: " + firmware) is null &&
+              TapMac.Mt7925FirmwareMac("MT7925 firmware WM2, MAC 00:00:00:00:00:00") is null &&
+              TapMac.Mt7925FirmwareMac("MT7925 firmware WM2, MAC 02:11:22:33:44:55") is null,
+              "only the card's globally assigned firmware address can identify its historical native WLAN");
+        stationConfig.HardwareMacCard = pci;
+        stationConfig.HardwareMac = "C41375010203";
+        Check(TapMac.StationMac(stationConfig, pci) == "02:11:22:33:44:55",
+              "Windows' per-network MAC takes precedence over hardware");
+        stationConfig.WindowsMac = "000000000000";
+        Check(TapMac.StationMac(stationConfig, pci) == "C4:13:75:01:02:03" &&
+              TapMac.StationMac(stationConfig, @"PCI\test\2") is null, "zero native address falls back only on the matching device");
+        stationConfig.KeepWindowsMac = false;
+        Check(TapMac.StationMac(stationConfig, pci) is null, "keep-Windows-MAC setting is respected");
         var earlier = new DateTime(2026, 11, 20, 0, 0, 0, DateTimeKind.Utc);
         var later = earlier.AddDays(1);
         var saved = new Profile(true, false, true, false, default, default);
