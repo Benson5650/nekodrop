@@ -6,10 +6,14 @@
 
 ---
 
-## v2.4.4 (Preview / 预览版)
+## v2.4.5 (Preview / 预览版)
+
+> v2.4.4 未单独发布，内容并入本版。 / v2.4.4 was not released on its own; its changes are in this release.
 
 ### 中文
 
+- **MT7925（E138）启动更稳**：下载 ROM 补丁前先检查整张分段表，查询网卡能力时只认对应的数据回复（[#150](https://github.com/zheznanohana/nekodrop/pull/150)、[#152](https://github.com/zheznanohana/nekodrop/pull/152)，感谢 [@Futaoj](https://github.com/Futaoj)）。只影响 MT7925，尚待实机验证。
+- **代理软件（FlClash / mihomo）排障说明**：只靠 nekodrop 上网时如何把出口设为 nekodrop 网卡（[#151](https://github.com/zheznanohana/nekodrop/pull/151)，感谢 [@Futaoj](https://github.com/Futaoj)）。
 - **AX210 / AX211 并发模式下 AirDrop 反复中断**（[#122](https://github.com/zheznanohana/nekodrop/issues/122)）：iPhone 的 AWDL 信道在 44 和 149 之间来回切时，服务每切一次就重启一次 radio，传输中途断掉、端口 8771 也会短暂绑定失败。现在对端信道要稳定 15 秒、radio 启动满 45 秒后才会跟着换信道。
 - **Arrow Lake（`8086:7740`）上的 Intel AX211 可以用了（实验性）**（[#30](https://github.com/zheznanohana/nekodrop/issues/30)）：这一代 CNVi 的 Bz MAC 配 GF 射频，以前只移植了 HR（AX203），现在加上 `iwlwifi-bz-b0-gf-a0-100` 固件和 PNVM。同一 ID 下的 Intel Wi-Fi 7（CNVi）网卡仍不支持，安装器会直接说明。
 - **诊断报告里纯数字的 Wi-Fi 名称不再误伤日期**：SSID 是「202」这类数字或符号时，以前会把日志里的日期、时间一起换成占位符，现在只替换引号里或行尾冒号后的名称；其他 SSID 只在前后不是字母数字时替换。
@@ -22,6 +26,8 @@
 
 ### English
 
+- **MT7925 (E138) start-up:** the ROM patch section table is checked as a whole before download, and the NIC capability query waits for its own data reply ([#150](https://github.com/zheznanohana/nekodrop/pull/150), [#152](https://github.com/zheznanohana/nekodrop/pull/152), thanks to [@Futaoj](https://github.com/Futaoj)). MT7925 only; awaiting hardware confirmation.
+- **Proxy clients (FlClash / mihomo):** how to make nekodrop's adapter the outbound interface when it is the only uplink ([#151](https://github.com/zheznanohana/nekodrop/pull/151), thanks to [@Futaoj](https://github.com/Futaoj)).
 - **AirDrop kept dropping on AX210 / AX211 in Concurrent mode** ([#122](https://github.com/zheznanohana/nekodrop/issues/122)): when the iPhone's AWDL channel flipped between 44 and 149, the service restarted the radio on every flip, cutting transfers and briefly failing the bind on port 8771. It now follows a peer channel only after it has held for 15 s and the radio has been up for 45 s.
 - **Intel AX211 on Arrow Lake (`8086:7740`) works, experimentally** ([#30](https://github.com/zheznanohana/nekodrop/issues/30)): this CNVi generation pairs the Bz MAC with the GF radio, and only HR (AX203) was ported. The `iwlwifi-bz-b0-gf-a0-100` firmware and its PNVM are now included. Intel Wi-Fi 7 (CNVi) cards on the same id are still unsupported, and the installer says so.
 - **The diagnostic report no longer masks dates for numeric Wi-Fi names**: an SSID such as "202" used to replace parts of dates and times in the log. Numeric or punctuation-only names are now replaced only between quotes or after a colon at the end of a line, and other names only where no letter or digit touches them.
