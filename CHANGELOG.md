@@ -6,6 +6,30 @@
 
 ---
 
+## v2.4.9 (Preview / 预览版)
+
+### 中文
+
+- **网络模式菜单点一下就关、切换时界面卡住**（[#173](https://github.com/zheznanohana/nekodrop/pull/173)，感谢 @Futaoj）：主界面的模式菜单现在点选后保持打开，立即显示选中的模式，底部实时显示服务的进度、就绪、回退或失败。切换请求在后台发送，旧的 AirDrop 引擎也在后台退出，界面不再卡最多 3 秒。托盘、设置、雷达和 Wi-Fi 窗口共用同一个待定选择，以最后一次为准。
+- **任务栏在屏幕顶部时，面板仍从底部弹出**（[#176](https://github.com/zheznanohana/nekodrop/issues/176)）：主面板现在贴着任务栏所在的一侧弹出（顶部、底部、左右两侧，包括自动隐藏的任务栏），动画方向也跟着变；托盘右键菜单在任务栏在顶部时向下展开。
+- **AWDL 地址每次启动都变，Mac 上出现多个同名电脑、电脑之间互传连不上**（[#168](https://github.com/zheznanohana/nekodrop/pull/168)，感谢 @sh17632，[#142](https://github.com/zheznanohana/nekodrop/issues/142)）：现在同一次开机内 AWDL 地址保持不变，对方的邻居表和 mDNS 缓存不会指向已经失效的地址；重启 Windows 后地址会换，不会被长期追踪。
+- **Hyper-V/WinNAT 占用了 AirDrop 端口时没有提示**（[#174](https://github.com/zheznanohana/nekodrop/pull/174)，感谢 @sh17632，[#170](https://github.com/zheznanohana/nekodrop/issues/170)）：服务启动时（在后台）检查系统保留的端口段，命中 AirDrop 的 8770–8779 时在日志和诊断报告里写明原因和管理员命令。不会自动改系统配置。
+- **Intel 网卡可锁定内存不足时，DMA 传输环启动失败**（[#175](https://github.com/zheznanohana/nekodrop/pull/175)，感谢 @sh17632，#170）：剩余内存不够一整步时，先用剩下的（至少 4 MiB）再试一次才放弃。
+- **保存无线配置失败时后台服务崩溃**（[#179](https://github.com/zheznanohana/nekodrop/pull/179)，感谢 @LiGonghao3）：配置文件暂时写不进去（拒绝访问或 I/O 错误）时只记日志，服务继续运行，下次再保存。
+- **诊断：TX Block Ack 协商失败时记录双方的请求/应答次数**（[#177](https://github.com/zheznanohana/nekodrop/pull/177)，感谢 @sh17632，[#88](https://github.com/zheznanohana/nekodrop/issues/88)）。
+
+### English
+
+- **The network mode menu closed on every click and the UI froze while switching** ([#173](https://github.com/zheznanohana/nekodrop/pull/173), thanks @Futaoj): the main window's mode menu now stays open, shows the chosen mode at once, and its footer follows the service's progress, readiness, fallback or failure. Mode changes are sent in the background and the old AirDrop engine exits off the UI thread, so the window no longer stalls for up to 3 s. The tray, settings, radar and Wi-Fi window share one pending choice; the newest wins.
+- **The panel opened from the bottom with the taskbar at the top** ([#176](https://github.com/zheznanohana/nekodrop/issues/176)): the main panel now opens next to the taskbar's side (top, bottom, left or right, auto-hide included) and animates from that side; the tray menu opens downwards under a top taskbar.
+- **A new AWDL address on every start: Macs listed the PC several times and PC-to-PC transfers failed** ([#168](https://github.com/zheznanohana/nekodrop/pull/168), thanks @sh17632, [#142](https://github.com/zheznanohana/nekodrop/issues/142)): the AWDL address now stays the same for one Windows boot, so peers' neighbour and mDNS caches stay valid; it changes after a reboot, so the PC cannot be followed for long.
+- **No hint when Hyper-V/WinNAT reserved AirDrop's ports** ([#174](https://github.com/zheznanohana/nekodrop/pull/174), thanks @sh17632, [#170](https://github.com/zheznanohana/nekodrop/issues/170)): the service checks Windows' excluded port ranges at start (in the background) and, when one covers 8770–8779, says why and gives the administrator commands in the log and the diagnostic report. It changes nothing on its own.
+- **Intel DMA ring start-up failed when little memory could be locked** ([#175](https://github.com/zheznanohana/nekodrop/pull/175), thanks @sh17632, #170): when less than a full step is left, the radio takes what remains (at least 4 MiB) and tries once more before giving up.
+- **The service crashed when the config file could not be saved** ([#179](https://github.com/zheznanohana/nekodrop/pull/179), thanks @LiGonghao3): an access-denied or I/O error while saving is now logged and the service keeps running; the next save tries again.
+- **Diagnostics: TX Block Ack failures now log both sides' request/answer counts** ([#177](https://github.com/zheznanohana/nekodrop/pull/177), thanks @sh17632, [#88](https://github.com/zheznanohana/nekodrop/issues/88)).
+
+---
+
 ## v2.4.8 (Preview / 预览版)
 
 ### 中文
