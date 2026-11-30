@@ -25,7 +25,7 @@ Quick summary of currently active cards:
 | Intel Wi-Fi 6E AX211 (CNVi, 12th gen+) | `8086:` `7AF0` `7A70` `51F0` `51F1` `54F0` `7F70` | `so-a0-gf-a0-68` + PNVM (`iwx`, Concurrent & On-Demand) | ✅ two-way AirDrop in user reports ([#9](../../../issues/9), [#29](../../../issues/29)); iPhones list the PC since 0.1.31 ([#24](../../../issues/24)) |
 | Intel Wi-Fi 6E AX411 / Killer AX1690 (CNVi) | same IDs as AX211 | `so-a0-gf4-a0-68` + PNVM (`iwx`, Concurrent & On-Demand) | ✅ works in a user report ([#37](../../../issues/37)) |
 | Intel Wi-Fi 6 AX203 / 9560 on So | same IDs as AX211 | `so-a0-hr/jf-b0-68` (`iwx`, Concurrent & On-Demand) | ⚠️ untested |
-| **Intel Wi-Fi 6 AX203** on Arrow Lake (CNVi) | `8086:7740` | linux-firmware `bz-b0-hr-b0-100` + PNVM (`iwx` Bz/MLD path, On-Demand only for now) | ✅ tested on hardware: Mac ↔ PC AirDrop both ways, Mac sees the PC as an AirDrop peer |
+| **Intel Wi-Fi 6 AX203** on Arrow Lake (CNVi) | `8086:7740` | linux-firmware `bz-b0-hr-b0-100` + PNVM (`iwx` Bz/MLD path, Concurrent & On-Demand) | ✅ tested on hardware: Mac ↔ PC AirDrop both ways, Mac sees the PC as an AirDrop peer |
 | **Realtek RTL8852CE** | `10EC:C852` | embedded (`devourer`, On-Demand only) | ✅ built in; two-way AirDrop confirmed in user reports up to **~24.5 MB/s** ([#61](../../../issues/61)) |
 | Intel SnJ `2726`, QnJ `2720`, Meteor Lake `7E40`/`2729` | `8086:` | not shipped upstream | ❌ |
 | **Intel Wi-Fi 7 BE200** (discrete) | `8086:272B` | linux-firmware `gl-c0-fm-c0-100` (`iwx` Bz/MLD path, On-Demand only for now) | 🧪 experimental, built in; bring-up hardening + dual-LMAC diagnostics in `v2.2.9` ([#53](../../../issues/53), [docs/BE200.md](BE200.md)) |
