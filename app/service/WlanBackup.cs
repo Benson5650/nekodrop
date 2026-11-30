@@ -212,6 +212,16 @@ public static class WlanBackup
                 if (have.Contains(c.Name)) continue;
                 var g = guid;
                 var rc = WlanSetProfile(h, ref g, 0, c.Xml, null, false, IntPtr.Zero, out var reason);
+                // A protected key Windows will not take on this interface
+                // (error 50, reason KEY_MISMATCH, #157): unwrap it here, as
+                // SYSTEM, and hand it over in the clear; Windows stores it
+                // encrypted again.
+                if (rc != 0 && rc != ERROR_INVALID_STATE && rc != ERROR_ALREADY_EXISTS && Unprotected(c.Xml) is { } clear)
+                {
+                    var rc2 = WlanSetProfile(h, ref g, 0, clear, null, false, IntPtr.Zero, out var reason2);
+                    if (rc2 == 0 || rc2 == ERROR_INVALID_STATE) { rc = rc2; reason = reason2; }
+                    else say($"Wi-Fi: a saved network from the {c.From} was refused with its key unwrapped too (error {rc2}, reason {reason2})");
+                }
                 if (rc == 0) { have.Add(c.Name); added++; }
                 else if (rc == ERROR_INVALID_STATE) notReady.Add(c);
                 else if (rc != ERROR_ALREADY_EXISTS)
@@ -270,6 +280,35 @@ public static class WlanBackup
         }
         finally { WlanFreeMemory(list); }
         return result;
+    }
+
+    /// <summary>
+    /// The profile with its protected key decrypted (protected=false), or null
+    /// when it has no protected key or the key cannot be decrypted here.
+    /// </summary>
+    static string? Unprotected(string xml)
+    {
+        try
+        {
+            var doc = System.Xml.Linq.XDocument.Parse(xml);
+            var root = doc.Root;
+            if (root is null) return null;
+            var ns = root.Name.Namespace;
+            var shared = root.Descendants(ns + "sharedKey").FirstOrDefault();
+            var isProtected = shared?.Element(ns + "protected");
+            var key = shared?.Element(ns + "keyMaterial");
+            if (isProtected is null || key is null ||
+                !string.Equals(isProtected.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase)) return null;
+            var plain = System.Security.Cryptography.ProtectedData.Unprotect(
+                Convert.FromHexString(key.Value.Trim()), null,
+                System.Security.Cryptography.DataProtectionScope.LocalMachine);
+            var text = Encoding.UTF8.GetString(plain).TrimEnd('\0');
+            if (text.Length == 0) return null;
+            key.Value = text;
+            isProtected.Value = "false";
+            return doc.Declaration is null ? doc.ToString() : doc.Declaration + "\n" + doc.ToString();
+        }
+        catch (Exception) { return null; }
     }
 
     static string? ProfileName(string xml)

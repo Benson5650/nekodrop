@@ -505,3 +505,31 @@ fn save_client_info(out: &Path, profile: &str) {
 
     path.write_text(text, encoding='utf-8')
     print('appleid: main.rs steps through fallback GSA profiles on -27952/503/403 and persists to client.txt')
+
+# aidc.rs: a network drop while waiting for Apple to sign the certificate used
+# to end the sign-in at the first fetchCertificate, though the certificate had
+# already been requested (#155). Retry fetchCertificate on transport errors and
+# 5xx answers, 4 more times, 15 s apart.
+path = pathlib.Path(sys.argv[1]) / 'crates' / 'appleid' / 'src' / 'aidc.rs'
+text = path.read_text(encoding='utf-8')
+FETCH_MARK = 'nekodrop: fetchCertificate retry (#155)'
+if FETCH_MARK not in text:
+    old = '            let fetched = self.call("fetchCertificate", json!({ "certificateToken": ticket }), anisette).await?;'
+    new = '''            // nekodrop: fetchCertificate retry (#155)
+            let mut tries = 0u32;
+            let fetched = loop {
+                match self.call("fetchCertificate", json!({ "certificateToken": ticket }), anisette).await {
+                    Ok(answer) => break answer,
+                    Err(e) if tries < 4 && (e.contains("error sending request") || e.contains("HTTP 50")) => {
+                        tries += 1;
+                        say!("couldn't reach Apple for the certificate ({e}); retrying in 15 s ({tries}/4)");
+                        tokio::time::sleep(Duration::from_secs(15)).await;
+                    }
+                    Err(e) => return Err(e),
+                }
+            };'''
+    if text.count(old) != 1:
+        sys.exit('aidc.rs: fetchCertificate call moved; update patch-appleid.py')
+    text = text.replace(old, new, 1)
+    path.write_text(text, encoding='utf-8')
+    print('appleid: aidc.rs retries fetchCertificate on network errors')

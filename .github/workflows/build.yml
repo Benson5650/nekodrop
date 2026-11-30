@@ -1,16 +1,31 @@
-# Builds the installer on a clean Windows machine with scripts\build-installer.ps1.
-# The result is uploaded as a workflow artifact; publishing a release stays a
-# separate, deliberate step.
+# Builds the installer on a clean Windows machine with scripts\build-installer.ps1,
+# has SignPath sign it, and uploads it as the "installer" artifact. A tag push
+# runs this through release.yml, which then publishes the release.
+#
+# Signing needs the repository secret SIGNPATH_API_TOKEN. Without it the
+# installer is uploaded unsigned and the job says so; nothing else changes.
 name: build
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
+  workflow_call:
+    outputs:
+      signed:
+        description: "'true' when the installer artifact was signed by SignPath"
+        value: ${{ jobs.installer.outputs.signed }}
 permissions:
   contents: read
+  actions: read
 jobs:
   installer:
     runs-on: windows-2025
+    outputs:
+      signed: ${{ steps.signed.outputs.signed }}
+    env:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID || '131ebbd3-886c-49e7-b0de-b8ab275c29f1' }}
+      SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG || 'nekodrop' }}
+      SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'test-signing' }}
+      SIGNPATH_ARTIFACT_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'github-installer' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -79,7 +94,45 @@ jobs:
         shell: pwsh
         run: Get-ChildItem build\nekodrop-*-setup.exe | Get-FileHash -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@v4
+        id: upload-unsigned
+        with:
+          name: installer-unsigned
+          path: build/nekodrop-*-setup.exe
+          if-no-files-found: error
+      - name: Sign installer (SignPath)
+        if: env.SIGNPATH_API_TOKEN != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ env.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ env.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: build/signed
+      - name: Pick the installer to publish
+        id: signed
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build\out | Out-Null
+          $signed = @(Get-ChildItem build\signed\nekodrop-*-setup.exe -ErrorAction SilentlyContinue)
+          if ($signed.Count -eq 1) {
+            $sig = Get-AuthenticodeSignature $signed[0].FullName
+            "signature: $($sig.Status), signer: $($sig.SignerCertificate.Subject)"
+            if (-not $sig.SignerCertificate) { throw 'SignPath returned an installer without a signature' }
+            Copy-Item $signed[0].FullName build\out\
+            "signed=true" >> $env:GITHUB_OUTPUT
+          } elseif ($env:SIGNPATH_API_TOKEN) {
+            throw "SignPath returned $($signed.Count) installers"
+          } else {
+            '::warning::SIGNPATH_API_TOKEN is not set; the installer is not signed'
+            Copy-Item build\nekodrop-*-setup.exe build\out\
+            "signed=false" >> $env:GITHUB_OUTPUT
+          }
+          Get-ChildItem build\out\nekodrop-*-setup.exe | Get-FileHash -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v4
         with:
           name: installer
-          path: build/nekodrop-*-setup.exe
+          path: build/out/nekodrop-*-setup.exe
           if-no-files-found: error
