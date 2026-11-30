@@ -296,7 +296,7 @@ public sealed class Supervisor : IDisposable
         // Wi-Fi key: never leave one behind across a restart.
         try { File.Delete(Path.Combine(ServiceConfig.Folder, "run", "sta.conf")); } catch (Exception) { }
         SayHeader();
-        WarnIfAirDropPortsReserved();
+        _ = Task.Run(WarnIfAirDropPortsReserved);
         _ = Task.Run(SetTapMetric);
         if (KernelDriver) Start("boot (kernel driver: Windows keeps Wi-Fi)");
         else if (EffectiveMode() == NetMode.Concurrent) Start("boot (concurrent mode)");
