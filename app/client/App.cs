@@ -191,6 +191,7 @@ public sealed class App : Application
         Model.Allow = Settings.Discoverable;
         Model.MtaOn = Settings.MtaOn;
         Model.RelayOn = Settings.RelayOn;
+        Service.Connected += up => { if (up) Dispatcher.BeginInvoke(ReportPanelVisibility); };
         Service.Start();
         Engine.Event += o => Dispatcher.BeginInvoke(() => OnEngine(o));
         Engine.Event += o => EngineLog(o.ToJsonString());
@@ -647,6 +648,7 @@ public sealed class App : Application
             var w = new SendWindow();
             w.Closed += (_, _) => { if (_send == w) _send = null; if (_window is not { IsVisible: true }) StopLookingLater(); };
             _send = w;
+            TrackPanelVisibility(w);
         }
         _send.Refresh();
         _send.Show();
@@ -862,6 +864,7 @@ public sealed class App : Application
             var w = new MainWindow();
             w.Closed += (_, _) => { if (_window == w) _window = null; };
             _window = w;
+            TrackPanelVisibility(w);
         }
         // A click on the tray icon while the panel is open first takes the
         // focus from it (it goes away); that click means "close", not "open again".
@@ -878,6 +881,19 @@ public sealed class App : Application
         LocalSend.Look(true);
         QuickShare.Look(true);
         Huawei.Look(true);
+    }
+
+    void TrackPanelVisibility(Window panel)
+    {
+        panel.IsVisibleChanged += (_, _) => ReportPanelVisibility();
+        panel.StateChanged += (_, _) => ReportPanelVisibility();
+        panel.Closed += (_, _) => ReportPanelVisibility();
+    }
+
+    void ReportPanelVisibility()
+    {
+        static bool Shown(Window? panel) => panel is { IsVisible: true, WindowState: not WindowState.Minimized };
+        Service.SetPanelVisible(Shown(_window) || Shown(_send));
     }
 
     public void WindowClosed() { if (_send is null) StopLookingLater(); }

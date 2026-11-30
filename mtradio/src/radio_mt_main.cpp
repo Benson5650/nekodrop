@@ -66,6 +66,7 @@ using Clock = std::chrono::steady_clock;
 using Mac = std::array<uint8_t, 6>;
 
 std::atomic<bool> g_stop{false};
+std::atomic<bool> g_panel_open{false};
 /* The firmware asserted or the card stopped completing frames: the daemon
  * exits so NekoDropService starts a fresh radio (Supervisor's watchdog). */
 std::atomic<bool> g_card_dead{false};
@@ -648,7 +649,7 @@ public:
           // could cross its next router/AWDL switch.
           const bool switch_due = _timeshare &&
               _away[_aw.entry(t + 2000)] != _away[_aw.entry(t + 4000)];
-          if (_mt7925_unicast_inflight || recent_data || _ps_asked || switch_due)
+          if (g_panel_open.load(std::memory_order_relaxed) || _mt7925_unicast_inflight || recent_data || _ps_asked || switch_due)
             YieldProcessor();
           else
             Sleep(1);
@@ -2759,6 +2760,11 @@ int main(int argc, char **argv) {
     std::thread([&relay] {
       char line[128];
       while (!g_stop && std::fgets(line, sizeof(line), stdin)) {
+        line[std::strcspn(line, "\r\n")] = 0;
+        if (std::strcmp(line, "panel-open") == 0 || std::strcmp(line, "panel-closed") == 0) {
+          g_panel_open.store(std::strcmp(line, "panel-open") == 0, std::memory_order_relaxed);
+          continue;
+        }
         if (std::strncmp(line, "rejoin", 6) == 0) {
           relay.push({kRejoinRequest, {}});
           continue;
