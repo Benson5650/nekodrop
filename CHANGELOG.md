@@ -12,6 +12,10 @@
 
 ### 中文
 
+- **Intel BE200**（[#153](https://github.com/zheznanohana/nekodrop/issues/153)，感谢 [@hongshisama](https://github.com/hongshisama) 的第一份 BE200 真卡日志）：
+  - 按需模式下 iPhone 发给电脑只有约 6 KB/s：和 AX203 一样，BE200 固件的接收聚合会话会卡住。现在整个 Bz 系列都拒绝对方的聚合请求，改为单帧接收。
+  - 同时模式下建立上网连接会让固件崩溃：修好之前，BE200 改为按需方式运行（选「同时」也按需工作）。
+  - 固件出错后切换模式也无法恢复、只能重启服务：现在切换模式就能重新开始。
 - **MT7925（E138）启动更稳**：下载 ROM 补丁前先检查整张分段表，查询网卡能力时只认对应的数据回复（[#150](https://github.com/zheznanohana/nekodrop/pull/150)、[#152](https://github.com/zheznanohana/nekodrop/pull/152)，感谢 [@Futaoj](https://github.com/Futaoj)）。只影响 MT7925，尚待实机验证。
 - **代理软件（FlClash / mihomo）排障说明**：只靠 nekodrop 上网时如何把出口设为 nekodrop 网卡（[#151](https://github.com/zheznanohana/nekodrop/pull/151)，感谢 [@Futaoj](https://github.com/Futaoj)）。
 - **AX210 / AX211 并发模式下 AirDrop 反复中断**（[#122](https://github.com/zheznanohana/nekodrop/issues/122)）：iPhone 的 AWDL 信道在 44 和 149 之间来回切时，服务每切一次就重启一次 radio，传输中途断掉、端口 8771 也会短暂绑定失败。现在对端信道要稳定 15 秒、radio 启动满 45 秒后才会跟着换信道。
@@ -26,6 +30,10 @@
 
 ### English
 
+- **Intel BE200** ([#153](https://github.com/zheznanohana/nekodrop/issues/153), thanks to [@hongshisama](https://github.com/hongshisama) for the first BE200 hardware log):
+  - iPhone to PC crawled at about 6 KB/s on demand: as on AX203, the BE200 firmware's receive aggregation sessions stall. Every Bz card now declines the peer's aggregation requests and receives single frames.
+  - Setting up the Concurrent station crashed the firmware: until that is fixed, BE200 runs on demand (Concurrent works on demand).
+  - After a firmware error, changing the mode did not recover and only restarting the service did: changing the mode now starts again.
 - **MT7925 (E138) start-up:** the ROM patch section table is checked as a whole before download, and the NIC capability query waits for its own data reply ([#150](https://github.com/zheznanohana/nekodrop/pull/150), [#152](https://github.com/zheznanohana/nekodrop/pull/152), thanks to [@Futaoj](https://github.com/Futaoj)). MT7925 only; awaiting hardware confirmation.
 - **Proxy clients (FlClash / mihomo):** how to make nekodrop's adapter the outbound interface when it is the only uplink ([#151](https://github.com/zheznanohana/nekodrop/pull/151), thanks to [@Futaoj](https://github.com/Futaoj)).
 - **AirDrop kept dropping on AX210 / AX211 in Concurrent mode** ([#122](https://github.com/zheznanohana/nekodrop/issues/122)): when the iPhone's AWDL channel flipped between 44 and 149, the service restarted the radio on every flip, cutting transfers and briefly failing the bind on port 8771. It now follows a peer channel only after it has held for 15 s and the radio has been up for 45 s.

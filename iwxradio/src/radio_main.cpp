@@ -1182,7 +1182,7 @@ int main(int argc, char **argv) {
       log_line(!opt.sta_yield        ? "station pause for AWDL transfers: off"
                : opt.sta_yield_hold ? "station pause for AWDL transfers: on, held until AWDL is idle for 30 s"
                                     : "station pause for AWDL transfers: on");
-    if (opt.no_block_ack || (ax203 && !opt.bz_block_ack))
+    if (opt.no_block_ack || (bz_card && !opt.bz_block_ack))
       log_line("Block Ack: peers' receive sessions declined (status 37); they send unaggregated");
     if constexpr (caps.supports_aggregate) agg.on = opt.aggregate && dev.agg_available();
     if (opt.aggregate) log_line(agg.on ? "A-MPDU sending: on" : "A-MPDU sending: not available on this path");
@@ -1370,7 +1370,9 @@ int main(int argc, char **argv) {
            * 1-3 s and carries 5-10 frames before the iPhone deletes it and
            * asks again, ~7 KB/s; the one fast upload went unaggregated
            * (hardware, AX203, 2026-11-26). */
-          const bool decline = opt.no_block_ack || (ax203 && !opt.bz_block_ack);
+          /* All Bz cards (#153): BE200 uploads crawled at 5.8 KB/s with the firmware's
+           * receive sessions, as AX203's did (#95); declined, the peer sends unaggregated. */
+          const bool decline = opt.no_block_ack || (bz_card && !opt.bz_block_ack);
           if (!decline && !dev.add_rx_ba(r.peer, r.tid, r.ssn, r.window, r.token)) continue;
           uint8_t answer[awdl::kAddbaResponseLength];
           awdl::build_addba_response(answer, r, dev_address, ++mgmt_seq, opt.he80,

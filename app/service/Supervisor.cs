@@ -253,6 +253,9 @@ public sealed class Supervisor : IDisposable
         lock (_lock)
         {
             _cfg.Mode = mode;
+            /* Choosing a mode is the way back after a firmware error too (#153): the hold
+             * waits for "Retry", which the window does not offer once the mode changed. */
+            _holdFirmwareRetry = false;
             /* Choosing a mode tries again: the router may have been changed to WPA2-AES. */
             _fallbackReason = "";
             _cfg.UnsupportedNetworks.Clear();
