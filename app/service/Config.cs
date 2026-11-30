@@ -11,9 +11,9 @@ public enum NetMode
 {
     /// <summary>Our driver joins the Wi-Fi network beside AWDL (WPA2-Personal or open).</summary>
     Concurrent,
-    /// <summary>Intel's driver keeps Wi-Fi; the card is taken only while AirDrop is in use.</summary>
+    /// <summary>Windows keeps the Wi-Fi card between AirDrop sessions.</summary>
     OnDemand,
-    /// <summary>The card always stays with Intel's driver.</summary>
+    /// <summary>AirDrop stays off. An active MT7925 station can keep carrying Wi-Fi over its TAP.</summary>
     Off,
 }
 

@@ -36,6 +36,13 @@ internal static class WifiPortalSelfTest
         }
         state["effectiveMode"] = "concurrent";
         Check(WifiPortal.ConnectedSsid(state) == "campus", "connected concurrent network");
+        state["mode"] = "off";
+        state["effectiveMode"] = "off";
+        state["radio"] = "off";
+        state["stationRetained"] = true;
+        Check(WifiPortal.ConnectedSsid(state) == "campus", "paused AirDrop with retained station");
+        state["wifi"] = "failed";
+        Check(WifiPortal.ConnectedSsid(state) == "", "retained station without a connection");
 
         foreach (var failure in failures) Console.Error.WriteLine("FAIL " + failure);
         return failures.Count == 0 ? 0 : 1;

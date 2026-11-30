@@ -1227,7 +1227,7 @@ public sealed class App : Application
         var card = (string?)o["card"] ?? "";
         Model.Mode = (string?)o["mode"] ?? "";
         Model.Channel = (int?)o["channel"] ?? 0;
-        Model.Ssid = (string?)o["wifi"] == "connected" ? (string?)o["ssid"] ?? "" : "";
+        Model.Ssid = WifiPortal.ConnectedSsid(o);
         Model.Air = card == "" && stateMode != "off" ? "no_adapter" : radio switch
         {
             "on" => "ready",

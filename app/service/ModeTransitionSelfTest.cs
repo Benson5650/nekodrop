@@ -28,6 +28,38 @@ static class ModeTransitionSelfTest
         Check(Supervisor.CanSkipModeStop(false, true, false, Supervisor.RadioState.On, false),
               "another request for the same in-progress hand-back is coalesced");
 
+        bool Hot(NetMode previous, NetMode next, bool retained = false, bool active = true,
+                 bool live = true, bool mt = true) =>
+            Supervisor.CanSwitchAwdl(previous, next, mt, live, retained, active);
+        Check(Hot(NetMode.Concurrent, NetMode.Off), "live MT7925 station can pause AWDL");
+        Check(Hot(NetMode.Off, NetMode.Concurrent, retained: true, active: false), "resume the same station");
+        Check(Hot(NetMode.Off, NetMode.Off, retained: true, active: false), "repeat Off keeps the station");
+        Check(!Hot(NetMode.Off, NetMode.Concurrent, active: false), "native Off needs a full launch");
+        Check(!Hot(NetMode.Concurrent, NetMode.Off, active: false) &&
+              !Hot(NetMode.Concurrent, NetMode.Off, live: false) &&
+              !Hot(NetMode.Concurrent, NetMode.Off, mt: false), "a failed endpoint, absent station or other card uses hand-back");
+        Check(!Hot(NetMode.Off, NetMode.OnDemand, retained: true) &&
+              !Hot(NetMode.OnDemand, NetMode.Off), "on-demand transitions still return the card");
+
+        Check(!Supervisor.AwdlPipeConfirmed(false, true, true, 3, 3) &&
+              Supervisor.AwdlPipeConfirmed(false, false, true, 3, 4), "wait for the current daemon disconnect");
+        Check(!Supervisor.AwdlPipeConfirmed(true, true, true, 4, 4) &&
+              !Supervisor.AwdlPipeConfirmed(true, false, true, 4, 5) &&
+              Supervisor.AwdlPipeConfirmed(true, true, true, 4, 6), "buffered pipe state cannot confirm a new daemon");
+        Check(Supervisor.AwdlPipeConfirmed(true, true, false, 6, 6), "superseding Off before any kill is a no-op");
+        Check(Supervisor.CanSkipStart(false, true, false, true, off),
+              "a wake while the resumed daemon has not attached must keep the station radio generation");
+        Check(!Supervisor.CanSkipStart(true, true, false, true, off) &&
+              !Supervisor.CanSkipStart(false, false, false, false, off),
+              "an explicit fallback restart and a wake from native idle still start the radio");
+        Check(Supervisor.NormalizeRadioLine("[+031.062s] radio: client gone") == "client gone" &&
+              Supervisor.NormalizeRadioLine("[+031.077s] radio: client connected (shm=0)") == "client connected (shm=0)",
+              "the existing MT7925 radio pipe messages work without a new executable");
+        Check(StationTap.RoutableIpv4(System.Net.IPAddress.Parse("192.168.10.5")) &&
+              !new[] { "169.254.1.9", "0.0.0.0", "127.0.0.1", "fe80::8" }
+                  .Select(System.Net.IPAddress.Parse).Any(StationTap.RoutableIpv4),
+              "retaining a station requires a usable IPv4 lease");
+
         // Simulate a PnP call that outlives its caller's timeout. Never touch a real device.
         var binds = new CardBindings();
         using var finish = new ManualResetEventSlim();

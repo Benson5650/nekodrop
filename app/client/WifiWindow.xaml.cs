@@ -52,7 +52,7 @@ public partial class WifiWindow : Window
             A.Service.Reply -= OnReply;
         };
         if (A.Service.CurrentState is { } state) Render(state);
-        Scan();
+        if ((bool?)A.Service.CurrentState?["stationRetained"] != true) Scan();
     }
 
     void OnState(JsonObject o) => Dispatcher.BeginInvoke(() => Render(o));
@@ -181,9 +181,12 @@ public partial class WifiWindow : Window
         var scanning = (bool?)o["scanning"] ?? false;
         var connected = wifi == "connected";
 
-        var concurrent = mode == "concurrent";
-        NotConcurrent.Visibility = concurrent ? Visibility.Collapsed : Visibility.Visible;
-        Concurrent.Visibility = concurrent ? Visibility.Visible : Visibility.Collapsed;
+        bool retained = (bool?)o["stationRetained"] == true;
+        bool showStation = mode == "concurrent" || retained;
+        NotConcurrent.Visibility = showStation ? Visibility.Collapsed : Visibility.Visible;
+        Concurrent.Visibility = showStation ? Visibility.Visible : Visibility.Collapsed;
+        ResumeButton.Visibility = retained ? Visibility.Visible : Visibility.Collapsed;
+        NetworkSettings.Visibility = retained ? Visibility.Collapsed : Visibility.Visible;
 
         SetConnectedSsid(WifiPortal.ConnectedSsid(o), (string?)o["stationTapId"]);
 
@@ -213,7 +216,7 @@ public partial class WifiWindow : Window
         CurrentCard.SetResourceReference(Border.BackgroundProperty, connected ? "AccentSubtle" : "Card");
         CurrentCard.SetResourceReference(Border.BorderBrushProperty, connected ? "Accent" : "Border");
         AddressRow.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
-        DisconnectButton.Visibility = ssid != "" ? Visibility.Visible : Visibility.Collapsed;
+        DisconnectButton.Visibility = !retained && ssid != "" ? Visibility.Visible : Visibility.Collapsed;
         RefreshButton.IsEnabled = radio == "on" && !scanning;
         ScanText.Text = scanning ? L.T("wifi.scanning") : "";
         var serviceError = (string?)o["wifiError"] ?? "";

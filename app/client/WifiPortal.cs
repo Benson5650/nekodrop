@@ -7,8 +7,10 @@ namespace NekoDrop;
 internal static class WifiPortal
 {
     internal static string ConnectedSsid(JsonObject state) =>
-        ((string?)state["effectiveMode"] ?? (string?)state["mode"]) == "concurrent" &&
-        (string?)state["radio"] == "on" && (string?)state["wifi"] == "connected" ? (string?)state["ssid"] ?? "" : "";
+        (string?)state["wifi"] == "connected" &&
+        ((bool?)state["stationRetained"] == true ||
+         (((string?)state["effectiveMode"] ?? (string?)state["mode"]) == "concurrent" && (string?)state["radio"] == "on"))
+            ? (string?)state["ssid"] ?? "" : "";
 
     internal static bool HasLimitedAccess(string interfaceId)
     {

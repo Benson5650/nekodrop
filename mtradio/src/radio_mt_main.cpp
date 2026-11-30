@@ -36,6 +36,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -458,10 +459,15 @@ public:
     return is_data(fc_of(f)) && !(f[4] & 1);
   }
 
+  static bool from_client(const ClientMsg &m) { return m.type < kStaEthernet; }
+
   void client_gone() {
-    std::lock_guard<std::mutex> lock(_mutex);
-    _queue.clear();
+    std::unique_lock<std::mutex> lock(_mutex);
+    std::erase_if(_queue, from_client);
     _client_reset = true;
+    // Let the card retire the old client's work before the reader reopens
+    // the pipe and resets the shared rings for another awdld.
+    _reset_done.wait(lock, [this] { return !_client_reset || g_stop.load(); });
   }
 
   /* Starts the Wi-Fi station beside AWDL (Concurrent mode). */
@@ -505,9 +511,18 @@ public:
         if (_client_reset) {
           ctrl.clear();
           data.clear();
-          local.clear();
+          std::erase_if(local, from_client);
           clear_retry_frames();
+          if (mt7925 && _sta) {
+            _unicast_stall_since_us = 0;
+            _unicast_ba_reset_done = false;
+            _aw = {};
+            _last_awdl_data_us = 0;
+            _rx_reorder.clear();
+            _own_set = _bssid_set = false;
+          }
           _client_reset = false;
+          _reset_done.notify_one();
         }
         // MT7902 leaves excess work in the input queue for the next round.
         while (!_queue.empty() && (mt7925 || ctrl.size() + data.size() + local.size() < 1024)) {
@@ -638,7 +653,7 @@ public:
         SwitchToThread();
       }
       if (Clock::now() - last_peer_maint > std::chrono::milliseconds(250)) {
-        maintain_peers(now_us(), data.empty());
+        if (!station_only()) maintain_peers(now_us(), data.empty());
         last_peer_maint = Clock::now();
       }
       if (Clock::now() - last_report > std::chrono::seconds(10)) {
@@ -646,6 +661,9 @@ public:
         last_report = Clock::now();
       }
     }
+    // A stop requested during a disconnect may end the loop before reset.
+    std::lock_guard<std::mutex> lock(_mutex);
+    _reset_done.notify_one();
   }
 
   void report() {
@@ -664,7 +682,11 @@ public:
     if (_sta) {
       const MtStation::Stats &s = _sta_dev->stats();
       unsigned router = 0;
-      for (uint8_t a : _away) router += a;
+      if (_timeshare) {
+        for (uint8_t a : _away) router += a;
+      } else if (station_only() && station_on_air() && !_scan.active) {
+        router = 16;
+      }
       say("wifi: %s, %llu packets in, %llu out; frames to the AP %llu sent, %llu acked, %llu failed, %llu held, "
           "%llu dropped, rate %s (%llu at it); from the AP %llu (and %llu to others), %llu opened, %llu bad MIC, "
           "%llu without key, %llu replayed, %llu repeats, %llu sent again by the AP, A-MPDU sessions %u (%llu "
@@ -675,7 +697,7 @@ public:
           s.tx_dropped, _sta_dev->rate_name().c_str(), s.tx_fw, s.rx, s.rx_others, s.rx_opened, s.rx_bad_mic,
           s.rx_no_key, s.rx_replay, s.rx_repeat, s.rx_retry, s.rx_ba, s.rx_reordered, s.rx_late, s.sleep_sent,
           s.wake_sent, s.sleep_acked, s.wake_acked, _moves,
-          _moves ? _move_us / _moves : 0ull, _move_us_max, _timeshare ? router : 0u,
+          _moves ? _move_us / _moves : 0ull, _move_us_max, router,
           _aw.valid ? "" : " (no AWDL clock yet)", _here_total_us ? _here_us * 100 / _here_total_us : 0ull, _tx_stale);
     }
   }
@@ -713,8 +735,10 @@ private:
 
   bool station_on_air() const { return _sta && _sta_dev->joined(); }
 
+  bool station_only() const { return _sta && _dev.is_mt7925() && !_pipe.connected(); }
+
   bool on_awdl_air() const {
-    if (_scan.active) return false;
+    if (_scan.active || station_only()) return false;
     const uint8_t at = _dev.channel();
     return at == channel || (_follow_ch != 0 && at == _follow_ch);
   }
@@ -724,6 +748,10 @@ private:
     if (_scan.active) return scan_step();
     uint8_t want = channel, want_w = width;
     _timeshare = false;
+    if (station_only()) {
+      _follow_ch = 0;
+      return station_on_air() ? move_to(_sta_dev->channel(), _sta_dev->width()) : 0;
+    }
     if (station_on_air()) {
       _follow_ch = 0;
       const uint8_t s = _sta_dev->channel();
@@ -1189,6 +1217,7 @@ private:
 
   /* Returns false only when the card has no room: the caller retries. */
   bool send_frame(const uint8_t *f, size_t len, bool ours) {
+    if (station_only()) return true;
     const uint16_t fc = fc_of(f);
     const bool group = (f[4] & 1) != 0;
     const bool unicast_data = is_data(fc) && !group;
@@ -1415,6 +1444,7 @@ private:
         return;
       }
     }
+    if (station_only()) return;
     if (is_awdl(f.data, f.len)) {
       _rx_awdl++;
       if (!_peer_heard_here && f.channel == channel && channel > 14) {
@@ -2026,6 +2056,7 @@ private:
   unsigned _move_fail_logged = 0;
   bool _move_failed = false;
 
+  std::condition_variable _reset_done;
   bool _client_reset = false;
   bool _trace_tcp = false;
   unsigned _mt7925_unicast_inflight = 0;
@@ -2669,7 +2700,10 @@ int main(int argc, char **argv) {
       while (!g_stop && pipe.wait_for_client()) {
         const uint8_t shm_flag = pipe.shm_cap_flag();
         radio_link_hello hello{RADIO_LINK_VERSION, relay.channel, relay.width, {shm_flag, 0}};
-        pipe.send(RADIO_LINK_HELLO, {reinterpret_cast<const uint8_t *>(&hello), sizeof(hello)});
+        if (!pipe.send_hello(hello)) {
+          pipe.drop_client();
+          continue;
+        }
         say("client connected (shm=%u)", static_cast<unsigned>(shm_flag));
         radio_link_header h{};
         while (!g_stop && pipe.read_exact(&h, sizeof(h))) {
@@ -2678,8 +2712,8 @@ int main(int argc, char **argv) {
           if (h.length && !pipe.read_exact(m.payload.data(), h.length)) break;
           relay.push(std::move(m));
         }
-        relay.client_gone();
         pipe.drop_client();
+        relay.client_gone();
         say("client gone");
       }
     });

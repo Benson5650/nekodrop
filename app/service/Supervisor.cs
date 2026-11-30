@@ -51,6 +51,9 @@ public sealed class Supervisor : IDisposable
     string _detail = "";
     volatile bool _wanted;
     int _queuedStart = -1, _stoppingEpoch = -1;
+    int _stationModeEpoch = -1;
+    long _awdlPipeVersion;
+    bool _stationRetained, _awdlAttached, _awdlHe80;
     bool _vendorDriverReturned, _modeNeedsSave, _windowsOwnsStation;
     Card.Info? _takenCard;
     /// <summary>The give-back task restores Windows' profiles and may retry through PnP.</summary>
@@ -109,7 +112,8 @@ public sealed class Supervisor : IDisposable
                 ["event"] = "state",
                 ["radio"] = State.ToString().ToLowerInvariant(),
                 ["mode"] = _cfg.Mode.ToString().ToLowerInvariant(),
-                ["modeChanging"] = _queuedStart == _wifiEpoch || _stoppingEpoch == _wifiEpoch,
+                ["modeChanging"] = _queuedStart == _wifiEpoch || _stoppingEpoch == _wifiEpoch || _stationModeEpoch == _wifiEpoch,
+                ["stationRetained"] = _stationRetained,
                 // What the card actually runs (#32): an RTL8852CE set to Concurrent runs
                 // on demand, and the client's Bluetooth wake-up has to know that.
                 ["effectiveMode"] = EffectiveMode().ToString().ToLowerInvariant(),
@@ -271,15 +275,140 @@ public sealed class Supervisor : IDisposable
             if (_modeNeedsSave) { _cfg.Save(); _modeNeedsSave = false; }
             // Register this selection under the same lock as its configuration.
             // A later request can supersede the hardware work waiting for the launch gate.
-            if (EffectiveMode() == NetMode.Concurrent)
-                Start("mode changed", wake: false, restart: previous != NetMode.Concurrent && _wanted && !_windowsOwnsStation);
-            else Stop("mode changed", giveBack: true, background: true);
+            var selected = EffectiveMode();
+            if (!QueueStationMode(previous, selected))
+            {
+                if (selected == NetMode.Concurrent)
+                    Start("mode changed", wake: false, restart: previous != NetMode.Concurrent && _wanted && !_windowsOwnsStation);
+                else Stop("mode changed", giveBack: true, background: true);
+            }
         }
         // The state event carries the selected mode and the actual radio state separately.
         // Keep reading the control pipe while a physical bind or hand-back completes.
         Publish();
         Say($"mode: {mode}");
     }
+
+    bool LiveStation() => _wanted && !_userOff && !_windowsOwnsStation && _runningStation is not null &&
+        _runningStationConnected && _wifi == "connected" && _cfg.StationTapId.HasValue && _radio is { HasExited: false };
+
+    internal static bool CanSwitchAwdl(NetMode previous, NetMode selected, bool mt7925, bool liveStation,
+        bool retainedOrPending, bool activeAwdl) => mt7925 && liveStation && selected switch
+        {
+            NetMode.Off => retainedOrPending || previous == NetMode.Concurrent && activeAwdl,
+            NetMode.Concurrent => retainedOrPending,
+            _ => false
+        };
+
+    // Called under _lock. A mode epoch invalidates older requests; the radio generation
+    // stays unchanged because the same process still reports station and pipe events.
+    bool QueueStationMode(NetMode previous, NetMode selected)
+    {
+        bool pending = _stationModeEpoch == _wifiEpoch;
+        if (!CanSwitchAwdl(previous, selected, Mt76RadioBackend.IsMt7925(_profile), LiveStation(),
+                _stationRetained || pending, _launchGate.CurrentCount > 0 && _queuedStart != _wifiEpoch &&
+                State == RadioState.On && _awdlAttached && _awdld is { HasExited: false }))
+            return false;
+        if (pending && previous == selected || !pending && _stationRetained && selected == NetMode.Off) return true;
+        int epoch = _stationModeEpoch = ++_wifiEpoch;
+        Interlocked.Increment(ref _moveGen);
+        Monitor.PulseAll(_lock);
+        _ = Task.Run(() => SwitchStationMode(selected, epoch));
+        return true;
+    }
+
+    void SwitchStationMode(NetMode selected, int epoch)
+    {
+        _launchGate.Wait();
+        int generation = -1;
+        try
+        {
+            Guid? tapId;
+            lock (_lock)
+            {
+                if (epoch != _wifiEpoch || _cts.IsCancellationRequested) return;
+                generation = _launchGen;
+                tapId = LiveStation() ? _cfg.StationTapId : null;
+            }
+            if (tapId is not Guid id || !StationTap.HasIpv4Gateway(id))
+                throw new InvalidOperationException("the station TAP has no usable IPv4 address and gateway");
+            bool resume = selected == NetMode.Concurrent;
+            bool changedEndpoint = false;
+            long pipeVersion;
+            Process? stopping = null;
+            lock (_lock)
+            {
+                if (epoch != _wifiEpoch || _cts.IsCancellationRequested) return;
+                pipeVersion = _awdlPipeVersion;
+                if (!resume && _awdld is { HasExited: false } endpoint)
+                {
+                    changedEndpoint = true;
+                    stopping = endpoint;
+                    endpoint.Kill();
+                }
+                else if (resume && _awdld is not { HasExited: false })
+                {
+                    if (_awdlAttached) throw new InvalidOperationException("the previous AWDL pipe client has not detached");
+                    changedEndpoint = true;
+                    StartAwdld(_channel);
+                }
+            }
+            if (stopping is not null)
+            {
+                if (!stopping.WaitForExit(3000)) throw new TimeoutException("awdld did not exit");
+                _awdld = null;
+            }
+            var wait = Stopwatch.StartNew();
+            bool Confirmed() => AwdlPipeConfirmed(resume, _awdlAttached, changedEndpoint, pipeVersion, _awdlPipeVersion);
+            lock (_lock)
+            {
+                // A subsequent warm request uses this same radio generation. Finish the
+                // current pipe exchange before releasing the gate, even if its intent changed.
+                // Otherwise an old, buffered "client connected" can acknowledge a new daemon.
+                while (generation == _launchGen && LiveStation() && !Confirmed())
+                {
+                    var left = TimeSpan.FromSeconds(5) - wait.Elapsed;
+                    if (left <= TimeSpan.Zero) break;
+                    Monitor.Wait(_lock, left);
+                }
+                if (epoch != _wifiEpoch || generation != _launchGen || _cts.IsCancellationRequested) return;
+            }
+            // The lease or its default route may disappear while awdld changes clients.
+            bool tapReady = StationTap.HasIpv4Gateway(id);
+            lock (_lock)
+            {
+                if (epoch != _wifiEpoch || generation != _launchGen || _cts.IsCancellationRequested) return;
+                if (!tapReady || _cfg.StationTapId != id)
+                    throw new InvalidOperationException("the original station TAP lost its IPv4 address or gateway");
+                if (!LiveStation() || !Confirmed() || resume && _awdld is not { HasExited: false })
+                    throw new InvalidOperationException("the radio did not confirm the AWDL pipe change with a live station");
+                _stationRetained = !resume;
+                State = resume ? RadioState.On : RadioState.Off;
+                _detail = "";
+            }
+            Say(resume ? "MT7925: AirDrop resumed on the existing station radio" :
+                "MT7925: AirDrop paused; the existing station radio and TAP remain connected");
+        }
+        catch (Exception e)
+        {
+            lock (_lock)
+            {
+                if (epoch != _wifiEpoch || generation != _launchGen || _cts.IsCancellationRequested) return;
+                Say("MT7925: AWDL mode change failed: " + e.Message);
+                if (EffectiveMode() == NetMode.Off) Stop("station pause unavailable", giveBack: true, background: true);
+                else Start("AWDL resume unavailable", wake: false, restart: true);
+            }
+        }
+        finally
+        {
+            lock (_lock) if (_stationModeEpoch == epoch) _stationModeEpoch = -1;
+            _launchGate.Release();
+            Publish();
+        }
+    }
+
+    internal static bool AwdlPipeConfirmed(bool resume, bool attached, bool changedEndpoint,
+        long previousVersion, long version) => attached == resume && (!changedEndpoint || version > previousVersion);
 
     /// <summary>
     /// Cleans up any legacy TAP NetworkAddress override left by v2.3.5/v2.3.6 (#96).
@@ -508,13 +637,18 @@ public sealed class Supervisor : IDisposable
 
     public void Start(string why) => Start(why, wake: false);
 
+    internal static bool CanSkipStart(bool restart, bool wanted, bool startPending, bool stationModePending, RadioState state) =>
+        !restart && wanted && (startPending || stationModePending || state is RadioState.On or RadioState.Starting);
+
     void Start(string why, bool wake, bool restart = false)
     {
         int epoch;
         lock (_lock)
         {
             if (_cts.IsCancellationRequested || (wake && _cfg.Mode == NetMode.Off)) return;
-            if (!restart && _wanted && (_queuedStart == _wifiEpoch || State is RadioState.On or RadioState.Starting)) return;
+            // A window or BLE wake can arrive while the retained station is still waiting
+            // for the new awdld to attach. Keep that radio generation and its TAP alive.
+            if (CanSkipStart(restart, _wanted, _queuedStart == _wifiEpoch, _stationModeEpoch == _wifiEpoch, State)) return;
             _wanted = true;
             ++_launchGen;
             Monitor.PulseAll(_lock);
@@ -549,6 +683,7 @@ public sealed class Supervisor : IDisposable
                                     _radio is null && _awdld is null)) return;
             }
             _wanted = false;
+            _stationRetained = false;
             ++_launchGen; // Ignore firmware output from this session even if a new start arrives before it exits.
             Monitor.PulseAll(_lock);
             _wifiJoinQueued = false;
@@ -690,6 +825,7 @@ public sealed class Supervisor : IDisposable
         lock (_lock)
         {
             State = RadioState.Starting; _channel = channel; _detail = "";
+            _stationRetained = _awdlAttached = false;
             _earlyFirmwareError = false;
             // A scan the old radio never finished must not block auto-connect forever (Codex review #29).
             _scanBusy = false;
@@ -868,22 +1004,8 @@ public sealed class Supervisor : IDisposable
             finally { radio.Exited -= RadioExited; }
             if (!_wanted || gen != Volatile.Read(ref _launchGen)) return;
             if (radio.HasExited) throw new InvalidOperationException("the radio exited during bring-up: " + _detail);
-            bool useHe80 = Mt76RadioBackend.IsMt7925(_profile) ? launch.Args.Contains("--he80") : _cfg.HighThroughput;
-            string[] awdlArgs = useHe80
-                ? ["-c", channel.ToString(), "-H", "-M", "1500"]
-                : ["-c", channel.ToString()];
-            // An awdld built from the pinned winawdl source predates -H/-M (the
-            // released binary has them). Launched with flags it does not know it
-            // prints its usage and exits, which reads as a radio that keeps
-            // failing: the card goes back to Windows and AirDrop disappears with
-            // no hint why. Start it without them instead.
-            string awdldExe = Path.Combine(_root, "awdl", "awdld.exe");
-            if (useHe80 && !AwdldTakesHighThroughput(awdldExe))
-            {
-                awdlArgs = ["-c", channel.ToString()];
-                Say("awdld does not take -H/-M (built from source?): starting without high throughput");
-            }
-            _awdld = Spawn(awdldExe, awdlArgs, OnAwdldLine);
+            _awdlHe80 = Mt76RadioBackend.IsMt7925(_profile) ? launch.Args.Contains("--he80") : _cfg.HighThroughput;
+            StartAwdld(channel);
         }
         catch (Exception e)
         {
@@ -951,6 +1073,17 @@ public sealed class Supervisor : IDisposable
         }
     }
     static readonly object _probeLock = new();
+    void StartAwdld(int channel)
+    {
+        string exe = Path.Combine(_root, "awdl", "awdld.exe");
+        string[] args = ["-c", channel.ToString()];
+        if (_awdlHe80)
+        {
+            if (AwdldTakesHighThroughput(exe)) args = ["-c", channel.ToString(), "-H", "-M", "1500"];
+            else Say("awdld does not take -H/-M (built from source?): starting without high throughput");
+        }
+        _awdld = Spawn(exe, args, OnAwdldLine);
+    }
     static bool? _awdldTakesHighThroughput;
     /* awdld warns for every frame it does not parse, several a second (issue #1):
        the first is logged, then one count a minute. */
@@ -1045,7 +1178,17 @@ public sealed class Supervisor : IDisposable
                     _cfg.Save();
                 }
         }
-        if (text.StartsWith("ready on channel", StringComparison.Ordinal))
+        if (text == "client gone" || text.StartsWith("client connected (", StringComparison.Ordinal))
+        {
+            lock (_lock)
+            {
+                if (generation != _launchGen) return;
+                _awdlAttached = text != "client gone";
+                ++_awdlPipeVersion;
+                Monitor.PulseAll(_lock);
+            }
+        }
+        else if (text.StartsWith("ready on channel", StringComparison.Ordinal))
         {
             bool bootScan, bootBackground;
             lock (_lock)
@@ -1188,6 +1331,7 @@ public sealed class Supervisor : IDisposable
                 {
                     if (generation != _launchGen || !_wanted) break;
                     _runningStationConnected = value == "connected";
+                    Monitor.PulseAll(_lock);
                     if (_wifi != value)
                     {
                         _stationVersion++;
@@ -1327,7 +1471,7 @@ public sealed class Supervisor : IDisposable
         _launchGate.Wait();
         try
         {
-            if (!_wanted || epoch != Volatile.Read(ref _wifiEpoch)) return;
+            if (!_wanted || _stationRetained || _stationModeEpoch == _wifiEpoch || epoch != Volatile.Read(ref _wifiEpoch)) return;
             // A queued scan result must not restart the radio after a newer
             // manual selection, disconnect or stop superseded its target.
             if (requested is not null)
@@ -1371,6 +1515,27 @@ public sealed class Supervisor : IDisposable
             var slept = DateTime.UtcNow - lastRound > TimeSpan.FromSeconds(30);
             lastRound = DateTime.UtcNow;
             if (!_wanted) continue;
+            bool retained;
+            lock (_lock)
+            {
+                // The launch gate owner is reconciling awdld; a missing endpoint is expected.
+                if (_stationModeEpoch == _wifiEpoch) continue;
+                retained = _stationRetained && _cfg.Mode == NetMode.Off;
+                if (retained && (slept || !LiveStation()))
+                {
+                    Stop("retained station is no longer available", giveBack: true, background: true);
+                    continue;
+                }
+            }
+            if (retained)
+            {
+                if (DateTime.UtcNow - _probeAt >= TimeSpan.FromSeconds(15))
+                {
+                    _probeAt = DateTime.UtcNow;
+                    try { await ProbeGateway(); } catch (Exception e) { Say("gateway probe: " + e.Message); }
+                }
+                continue;
+            }
             if (slept && State is RadioState.On or RadioState.Error && _launchGate.CurrentCount > 0)
             {
                 Say("Windows woke from sleep; restarting the radio");
@@ -1518,7 +1683,8 @@ public sealed class Supervisor : IDisposable
         lock (_lock)
         {
             // Not judged when the user turned Wi-Fi off or no station is set up (round 2 #11).
-            wanted = EffectiveMode() == NetMode.Concurrent && State == RadioState.On && !_userOff && _staSsid != "";
+            wanted = (_stationRetained || EffectiveMode() == NetMode.Concurrent && State == RadioState.On) &&
+                     !_userOff && _staSsid != "";
             connected = wanted && _wifi == "connected";
             station = _runningStationConnected ? _runningStation : null;
             stationVersion = _stationVersion;
@@ -1612,6 +1778,12 @@ public sealed class Supervisor : IDisposable
     void Failed(string why, bool rememberedOnly = false)
     {
         _probeFails++;
+        lock (_lock)
+            if (_stationRetained && _cfg.Mode == NetMode.Off && _stationModeEpoch != _wifiEpoch && _probeFails >= 4)
+            {
+                Stop("retained station: " + why, giveBack: true, background: true);
+                return;
+            }
         if (_probeFails == 4)
         {
             Say($"{why} for a minute; joining Wi-Fi again");
@@ -2251,6 +2423,7 @@ public sealed class Supervisor : IDisposable
         lock (_lock)
         {
             if (_cts.IsCancellationRequested) return;
+            giveBack |= _stationRetained || _stationModeEpoch == _wifiEpoch;
             _cts.Cancel();
         }
         Stop(why, giveBack);

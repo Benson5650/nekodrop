@@ -10,6 +10,21 @@ static class StationTap
     static readonly string[] Names = ["nekodrop", "nekodrop-tap", "nekodrop-tap-backup"];
     const string NetworkClass = "{4D36E972-E325-11CE-BFC1-08002BE10318}";
 
+    public static bool HasIpv4Gateway(Guid id)
+    {
+        var nic = Find(id);
+        if (nic?.OperationalStatus != OperationalStatus.Up) return false;
+        var props = nic.GetIPProperties();
+        return props.UnicastAddresses.Any(u => u.DuplicateAddressDetectionState == DuplicateAddressDetectionState.Preferred &&
+                                               RoutableIpv4(u.Address)) &&
+               props.GatewayAddresses.Any(g => RoutableIpv4(g.Address));
+    }
+
+    internal static bool RoutableIpv4(System.Net.IPAddress address) =>
+        address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+        !address.Equals(System.Net.IPAddress.Any) && !System.Net.IPAddress.IsLoopback(address) &&
+        address.GetAddressBytes() is not [169, 254, _, _];
+
     public static NetworkInterface? Find(Guid? interfaceId = null, bool canonicalOnly = false) =>
         Find(out _, interfaceId, canonicalOnly);
 
