@@ -116,6 +116,11 @@ int main(int argc, char **argv) {
       {0x7740, 0x460, 0x0010a000, "iwlwifi-bz-b0-hr-b0-100.ucode", true, true, true},     /* AX203 on Arrow Lake */
       {0x7740, 0x460, 0x2010d000, "iwlwifi-bz-b0-gf-a0-100.ucode", true, true, true},     /* AX211 on Arrow Lake (#30) */
       {0x7740, 0x460, 0x00112000, nullptr, true, true, true},                            /* Bz with a Wi-Fi 7 radio */
+      {0x7740, 0x4B0, 0x0010a000, nullptr, true, true, true},                            /* Bz_W is BE201-only */
+      {0xA840, 0x460, 0x00112000, "iwlwifi-bz-b0-fm-c0-100.ucode", true, true, true},    /* BE201: Bz/FM */
+      {0xA840, 0x4B0, 0x00112000, "iwlwifi-bz-b0-fm-c0-100.ucode", true, true, true},    /* BE201: Bz_W/FM */
+      {0xA840, 0x460, 0x0010a000, nullptr, true, true, true},                            /* BE201 with HR radio */
+      {0xA840, 0x460, 0x0010d000, nullptr, true, true, true},                            /* BE201 with GF radio */
       {0x2726, 0x420, 0x0010d000, nullptr, true, false, true},                           /* SnJ: no firmware */
       {0x1234, 0x354, 0x0010a100, nullptr, false, false, true},
   };
@@ -142,6 +147,15 @@ int main(int argc, char **argv) {
         c.ltr_delay != IWX_SOC_FLAGS_LTR_APPLY_DELAY_2500 || !c.low_latency_xtal || !c.tested ||
         c.pnvm != "iwlwifi-bz-b0-hr-b0.pnvm")
       std::printf("FAIL AX203 (8086:7740) transport parameters, PNVM or tested flag\n"), failures++;
+    const CardInfo be201_card = cards::select(0xA840, 0x460, 0x00112000);
+    if (!be201_card.known || be201_card.ax210 != c.ax210 || be201_card.bz != c.bz ||
+        be201_card.integrated != c.integrated || be201_card.xtal_latency != c.xtal_latency ||
+        be201_card.ltr_delay != c.ltr_delay || be201_card.low_latency_xtal != c.low_latency_xtal ||
+        be201_card.imr != c.imr || !be201_card.pnvm.empty() || be201_card.tested ||
+        be201_card.name != "Intel(R) Wi-Fi 7 BE201 320MHz") {
+      std::printf("FAIL BE201 (8086:A840) transport parameters, PNVM, tested flag or name\n");
+      failures++;
+    }
   }
   {
     const CardInfo c = cards::select(0x43F0, 0x354, 0x0010a100);
@@ -223,6 +237,17 @@ int main(int argc, char **argv) {
       failures++;
     } else {
       std::printf("ok   BE200 firmware %s advertises MLD and Smart FIFO offload\n", be200.version.c_str());
+    }
+    Firmware be201;
+    std::string be201_error;
+    if (!be201.load(std::string(argv[1]) + "\\iwlwifi-bz-b0-fm-c0-100.ucode", be201_error)) {
+      std::printf("FAIL BE201 firmware: %s\n", be201_error.c_str());
+      failures++;
+    } else if (!be201.has_capa(IWX_UCODE_TLV_CAPA_MLD_API_SUPPORT)) {
+      std::printf("FAIL BE201 firmware did not advertise MLD\n");
+      failures++;
+    } else {
+      std::printf("ok   BE201 firmware %s advertises MLD\n", be201.version.c_str());
     }
   }
 

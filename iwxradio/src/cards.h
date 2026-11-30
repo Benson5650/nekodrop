@@ -36,7 +36,8 @@ constexpr bool rf_cdb(uint32_t rf_id) { return (rf_id >> 28) & 1; }
 
 /* The PCI device IDs nekodrop binds to (the register proxy's INF lists the same). */
 constexpr uint16_t kDeviceIds[] = {0x02F0, 0x06F0, 0x34F0, 0x3DF0, 0x4DF0, 0x43F0, 0xA0F0, 0x2723,
-                                   0x2725, 0x7A70, 0x7AF0, 0x51F0, 0x51F1, 0x54F0, 0x7F70, 0x7740};
+                                   0x2725, 0x7A70, 0x7AF0, 0x51F0, 0x51F1, 0x54F0, 0x7F70, 0x7740,
+                                   0xA840};
 
 /* --family <name>: a representative device ID of each family, for a card
  * the user matched to a model by hand (Settings, "Wi-Fi card"). The keys are
@@ -75,7 +76,7 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id) {
   case 0x272B: /* iwl_gl_mac_cfg: discrete BE200 (Bz family, experimental) */
     c.ax210 = true; c.bz = true; c.integrated = false;
     c.xtal_latency = 12000; c.low_latency_xtal = true; break;
-  case 0x7740: /* iwl_bz_mac_cfg: Bz on Arrow Lake (AX203) */
+  case 0x7740: case 0xA840: /* iwl_bz_mac_cfg: integrated Bz (AX203/AX211, BE201) */
     c.ax210 = true; c.bz = true;
     c.xtal_latency = 12000; c.ltr_delay = kLtr2500; c.low_latency_xtal = true; break;
   case 0x2720: c.why = "Intel QnJ (8086:2720): its firmware (QuQnj, API 48) is not shipped upstream"; return c;
@@ -88,7 +89,7 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id) {
   const bool jf = rf == 0x105 || rf == 0x108; /* JF2, JF1: Wireless-AC 9560 class radio */
   const bool hr = rf == 0x10A || rf == 0x10C; /* HR2, HR1: Wi-Fi 6 */
   const bool gf = rf == 0x10D;                /* GF: Wi-Fi 6E */
-  const bool fm = rf == 0x112;                /* FM: Wi-Fi 7 (BE200) */
+  const bool fm = rf == 0x112;                /* FM: Wi-Fi 7 (BE200/BE201) */
   if (device == 0x2723) {
     c.firmware = "iwlwifi-cc-a0-68.ucode";
     c.name = "Intel(R) Wi-Fi 6 AX200 160MHz";
@@ -132,7 +133,23 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id) {
     } else {
       c.why = "unknown radio type " + std::to_string(rf) + " on a Gl MAC"; return c;
     }
-  } else if (c.bz) { /* Bz MAC (0x46) on the Arrow Lake AX203 (device 0x7740) */
+  } else if (c.bz) {
+    if (device == 0xA840) { /* BE201: Bz (0x46) or Bz_W (0x4B) with FM */
+      if (mac != 0x46 && mac != 0x4B) {
+        c.why = "a non-Bz MAC (" + std::to_string(mac) + ") on a Bz device ID";
+        return c;
+      }
+      if (!fm) {
+        c.why = "BE201 with RF type " + std::to_string(rf) + ", only the FM radio is ported";
+        return c;
+      }
+      /* The firmware contains its PNVM. */
+      c.firmware = "iwlwifi-bz-b0-fm-c0-100.ucode";
+      c.name = "Intel(R) Wi-Fi 7 BE201 320MHz";
+      c.tested = false;
+      c.known = true;
+      return c;
+    }
     if (mac != 0x46) {
       c.why = "a non-Bz MAC (" + std::to_string(mac) + ") on a Bz device ID";
       return c;
