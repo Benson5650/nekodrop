@@ -1082,7 +1082,88 @@ public sealed class Supervisor : IDisposable
             if (AwdldTakesHighThroughput(exe)) args = ["-c", channel.ToString(), "-H", "-M", "1500"];
             else Say("awdld does not take -H/-M (built from source?): starting without high throughput");
         }
+        if (_cfg.StableAwdlAddress)
+        {
+            if (AwdldTakesFixedAddress(exe)) args = [.. args, "-a", StableAwdlMac()];
+            else Say("awdld does not take -a (built from source?): the AWDL address changes every run");
+        }
         _awdld = Spawn(exe, args, OnAwdldLine);
+    }
+
+    /// <summary>
+    /// The AWDL address this machine keeps between runs (#142): a random one per run
+    /// changes the link-local IPv6 address, and every peer's neighbour and mDNS caches
+    /// then point at an address that no longer exists.
+    /// FNV-1a over the MachineGuid and the system volume serial, which differs per
+    /// machine and survives a reinstall of nekodrop. Locally administered and unicast,
+    /// never a real card's address. Cached: the value cannot change while running.
+    /// </summary>
+    static string StableAwdlMac()
+    {
+        if (_stableAwdlMac is { } known) return known;
+        string guid = "";
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
+            guid = key?.GetValue("MachineGuid") as string ?? "";
+        }
+        catch (Exception) { }
+        uint serial = 0;
+        try
+        {
+            if (!GetVolumeInformation(@"C:\", null, 0, out serial, out _, out _, null, 0))
+                serial = 0;
+        }
+        catch (Exception) { }
+        uint a = 2166136261, b = 2166136261;
+        foreach (char c in guid) a = (a ^ (byte)c) * 16777619;
+        for (int i = 0; i < 4; i++) b = (b ^ (byte)(serial >> (8 * i))) * 16777619;
+        string mac = $"02:{(a >> 24) & 0xff:x2}:{(a >> 16) & 0xff:x2}:{(a >> 8) & 0xff:x2}:{a & 0xff:x2}:{(b >> 24) & 0xff:x2}";
+        _stableAwdlMac = mac;
+        return mac;
+    }
+    static string? _stableAwdlMac;
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode,
+        SetLastError = true)]
+    static extern bool GetVolumeInformation(string root, System.Text.StringBuilder? label, int labelSize,
+        out uint serial, out uint maxComponent, out uint flags, System.Text.StringBuilder? fs, int fsSize);
+
+    static bool? _awdldTakesFixedAddress;
+    static readonly object _fixedAddressProbeLock = new();
+    static bool AwdldTakesFixedAddress(string exe)
+    {
+        lock (_fixedAddressProbeLock)
+        {
+            if (_awdldTakesFixedAddress is { } known) return known;
+            bool takes = true;
+            try
+            {
+                var info = new ProcessStartInfo(exe, "-a 02:00:00:00:00:00 -Z")
+                {
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+                using var probe = Process.Start(info);
+                if (probe is not null)
+                {
+                    var err = probe.StandardError.ReadToEndAsync();
+                    var outp = probe.StandardOutput.ReadToEndAsync();
+                    if (!probe.WaitForExit(2000))
+                    {
+                        try { probe.Kill(true); } catch (Exception) { }
+                    }
+                    string said = err.GetAwaiter().GetResult() + outp.GetAwaiter().GetResult();
+                    takes = !said.Contains("option -- a", StringComparison.Ordinal) &&
+                            !said.Contains("option -- Z", StringComparison.Ordinal);
+                }
+            }
+            catch (Exception) { }
+            _awdldTakesFixedAddress = takes;
+            return takes;
+        }
     }
     static bool? _awdldTakesHighThroughput;
     /* awdld warns for every frame it does not parse, several a second (issue #1):
