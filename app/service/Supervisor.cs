@@ -844,17 +844,37 @@ public sealed class Supervisor : IDisposable
         // "peers 1 | rx action 21, data 84 (15 joined) | ...": AWDL data from peers. The
         // RTL8852CE and MT7902 radios print no "rx:" line, so without this a channel move
         // (now reported by the RTL8852CE radio too, #32) never waited for a transfer to end.
+        // "data" counts mDNS and other multicast too, which a nearby iPhone keeps sending
+        // while its AWDL is up: taken as use, on demand never gave the card back (#153,
+        // #157). awdld now also prints "unicast rx N", data for us alone; only that counts
+        // as use once it shows up.
         var m = AwdldRxData.Match(line);
+        var u = AwdldUnicastRx.Match(line);
+        bool unicastKnown = u.Success && long.TryParse(u.Groups[1].Value, out var unicast) && SetUnicast(unicast);
         if (m.Success && long.TryParse(m.Groups[1].Value, out var data))
         {
-            if (data != _awdldRxData) { _lastData = DateTime.UtcNow; _lastUse = DateTime.UtcNow; }
+            if (data != _awdldRxData)
+            {
+                _lastData = DateTime.UtcNow;
+                if (!unicastKnown) _lastUse = DateTime.UtcNow;
+            }
             _awdldRxData = data;
         }
     }
 
+    /// <summary>Takes awdld's unicast count, refreshing the last use when it moved.</summary>
+    bool SetUnicast(long unicast)
+    {
+        if (unicast != _awdldUnicastRx) _lastUse = DateTime.UtcNow;
+        _awdldUnicastRx = unicast;
+        return true;
+    }
+
     static readonly System.Text.RegularExpressions.Regex AwdldRxData =
         new(@"\| rx action \d+, data (\d+)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-    long _awdldRxData = -1;
+    long _awdldRxData = -1, _awdldUnicastRx = -1;
+    static readonly System.Text.RegularExpressions.Regex AwdldUnicastRx =
+        new(@"\| unicast rx (\d+) \|", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     internal static string NormalizeRadioLine(string line)
     {

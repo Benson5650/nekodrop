@@ -60,6 +60,8 @@ cd nekodrop
 .\scripts\build-radio-rtl.ps1   # just the Realtek RTL8852CE radio (devourer), plus its offline unit tests
 ```
 
+The AWDL daemon, the AirDrop engine and the Apple ID sign-in are built from upstream sources with nekodrop's patches applied first (`scripts/patch-awdl.py`, `scripts/patch-engine.py`, `scripts/patch-appleid.py`), and the build scripts run them for you. Built straight from winawdl without `patch-awdl.py`, awdld lacks `-H`/`-M`, so the service starts it without high throughput (HE80 and MTU 1500) and logs `awdld does not take -H/-M` ([#142](https://github.com/zheznanohana/nekodrop/issues/142)).
+
 | Folder | What |
 |---|---|
 | `iwxradio/` | User-mode Intel driver (C++): firmware, AWDL monitor/inject, station, WPA2, UMAC scan |

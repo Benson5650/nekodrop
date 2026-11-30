@@ -13,12 +13,16 @@
 - **安装包开始做代码签名**：发布版的安装程序由 [SignPath Foundation](https://signpath.org) 签名（目前用测试证书，正式证书到位后切换）。以后推送版本 tag 就会自动构建、签名并发布。
 - **Apple ID 登录：等待 Apple 签发证书时断网不再导致登录失败**（[#155](https://github.com/zheznanohana/nekodrop/issues/155)）：此前在等待证书签发的这一两分钟里网络中断一下，整个登录就失败了，需要从头再来。现在取证书遇到网络错误或 Apple 服务器 5xx 时，会每 15 秒再试一次，最多再试 4 次。
 - **网卡交还 Windows 后保存的 Wi-Fi 密码丢失**（[#157](https://github.com/zheznanohana/nekodrop/issues/157)）：恢复已保存网络时，Windows 有时拒收加密保存的密码（错误 50，KEY_MISMATCH），这个网络就恢复不回来，只能重新输入密码。现在会在服务里把密码解密后重新交给 Windows，由 Windows 重新加密保存。
+- **iPhone 能看到电脑、却怎么也传不过去**（[#30](https://github.com/zheznanohana/nekodrop/issues/30)）：电脑发往 iPhone 的数据，目标 MAC 是从 iPhone 的 IPv6 本地链路地址推出来的；如果 iPhone 实际用的 AWDL MAC 跟地址对不上，这些数据就全被丢掉，表现是互相能发现，但每次连接都超时。现在会记住 iPhone 实际发包用的 MAC，回包发到那里，并在日志里记一行。
+- **按需模式下 iPhone 在旁边时网卡一直不还给 Windows**（[#153](https://github.com/zheznanohana/nekodrop/issues/153)、[#157](https://github.com/zheznanohana/nekodrop/issues/157)）：iPhone 的 AWDL 开着时会不停发 mDNS 等组播包，之前这些包被当成正在传输，空闲计时一直被重置。现在只有发给本机的数据才算传输。
 
 ### English
 
 - **The installer is now code-signed**: release installers are signed through [SignPath Foundation](https://signpath.org) (a test certificate for now, the real one once it is issued). Pushing a version tag now builds, signs and publishes the release on its own.
 - **Apple ID sign-in no longer fails over a network blip while Apple signs the certificate** ([#155](https://github.com/zheznanohana/nekodrop/issues/155)): a short drop during the minute or two of waiting used to end the sign-in, and it had to start over. Fetching the certificate now retries network errors and 5xx answers every 15 s, up to 4 more times.
 - **Saved Wi-Fi passwords lost after the card goes back to Windows** ([#157](https://github.com/zheznanohana/nekodrop/issues/157)): when restoring saved networks, Windows sometimes refused a network's protected key (error 50, KEY_MISMATCH), and the password had to be typed again. The service now decrypts the key and hands it to Windows, which encrypts it again.
+- **An iPhone that sees the PC but can't send anything** ([#30](https://github.com/zheznanohana/nekodrop/issues/30)): the destination MAC for frames to an iPhone was taken from its IPv6 link-local address, so when the AWDL MAC the iPhone actually uses didn't match it, every frame was dropped: the two found each other, but every connection timed out. The MAC each iPhone really sends from is now learned and replies go there, with one log line when it differs.
+- **On demand kept the card from Windows while an iPhone was nearby** ([#153](https://github.com/zheznanohana/nekodrop/issues/153), [#157](https://github.com/zheznanohana/nekodrop/issues/157)): an iPhone with AWDL up keeps sending mDNS and other multicast, which was taken as a transfer and kept resetting the idle timer. Only data addressed to this PC counts now.
 
 ---
 

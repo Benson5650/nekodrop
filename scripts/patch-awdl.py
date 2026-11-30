@@ -874,3 +874,191 @@ patch_once(
     '\tif (result < RX_OK) {\n',
     'owl core.c 512-entry bounded RX vector and unconditional cleanup',
 )
+
+# 11. host_frame.c & io_win.c: send to the MAC a peer actually uses (#30).
+# The Wintun adapter carries bare IPv6, so awdld has to pick each frame's
+# destination MAC itself, and winawdl takes it from the link-local address
+# (EUI-64).  An iPhone whose link-local address doesn't name its current AWDL
+# MAC (or isn't EUI-64 at all) then gets every unicast frame sent to a MAC that
+# OWL doesn't know, which OWL drops as "non-peer": mDNS (multicast) works both
+# ways, but every TCP connection to the phone times out.  The MAC each
+# link-local source really uses is learned from the frames it sends, used ahead
+# of the address, and logged once when the two differ.
+host_frame_c = root / 'awdl' / 'win' / 'host_frame.c'
+host_frame_h = root / 'awdl' / 'win' / 'host_frame.h'
+patch_once(
+    host_frame_h,
+    'host_frame_take_learned',
+    'const uint8_t *host_frame_ip6(const uint8_t *frame, int frame_len, int *packet_len);\n',
+    'const uint8_t *host_frame_ip6(const uint8_t *frame, int frame_len, int *packet_len);\n'
+    '\n'
+    '/* nekodrop (#30): host_frame_ip6 remembers the MAC each link-local source\n'
+    ' * sends from when its address names another, and host_frame_from_ip6 sends\n'
+    ' * there.  Returns 1 once for each new or changed pairing, with what it was. */\n'
+    'int host_frame_take_learned(uint8_t ip6[16], uint8_t mac[6]);\n',
+    'host_frame.h learned peer MACs',
+)
+patch_once(
+    host_frame_c,
+    'nekodrop (#30): learned peer MACs',
+    'static int mac_for_destination(const uint8_t *ip6, uint8_t *mac) {\n'
+    '\tif (ip6[0] == 0xff) {\n'
+    '\t\t/* RFC 2464: 33:33 followed by the last four address bytes. */\n'
+    '\t\tmac[0] = mac[1] = 0x33;\n'
+    '\t\tmemcpy(mac + 2, ip6 + 12, 4);\n'
+    '\t\treturn 0;\n'
+    '\t}\n',
+    '/* nekodrop (#30): learned peer MACs, for link-local sources whose address\n'
+    ' * names another MAC than the one they send from. */\n'
+    '#define LEARNED_MAX 32\n'
+    'static struct {\n'
+    '\tuint8_t ip6[16];\n'
+    '\tuint8_t mac[MAC_LEN];\n'
+    '} learned[LEARNED_MAX];\n'
+    'static int learned_count, learned_next, learned_fresh = -1;\n'
+    '\n'
+    'static int eui64_mac(const uint8_t *ip6, uint8_t *mac) {\n'
+    '\tif (ip6[11] != 0xff || ip6[12] != 0xfe)\n'
+    '\t\treturn -1;\n'
+    '\tmac[0] = ip6[8] ^ 0x02;\n'
+    '\tmac[1] = ip6[9];\n'
+    '\tmac[2] = ip6[10];\n'
+    '\tmemcpy(mac + 3, ip6 + 13, 3);\n'
+    '\treturn 0;\n'
+    '}\n'
+    '\n'
+    'static int learned_find(const uint8_t *ip6) {\n'
+    '\tfor (int i = 0; i < learned_count; i++)\n'
+    '\t\tif (memcmp(learned[i].ip6, ip6, 16) == 0)\n'
+    '\t\t\treturn i;\n'
+    '\treturn -1;\n'
+    '}\n'
+    '\n'
+    'static void learn(const uint8_t *ip6, const uint8_t *mac) {\n'
+    '\tif (memcmp(ip6, link_local_prefix, sizeof(link_local_prefix)) != 0 || (mac[0] & 1))\n'
+    '\t\treturn;\n'
+    '\tint i = learned_find(ip6);\n'
+    '\tif (i >= 0) {\n'
+    '\t\tif (memcmp(learned[i].mac, mac, MAC_LEN) != 0) {\n'
+    '\t\t\tmemcpy(learned[i].mac, mac, MAC_LEN);\n'
+    '\t\t\tlearned_fresh = i;\n'
+    '\t\t}\n'
+    '\t\treturn;\n'
+    '\t}\n'
+    '\tuint8_t named[MAC_LEN];\n'
+    '\tif (eui64_mac(ip6, named) == 0 && memcmp(named, mac, MAC_LEN) == 0)\n'
+    '\t\treturn;\n'
+    '\ti = learned_count < LEARNED_MAX ? learned_count++ : learned_next++ % LEARNED_MAX;\n'
+    '\tmemcpy(learned[i].ip6, ip6, 16);\n'
+    '\tmemcpy(learned[i].mac, mac, MAC_LEN);\n'
+    '\tlearned_fresh = i;\n'
+    '}\n'
+    '\n'
+    'int host_frame_take_learned(uint8_t ip6[16], uint8_t mac[6]) {\n'
+    '\tif (learned_fresh < 0)\n'
+    '\t\treturn 0;\n'
+    '\tmemcpy(ip6, learned[learned_fresh].ip6, 16);\n'
+    '\tmemcpy(mac, learned[learned_fresh].mac, MAC_LEN);\n'
+    '\tlearned_fresh = -1;\n'
+    '\treturn 1;\n'
+    '}\n'
+    '\n'
+    'static int mac_for_destination(const uint8_t *ip6, uint8_t *mac) {\n'
+    '\tif (ip6[0] == 0xff) {\n'
+    '\t\t/* RFC 2464: 33:33 followed by the last four address bytes. */\n'
+    '\t\tmac[0] = mac[1] = 0x33;\n'
+    '\t\tmemcpy(mac + 2, ip6 + 12, 4);\n'
+    '\t\treturn 0;\n'
+    '\t}\n'
+    '\tint known = learned_find(ip6);\n'
+    '\tif (known >= 0) {\n'
+    '\t\tmemcpy(mac, learned[known].mac, MAC_LEN);\n'
+    '\t\treturn 0;\n'
+    '\t}\n',
+    'host_frame.c learned peer MACs',
+)
+patch_once(
+    host_frame_c,
+    'learn(packet + 8, frame + MAC_LEN);',
+    '\t*packet_len = length;\n\treturn packet;\n',
+    '\t*packet_len = length;\n'
+    '\tlearn(packet + 8, frame + MAC_LEN);\n'
+    '\treturn packet;\n',
+    'host_frame.c learn from received frames',
+)
+patch_once(
+    io_win_c,
+    'host_frame_take_learned(',
+    '\tconst uint8_t *packet = host_frame_ip6(buf, len, &packet_len);\n'
+    '\tif (!host || !packet)\n'
+    '\t\treturn 0;\n',
+    '\tconst uint8_t *packet = host_frame_ip6(buf, len, &packet_len);\n'
+    '\tif (!host || !packet)\n'
+    '\t\treturn 0;\n'
+    '\tuint8_t learned_ip6[16], learned_mac[6];\n'
+    '\tif (host_frame_take_learned(learned_ip6, learned_mac))\n'
+    '\t\tlog_info("fe80::%02x%02x:%02x%02x:%02x%02x:%02x%02x sends from "\n'
+    '\t\t\t "%02x:%02x:%02x:%02x:%02x:%02x, not the MAC its address names; "\n'
+    '\t\t\t "replies go there",\n'
+    '\t\t\t learned_ip6[8], learned_ip6[9], learned_ip6[10], learned_ip6[11],\n'
+    '\t\t\t learned_ip6[12], learned_ip6[13], learned_ip6[14], learned_ip6[15],\n'
+    '\t\t\t learned_mac[0], learned_mac[1], learned_mac[2], learned_mac[3],\n'
+    '\t\t\t learned_mac[4], learned_mac[5]);\n',
+    'io_win.c log learned peer MACs',
+)
+
+# 12. io_win.c, win_internal.h & main.c: count unicast data for the host and
+# print it in the status line ("| unicast rx N").  OWL's "data" counts mDNS
+# and other multicast too, which a nearby iPhone keeps sending while its AWDL
+# is up; the service took any of it as use, so on demand the card was never
+# given back while an iPhone was around (#153, #157).
+win_internal_h = root / 'awdl' / 'win' / 'win_internal.h'
+main_c = root / 'awdl' / 'win' / 'main.c'
+patch_once(
+    win_internal_h,
+    'winawdl_unicast_rx',
+    'unsigned long long winawdl_segments_joined(void);\n',
+    'unsigned long long winawdl_segments_joined(void);\n'
+    '/* nekodrop: data frames addressed to us alone that went to the host. */\n'
+    'unsigned long long winawdl_unicast_rx(void);\n',
+    'win_internal.h unicast rx counter',
+)
+patch_once(
+    io_win_c,
+    'winawdl_unicast_rx(void)',
+    'unsigned long long winawdl_segments_joined(void) {\n'
+    '\treturn joining.joined;\n'
+    '}\n',
+    'unsigned long long winawdl_segments_joined(void) {\n'
+    '\treturn joining.joined;\n'
+    '}\n'
+    '\n'
+    'static unsigned long long unicast_rx;\n'
+    '\n'
+    'unsigned long long winawdl_unicast_rx(void) {\n'
+    '\treturn unicast_rx;\n'
+    '}\n',
+    'io_win.c unicast rx counter',
+)
+patch_once(
+    io_win_c,
+    'unicast_rx++;',
+    '\tif (host_frame_take_learned(learned_ip6, learned_mac))\n',
+    '\tif (!(buf[0] & 1))\n'
+    '\t\tunicast_rx++;\n'
+    '\tif (host_frame_take_learned(learned_ip6, learned_mac))\n',
+    'io_win.c count unicast rx',
+)
+patch_once(
+    main_c,
+    'unicast rx %llu',
+    '\tlog_info("peers %d | rx action %llu, data %llu%s | tx action %llu, data %llu | "\n'
+    '\t\t "sync tree %s",\n'
+    '\t\t awdl_peers_length(state->awdl_state.peers.peers), stats->rx_action, stats->rx_data,\n'
+    '\t\t joined, stats->tx_action, stats->tx_data, tree);\n',
+    '\tlog_info("peers %d | rx action %llu, data %llu%s | tx action %llu, data %llu | "\n'
+    '\t\t "unicast rx %llu | sync tree %s",\n'
+    '\t\t awdl_peers_length(state->awdl_state.peers.peers), stats->rx_action, stats->rx_data,\n'
+    '\t\t joined, stats->tx_action, stats->tx_data, winawdl_unicast_rx(), tree);\n',
+    'main.c print unicast rx',
+)

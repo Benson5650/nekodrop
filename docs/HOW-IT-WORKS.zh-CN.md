@@ -60,6 +60,8 @@ cd nekodrop
 .\scripts\build-radio-rtl.ps1   # 只构建 Realtek RTL8852CE radio（devourer）并跑离线单测
 ```
 
+AWDL 守护进程、AirDrop 引擎和 Apple ID 登录都是从上游源码编译的，编译前先打 nekodrop 的补丁（`scripts/patch-awdl.py`、`scripts/patch-engine.py`、`scripts/patch-appleid.py`），构建脚本会自动运行。如果不经过 `patch-awdl.py` 直接编 winawdl，awdld 没有 `-H`/`-M`，服务会不开高吞吐（HE80 和 MTU 1500）启动它，并在日志里记 `awdld does not take -H/-M`（[#142](https://github.com/zheznanohana/nekodrop/issues/142)）。
+
 | 目录 | 内容 |
 |---|---|
 | `iwxradio/` | 用户态 Intel 驱动（C++）：固件、AWDL 监听/注入、站点模式、WPA2、UMAC 扫描 |
