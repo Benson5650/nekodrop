@@ -401,6 +401,7 @@
   "set.idleTimeout": "アイドルタイムアウト On-demand idle timeout",
   "set.idleTimeout.short": "Wi-Fi カードを Windows に返す前に転送なしでリクエストモードがどのくらい待っているか(意外な AirDrop ウィークアップがカードをあまりにも長く保管するのを防ぐ)。",
   "wifi.fallback": "要求に応じて実行: {0}",
+  "wifi.unsupported.24ghzOnly": "この Wi-Fi は 2.4 GHz のみで、このカードは AirDrop と同時に使うときは 5 GHz にしか接続できません",
   "wifi.unsupported.tkipGroup": "このWi-Fi は WPA/WPA2 混合(放送用の TKIP) で、コンカルント モードはまだサポートされていません。",
   "wifi.unsupported.tkip": "このWi-Fi は TKIP のみを使用しており、コンクルレント モードはサポートされていません。",
   "wifi.unsupported.wep": "このWi-Fi は WEP またはオリジナルの WPA を使用し、コンコレント モードではサポートされていません。",
