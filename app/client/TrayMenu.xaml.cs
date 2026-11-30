@@ -96,9 +96,10 @@ public partial class TrayMenu : Window
     void BuildModes()
     {
         ModeList.Children.Clear();
+        var shown = A.QuickModes.Requested ?? A.Model.Mode;
         foreach (var (key, text) in new[] { ("concurrent", L.T("mode.concurrent.short")), ("ondemand", L.T("mode.ondemand.short")), ("off", L.T("mode.off.short")) })
         {
-            var chosen = A.Model.Mode == key;
+            var chosen = shown == key;
             var dot = new Grid { Width = 12, Height = 12, Margin = new Thickness(0, 2, 8, 0), VerticalAlignment = VerticalAlignment.Top };
             var ring = new Ellipse { StrokeThickness = 1.5 };
             ring.SetResourceReference(Shape.StrokeProperty, chosen ? "Accent" : "Text3");
@@ -118,7 +119,7 @@ public partial class TrayMenu : Window
             var b = new Button { Style = (Style)FindResource("Item"), Content = row, Margin = new Thickness(0, 0, 0, 2) };
             b.SetResourceReference(BackgroundProperty, chosen ? "AccentSubtle" : "Transparent");
             b.Tag = null;
-            b.Click += (_, _) => { A.Service.SetMode(key); Shut(); };
+            b.Click += (_, _) => { A.QuickModes.Select(key); Shut(); };
             ModeList.Children.Add(b);
         }
     }

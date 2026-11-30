@@ -3,6 +3,7 @@ using System.IO;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Threading.Channels;
 
 namespace NekoDrop;
 
@@ -10,7 +11,9 @@ namespace NekoDrop;
 public sealed class ServiceLink : IDisposable
 {
     readonly CancellationTokenSource _cts = new();
-    StreamWriter? _writer;
+    sealed record Command(string Line, TaskCompletionSource<bool>? Written);
+    volatile ChannelWriter<Command>? _outbox;
+    int _started;
 
     /// <summary>Raised on the thread pool for every "state" event.</summary>
     public event Action<JsonObject>? State;
@@ -23,7 +26,10 @@ public sealed class ServiceLink : IDisposable
     /// <summary>The latest state from the current pipe, cleared when it disconnects.</summary>
     public JsonObject? CurrentState => _currentState;
 
-    public void Start() => _ = Task.Run(Loop);
+    public void Start()
+    {
+        if (Interlocked.Exchange(ref _started, 1) == 0) _ = Task.Run(Loop);
+    }
 
     async Task Loop()
     {
@@ -33,49 +39,90 @@ public sealed class ServiceLink : IDisposable
             {
                 using var pipe = new NamedPipeClientStream(".", "nekodrop", PipeDirection.InOut, PipeOptions.Asynchronous);
                 await pipe.ConnectAsync(3000, _cts.Token);
-                var reader = new StreamReader(pipe, Encoding.UTF8);
-                _writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true };
-                Connected?.Invoke(true);
-                while (!_cts.IsCancellationRequested)
+                using var session = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+                using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
+                var queue = Channel.CreateBounded<Command>(new BoundedChannelOptions(64) { SingleReader = true });
+                var sender = WriteCommands(pipe, queue, session.Token);
+                _outbox = queue.Writer;
+                try
                 {
-                    var line = await reader.ReadLineAsync(_cts.Token);
-                    if (line is null) break;
-                    if (JsonNode.Parse(line) is not JsonObject o) continue;
-                    if ((string?)o["event"] == "state")
+                    Connected?.Invoke(true);
+                    while (await reader.ReadLineAsync(session.Token) is string line)
                     {
-                        _last = o;
-                        _currentState = o;
-                        State?.Invoke(o);
+                        if (JsonNode.Parse(line) is not JsonObject o) continue;
+                        if ((string?)o["event"] == "state")
+                        {
+                            _last = o;
+                            _currentState = o;
+                            State?.Invoke(o);
+                        }
+                        else Reply?.Invoke(o);
                     }
-                    else Reply?.Invoke(o);
+                }
+                finally
+                {
+                    _outbox = null;
+                    _currentState = null;
+                    queue.Writer.TryComplete();
+                    session.Cancel();
+                    await sender;
                 }
             }
-            catch (OperationCanceledException) { break; }
+            catch (OperationCanceledException) when (_cts.IsCancellationRequested) { break; }
             catch (Exception) { }
-            finally
-            {
-                _currentState = null;
-                _writer = null;
-            }
             Connected?.Invoke(false);
             try { await Task.Delay(2000, _cts.Token); } catch (OperationCanceledException) { break; }
         }
     }
 
-    public void Send(JsonObject command)
+    static async Task WriteCommands(NamedPipeClientStream pipe, Channel<Command> queue, CancellationToken token)
     {
-        var w = _writer;
-        if (w is null) return;
-        try { w.WriteLine(command.ToJsonString()); }
+        Command? current = null;
+        try
+        {
+            await foreach (var command in queue.Reader.ReadAllAsync(token))
+            {
+                current = command;
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(5));
+                var bytes = Encoding.UTF8.GetBytes(command.Line + "\n");
+                await pipe.WriteAsync(bytes.AsMemory(), timeout.Token);
+                command.Written?.TrySetResult(true);
+                current = null;
+            }
+        }
         catch (IOException) { }
+        catch (OperationCanceledException) { }
         catch (ObjectDisposedException) { }
+        finally
+        {
+            queue.Writer.TryComplete();
+            current?.Written?.TrySetResult(false);
+            while (queue.Reader.TryRead(out var pending)) pending.Written?.TrySetResult(false);
+            // A timed-out write can leave a partial JSON line. Reconnect with a fresh
+            // queue and interrupt the read on this connection as well.
+            pipe.Dispose();
+        }
     }
+
+    bool TrySend(JsonObject command, TaskCompletionSource<bool>? written = null) =>
+        !_cts.IsCancellationRequested && _outbox is { } writer &&
+        writer.TryWrite(new Command(command.ToJsonString(), written));
+
+    public void Send(JsonObject command) => TrySend(command);
 
     public void Wake(bool retry = false, bool fromBle = false) =>
         Send(new JsonObject { ["do"] = "wake", ["retry"] = retry, ["fromBle"] = fromBle });
     public void Touch() => Send(new JsonObject { ["do"] = "touch" });
     public void TransferDone() => Send(new JsonObject { ["do"] = "transfer-done" });
-    public void SetMode(string mode) => Send(new JsonObject { ["do"] = "mode", ["mode"] = mode });
+    public void RequestStatus() => Send(new JsonObject { ["do"] = "status" });
+    /// <summary>True once the complete mode command was written to the current pipe.</summary>
+    public Task<bool> SetModeAsync(string mode)
+    {
+        var written = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        return TrySend(new JsonObject { ["do"] = "mode", ["mode"] = mode }, written)
+            ? written.Task : Task.FromResult(false);
+    }
     public void SetFastUnlock(bool on) => Send(new JsonObject { ["do"] = "fast-unlock", ["on"] = on });
     public void SetCoexPlan(bool on) => Send(new JsonObject { ["do"] = "coex-plan", ["on"] = on });
     public void SetHighThroughput(bool on) => Send(new JsonObject { ["do"] = "high-throughput", ["on"] = on });

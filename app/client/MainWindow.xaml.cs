@@ -33,6 +33,7 @@ public partial class MainWindow : Window
         A.Model.Files.CollectionChanged += OnFiles;
         A.Model.History.CollectionChanged += OnHistory;
         A.Model.PropertyChanged += OnModel;
+        A.QuickModes.Changed += RefreshQuickMode;
         Drop += OnDrop;
         DragEnter += (_, _) => _dragAt = DateTime.UtcNow;
         DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
@@ -41,6 +42,7 @@ public partial class MainWindow : Window
             A.Model.Files.CollectionChanged -= OnFiles;
             A.Model.History.CollectionChanged -= OnHistory;
             A.Model.PropertyChanged -= OnModel;
+            A.QuickModes.Changed -= RefreshQuickMode;
             Application.Current.Deactivated -= OnAppDeactivated;
             A.WindowClosed();
         };
@@ -66,6 +68,7 @@ public partial class MainWindow : Window
         UpdateBar.Visibility = m.Update == "" ? Visibility.Collapsed : Visibility.Visible;
         UpdateText.Text = L.F(m.UpdatePreview ? "update.barPreview" : "update.bar", m.Update);
         ShowMark();
+        RefreshQuickMode();
     }
 
     /// <summary>The words and dot colour of a state (the design's status pill).</summary>
@@ -96,11 +99,23 @@ public partial class MainWindow : Window
                                : working == rules.Count ? L.F("relay.rulesCount", rules.Count)
                                : L.F("relay.rulesSome", working, rules.Count);
         }
-        ModeList.Children.Clear();
-        foreach (var (key, text) in new[] { ("concurrent", L.T("mode.concurrent.short")), ("ondemand", L.T("mode.ondemand.short")), ("off", L.T("mode.off.short")) })
-            ModeList.Children.Add(ModeChoice(key, text, A.Model.Mode == key));
-        ChannelTip.Text = A.Model.Air == "ready" ? L.F("status.on", A.Model.Channel) : Status(A.Model.Air).Label;
         StatusPopup.IsOpen = true;
+        RefreshQuickMode();
+    }
+
+    void RefreshQuickMode()
+    {
+        if (!StatusPopup.IsOpen) return;
+        var selection = A.QuickModes;
+        var m = A.Model;
+        var shown = selection.Requested ?? m.Mode;
+        QuickConcurrent.IsChecked = shown == "concurrent";
+        QuickOnDemand.IsChecked = shown == "ondemand";
+        QuickOff.IsChecked = shown == "off";
+        ChannelTip.Text = selection.ErrorKey is { } error ? L.T(error)
+            : selection.Requested != null || m.ModeChanging ? L.T("mode.switching")
+            : m.ModeNotice != "" ? m.ModeNotice
+            : m.Air == "ready" ? L.F("status.on", m.Channel) : Status(m.Air).Label;
     }
 
     void UpdateAutoAcceptUi()
@@ -123,8 +138,10 @@ public partial class MainWindow : Window
 
     void MtaRelay_Click(object sender, RoutedEventArgs e) => A.SetRelay(MtaRelayToggle.IsChecked == true);
 
-    Button ModeChoice(string key, string text, bool chosen) =>
-        Choice(text, chosen, () => { A.Service.SetMode(key); StatusPopup.IsOpen = false; });
+    void QuickMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is RadioButton { Tag: string mode }) A.QuickModes.Select(mode);
+    }
 
     // ------------------------------------------------- who can send to this PC
 

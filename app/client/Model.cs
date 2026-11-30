@@ -110,6 +110,10 @@ public sealed class AppModel : Observable
     public string Air { get => _air; set => Set(ref _air, value); }
     /// <summary>concurrent, ondemand or off.</summary>
     public string Mode { get => _mode; set => Set(ref _mode, value); }
+    bool _modeChanging;
+    public bool ModeChanging { get => _modeChanging; set => Set(ref _modeChanging, value); }
+    string _modeNotice = "";
+    public string ModeNotice { get => _modeNotice; set => Set(ref _modeNotice, value); }
     public int Channel { get => _channel; set => Set(ref _channel, value); }
     /// <summary>The network nekodrop's own Wi-Fi is on, "" if none.</summary>
     public string Ssid { get => _ssid; set => Set(ref _ssid, value); }
