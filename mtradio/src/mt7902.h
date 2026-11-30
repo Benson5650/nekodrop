@@ -61,6 +61,7 @@ public:
     bool ce = false;
     bool query = false;
     bool uni = false; /* connac2 unified command: cid is the 16-bit UNI id */
+    bool wait_nic_capability = false; /* MT7925 CHIP_CONFIG/NIC_CAPA returns a separate data event. */
   };
   static Command ext_cmd(uint8_t id) {
     Command c;

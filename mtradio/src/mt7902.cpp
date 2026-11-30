@@ -21,6 +21,8 @@
 
 #include <algorithm>
 
+#include "mt7925_nic_reply.h"
+
 using namespace mt;
 
 namespace {
@@ -527,7 +529,25 @@ bool Mt7902::mcu_send(const Command &cmd, const void *data, size_t len, bool wai
       continue;
     }
     idle = 0;
-    if (frame.size() >= mcu_rx_header_size()) {
+    if (cmd.wait_nic_capability) {
+      const auto reply = mt7925::nic_capability_reply(frame, seq);
+      switch (reply.kind) {
+      case mt7925::NicReplyKind::data:
+        frame.resize(reply.bytes);
+        if (answer) *answer = std::move(frame);
+        return true;
+      case mt7925::NicReplyKind::rejected:
+        log(format("mt7925: firmware rejected NIC_CAPA (status %08x)", reply.status));
+        return false;
+      case mt7925::NicReplyKind::malformed:
+        log("mt7925: malformed NIC_CAPA reply");
+        return false;
+      case mt7925::NicReplyKind::unrelated:
+        break; // Forward through the normal unmatched-frame path below.
+      case mt7925::NicReplyKind::ack:
+        continue; // A successful command acknowledgement carries no capabilities.
+      }
+    } else if (frame.size() >= mcu_rx_header_size()) {
       const auto *rxd = reinterpret_cast<const McuRxd *>(frame.data());
       const uint8_t rx_seq = _probe_mt7925 ? frame[offsetof(McuRxd, seq) + mt7925::kRxHeaderExtra]
                                          : rxd->seq;
@@ -780,8 +800,10 @@ bool Mt7902::query_capabilities(std::string &error) { /* mt7921_mcu_get_nic_capa
   if (_probe_mt7925) {
     const uint16_t req[] = {0, 0, mt7925::kNicCapabilityTag, 4};
     std::vector<uint8_t> response;
-    if (!mcu_send(uni_cmd(mt7925::kChipConfig), req, sizeof(req), true, &response)) {
-      error = "no answer to MT7925 UNI CHIP_CONFIG NIC_CAPA";
+    Command cmd = uni_cmd(mt7925::kChipConfig);
+    cmd.wait_nic_capability = true;
+    if (!mcu_send(cmd, req, sizeof(req), true, &response)) {
+      error = "MT7925 UNI CHIP_CONFIG NIC_CAPA request failed";
       return false;
     }
     size_t at = mcu_rx_header_size();
