@@ -883,6 +883,7 @@ void WifiStation::handle_mgmt(const RxFrame &in) {
     }
   } else if (sub == 0xd0 && f.len >= 33 && f.data[24] == 3 && f.data[25] == 1) {
     /* ADDBA Response from the AP to our TX Block Ack request (TID 0). */
+    _ap_ba_answers++;
     awdl::AddbaAnswer ans;
     if (!awdl::parse_addba_answer(f.data, f.len, _addr.data(), &ans)) {
       _log("station: malformed ADDBA response (len " + std::to_string(f.len) + ")");
@@ -912,6 +913,7 @@ void WifiStation::handle_mgmt(const RxFrame &in) {
     /* Block Ack request from the AP: firmware session + answer. */
     awdl::AddbaRequest r;
     if (!awdl::parse_addba_request(f.data, f.len, _addr.data(), &r)) return;
+    _ap_ba_requests++;
     std::vector<uint8_t> a(awdl::kAddbaResponseLength);
     awdl::build_addba_response(a.data(), r, _addr.data(), ++_mgmt_seq);
     const unsigned tid = r.tid & 7;
@@ -954,6 +956,7 @@ bool WifiStation::take_addba(std::vector<uint8_t> &answer) {
   if (_addba_answers.empty()) return false;
   answer = std::move(_addba_answers.front());
   _addba_answers.pop_front();
+  _our_ba_answers++;
   return true;
 }
 
@@ -1680,7 +1683,9 @@ void WifiStation::tick(uint64_t now_us) {
       if (_tx_ba_state == TxBaState::Asking && (!_tx_ba_last_ask || now_us - _tx_ba_last_ask > 1000000)) {
         if (++_tx_ba_tries > 3) {
           _tx_ba_state = TxBaState::Failed;
-          _log("station: TX Block Ack on TID 0 timed out; sending unaggregated");
+          _log("station: TX Block Ack on TID 0 timed out; sending unaggregated (the access point sent " +
+               std::to_string(_ap_ba_requests) + " request(s) and " + std::to_string(_ap_ba_answers) +
+               " answer(s); we sent " + std::to_string(_our_ba_answers) + " action frame(s))");
         } else {
           _tx_ba_last_ask = now_us;
           std::vector<uint8_t> req(awdl::kAddbaResponseLength);
