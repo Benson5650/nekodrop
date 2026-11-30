@@ -1,0 +1,61 @@
+# Apple ID 与仅限联系人（实验性）
+
+简体中文 · [English](Apple-ID-Contacts-Only-en)
+
+## 为什么需要这个
+
+默认情况下，这台电脑在 AirDrop 里是一个“陌生设备”。这意味着：
+
+- iPhone 只有在 AirDrop 设为 **所有人（10 分钟）** 时才能看到这台电脑；
+- 开了 **仅限联系人** 的 iPhone 看不到这台电脑，也不接收你发的文件。
+
+苹果设备判断“是不是联系人”，靠的是一张由 Apple 签发的 AirDrop 证书。Mac 登录 Apple ID 后就有这张证书。nekodrop 可以帮这台电脑也拿到一张，**让它像你的 Mac 一样**：
+
+- 在你自己的 iPhone 上，电脑像你的 Mac 一样出现；
+- 对方 iPhone 开了「仅限联系人」时，只要它的通讯录里有你 Apple ID 的邮箱或手机号，也能看到这台电脑。
+
+不用这个功能也完全可以正常用 AirDrop，只是每次要让对方把 AirDrop 设为「所有人（10 分钟）」。
+
+## 打开方式
+
+1. 设置 → **Apple ID**，打开顶部的 **Apple ID 与仅限联系人**（实验性）开关。
+2. 在「谁可以给我发送」里选 **仅限联系人**。
+3. 用下面两种方式之一获得「AirDrop 身份」。
+
+之后也可以直接点主面板左上角的 AirDrop 标志，在 **接收关闭 / 仅限联系人 / 所有人** 之间切换。
+
+## 方式一：用 Apple ID 登录
+
+点 **用 Apple ID 登录…**，输入 Apple ID（邮箱或手机号）和密码，再输入发到你苹果设备或手机上的 6 位验证码。
+
+- nekodrop 会像 Mac 一样向 Apple 申请 AirDrop 证书，之后自动续期，并读取你的 iCloud 通讯录。
+- **第一次登录**会从 Apple 下载 iCloud for Windows 的一个组件（约 160 MB，只下载一次，不会安装 iCloud），需要几分钟。
+- **密码只用一次、不保存**；登录会话用 Windows 加密保存在本机。Apple ID 和密码只发给 Apple。
+- 登录部分基于 WirDrop（MIT）。
+
+### 登录失败常见原因
+
+| 提示 / 现象 | 原因和办法 |
+|---|---|
+| 提到 **高级数据保护（ADP）** 或 FIDO / 硬件安全密钥（错误 `-22410`） | Apple 的传统登录协议在这种账号上会直接拒绝。请改用「从 Mac 导入」（[#98](https://github.com/zheznanohana/nekodrop/issues/98)；安全密钥支持见 [#89](https://github.com/zheznanohana/nekodrop/issues/89)） |
+| 「Apple 不接受这个账号用 iCloud for Windows 7.21 的组件登录」 | 这是目前的已知限制。暂时可以用「从 Mac 导入证书」，或者把接收设为「所有人」 |
+| 「AOSKit.dll 被换成了新版 iCloud 的 64 位文件」 | 删除 `%LOCALAPPDATA%\WirDrop\icloud` 文件夹后重新登录，会自动重新下载 |
+| 等待证书时网络断了一下，登录失败 | v2.4.6 起会自动每 15 秒重试，最多再试 4 次（[#155](https://github.com/zheznanohana/nekodrop/issues/155)） |
+| 其他失败 | 设置 → Apple ID → **导出登录日志…**，日志已脱敏，附到 issue 里（见 [反馈问题](Diagnostics-and-Feedback)） |
+
+## 方式二：从 Mac 导入证书
+
+适合有一台登录了你 Apple ID 的 Mac 的用户，或者 Apple ID 登录走不通的时候。
+
+1. 在 Mac 上用 seemoo-lab 的 [airdrop-keychain-extractor](https://github.com/seemoo-lab/airdrop-keychain-extractor) 导出 `certificate.pem`、`key.pem`、`validation_record.cms`（需要临时部分关闭 SIP）。
+2. 在 nekodrop 里点 **从 Mac 导入证书…**，选中这三个文件所在的文件夹。`key.pem` 有密码的话会提示你输入。
+3. 再点 **导入通讯录（.vcf）…**，导入你的通讯录。
+4. 证书过期后需要重新导出。
+
+## 需要知道的限制
+
+- 这是**实验性功能**。维护者在 2.1.0 上真机确认可用。
+- 接收端的「仅限联系人」过滤只读对方的确认记录、不校验 Apple 签名，**只是过滤，不是身份证明**。
+- 「自动同意接收」里的 **仅限联系人** 档位（自己的设备和通讯录里的人免询问）也需要先有身份。
+- 想删除身份：设置 → Apple ID → **退出 / 删除身份**，之后只能用「所有人」。
+- 关闭顶部的实验性开关时，只用「所有人」，已有的身份保留但不使用。

@@ -6,7 +6,7 @@ English · [简体中文](CARDS.zh-CN.md) · [Back to README](../README.en.md)
 
 nekodrop talks to the Wi-Fi chip directly through modular backends (`CardCatalog` + `radio_backend.h`), one user-mode radio per card family:
 
-- **Intel** 22000 / AX210 families and the experimental **BE200** (`nekodrop-radio.exe`, ported from [ForbiddenItlwm](https://github.com/retropineaple/ForbiddenItlwm)'s `hal_iwx`): Concurrent or on demand.
+- **Intel** 22000 / AX210 families and the experimental **BE200** (`nekodrop-radio.exe`, ported from [ForbiddenItlwm](https://github.com/retropineaple/ForbiddenItlwm)'s `hal_iwx`): Concurrent or on demand (BE200: on demand only for now).
 - **Realtek RTL8852CE** (`nekodrop-radio-rtl.exe`, built from [winawdl](https://github.com/raph559/winawdl)/[devourer](https://github.com/raph559/devourer)): on demand.
 - **MediaTek MT7902 / MT7925** (`nekodrop-radio-mt.exe`) and **MT7921 / MT7922** (`nekodrop-radio-mtk.exe`), user-mode ports of Linux mt76: Concurrent (5 GHz) or on demand.
 
@@ -25,10 +25,10 @@ Quick summary of currently active cards:
 | Intel Wi-Fi 6E AX211 (CNVi, 12th gen+) | `8086:` `7AF0` `7A70` `51F0` `51F1` `54F0` `7F70` | `so-a0-gf-a0-68` + PNVM (`iwx`, Concurrent & On-Demand) | ✅ two-way AirDrop in user reports ([#9](../../../issues/9), [#29](../../../issues/29)); iPhones list the PC since 0.1.31 ([#24](../../../issues/24)) |
 | Intel Wi-Fi 6E AX411 / Killer AX1690 (CNVi) | same IDs as AX211 | `so-a0-gf4-a0-68` + PNVM (`iwx`, Concurrent & On-Demand) | ✅ works in a user report ([#37](../../../issues/37)) |
 | Intel Wi-Fi 6 AX203 / 9560 on So | same IDs as AX211 | `so-a0-hr/jf-b0-68` (`iwx`, Concurrent & On-Demand) | ⚠️ untested |
-| **Intel Wi-Fi 6 AX203** on Arrow Lake (CNVi) | `8086:7740` | linux-firmware `bz-b0-hr-b0-100` + PNVM (`iwx` Bz/MLD path, Concurrent & On-Demand) | ✅ tested on hardware: Mac ↔ PC AirDrop both ways, Mac sees the PC as an AirDrop peer |
+| **Intel Wi-Fi 6 AX203** on Arrow Lake (CNVi) | `8086:7740` | linux-firmware `bz-b0-hr-b0-100` + PNVM (`iwx` Bz/MLD path, On-Demand only for now) | ✅ tested on hardware: Mac ↔ PC AirDrop both ways, Mac sees the PC as an AirDrop peer |
 | **Realtek RTL8852CE** | `10EC:C852` | embedded (`devourer`, On-Demand only) | ✅ built in; two-way AirDrop confirmed in user reports up to **~24.5 MB/s** ([#61](../../../issues/61)) |
 | Intel SnJ `2726`, QnJ `2720`, Meteor Lake `7E40`/`2729` | `8086:` | not shipped upstream | ❌ |
-| **Intel Wi-Fi 7 BE200** (discrete) | `8086:272B` | linux-firmware `gl-c0-fm-c0-100` (`iwx` Bz/MLD path, Concurrent & On-Demand) | 🧪 experimental, built in; bring-up hardening + dual-LMAC diagnostics in `v2.2.9` ([#53](../../../issues/53), [docs/BE200.md](BE200.md)) |
+| **Intel Wi-Fi 7 BE200** (discrete) | `8086:272B` | linux-firmware `gl-c0-fm-c0-100` (`iwx` Bz/MLD path, On-Demand only for now) | 🧪 experimental, built in; bring-up hardening + dual-LMAC diagnostics in `v2.2.9` ([#53](../../../issues/53), [docs/BE200.md](BE200.md)) |
 | Intel BE201 / BE211 (Wi-Fi 7, CNVi) | `8086:` `A840` | needs CNVi hardware | ❌ |
 | **MediaTek MT7902** | `14C3:7902` | linux-firmware `WIFI_RAM_CODE_MT7902_1` (`mt76` port, Concurrent (5 GHz Wi-Fi) & On-Demand) | ✅ built in; AirDrop both ways (~15 MB/s receive, ~5 MB/s send) and Concurrent tested on hardware ([#34](../../../pull/34), [#47](../../../pull/47)) |
 | **MediaTek MT7925** | `14C3:7925` | linux-firmware `WIFI_RAM_CODE_MT7925_1_1` (`mtradio --mt7925`, Concurrent (5 GHz Wi-Fi) & On-Demand) | ✅ built in; two-way AirDrop (~37.5 MB/s send / 52.5 MB/s peak with HE80 + MTU 1500, ~27.5 MB/s receive) and 5 GHz Concurrent tested on hardware (`SUBSYS_60001A3B`, [docs/MT7925.md](MT7925.md)) |

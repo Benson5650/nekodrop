@@ -1,0 +1,65 @@
+# 反馈问题与诊断报告
+
+简体中文 · [English](Diagnostics-and-Feedback-en)
+
+nekodrop 要支持很多开发者手上没有的网卡，**日志是修问题的唯一依据**。提 issue 时请务必附上诊断报告，没有报告的问题通常很难定位。
+
+## 第一步：生成诊断报告
+
+任选一个入口：
+
+- 开始菜单 → **nekodrop - diagnostic report**
+- 托盘图标右键 → **生成诊断报告…**
+- 主面板底部的 **诊断报告**
+
+会弹出管理员权限提示，请点“是”（日志和驱动状态只有管理员能读）。
+
+完成后**桌面上会出现两个文件**，报告会用记事本打开：
+
+| 文件 | 内容 | 怎么用 |
+|---|---|---|
+| `nekodrop-report-<时间>.md` | 摘要：nekodrop 和 Windows 版本、网卡与驱动、最近一次 radio 启动的逐步检查、网络与蓝牙信息、发现设备的时间线、关键日志行 | **已经复制到剪贴板，直接粘贴到 issue 里** |
+| `nekodrop-logs-<时间>.txt` | 完整日志 | **拖进 issue 作为附件** |
+
+### 报告里的隐私
+
+Wi-Fi 名称（SSID）、MAC 地址、内网 IP、用户名和电脑名都会被替换成 `<SSID-1>`、`<MAC-2>` 这样的占位符。报告只在你的电脑上生成，nekodrop 不会上传任何东西。**发出前请自己再看一眼。**
+
+### 没装 nekodrop，或者装的版本很老
+
+下载 [`installer/report.ps1`](https://github.com/zheznanohana/nekodrop/blob/main/installer/report.ps1)，在命令提示符里运行：
+
+```
+powershell -ExecutionPolicy Bypass -File report.ps1
+```
+
+不装 nekodrop 也能用它查看自己的网卡型号和能否支持。
+
+## 第二步：提 issue
+
+1. 打开 <https://github.com/zheznanohana/nekodrop/issues>，先**搜一下**有没有人报过同样的问题。有的话在原 issue 下补充你的报告即可。
+2. 没有的话点 **New issue → 问题反馈 / Bug report**，按模板填写：
+   - **nekodrop 版本**：设置 → 关于与更新 里能看到；
+   - **网卡**：从下拉列表选，没有就选“其他”；
+   - **发生了什么**：你做了什么、看到了什么提示、期望是什么。越具体越好，比如“同时模式、路由器 5 GHz、iPhone 15 iOS 18，iPhone 发给电脑正常，电脑发给 iPhone 卡在 30%”；
+   - **诊断报告**：粘贴剪贴板里的报告，再把 `nekodrop-logs-*.txt` 拖进来。
+3. 最好在问题刚发生后马上生成报告，这样日志里正好有出问题的那一段。
+
+## 其他可能有用的日志
+
+| 场景 | 怎么拿 |
+|---|---|
+| Apple ID 登录失败 | 设置 → Apple ID → **导出登录日志…**（已脱敏） |
+| 安卓手机找不到（互传联盟） | 设置 → 互传与中继 → **扫描并导出互传诊断…**（已脱敏） |
+| 一键还原失败 | `C:\ProgramData\nekodrop\restore.log` |
+| 安装失败 | `C:\ProgramData\nekodrop\install.log` |
+
+一般情况下诊断报告已经自动收录了服务、radio、AirDrop 引擎、安装和还原的日志，不需要手动去找。
+
+## 关于“请支持我的网卡”
+
+单纯要求支持新网卡、不附代码的 issue 会被直接关闭。原因是每种芯片都要单独移植驱动，开发者只能适配手上有的网卡。如果你愿意自己动手，见 [适配新网卡](https://github.com/zheznanohana/nekodrop/blob/main/docs/CARDS.zh-CN.md#适配新网卡)。
+
+## 其他交流渠道
+
+- 用户 QQ 群：**1137780084**（交流和反馈真机测试结果）

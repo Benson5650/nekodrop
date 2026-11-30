@@ -70,7 +70,7 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 | 厂商 | 后端 | 型号 | 联网模式 | 状态 |
 |---|---|---|---|---|
 | **Intel** | `iwxradio` | AX201 · AX200 · AX210 · AX211 · AX203 (Arrow Lake) · AX411 / Killer AX1690 · 9560 · 9462 | 同时连 Wi-Fi / 按需 | ✅ **实测可用**（AX201 作者实测，AX200 / AX210 / AX211 / AX203 等为社区实测） |
-| **Intel** | `iwxradio` | BE200（Wi-Fi 7，MLD） | 同时连 Wi-Fi / 按需 | 🧪 实验性 |
+| **Intel** | `iwxradio` | BE200（Wi-Fi 7，MLD） | 按需（暂不支持同时连 Wi-Fi） | 🧪 实验性 |
 | **MediaTek / AMD** | `mtradio` | MT7902 · MT7925 | 5 GHz 同时连 Wi-Fi / 按需 | ✅ 双向实测可用 |
 | **MediaTek / AMD** | `mtkradio` | MT7922 / AMD RZ616 | 5 GHz 同时连 Wi-Fi（实验性）/ 按需 | ✅ 双向实测可用 |
 | **MediaTek / AMD** | `mtkradio` | MT7921 / AMD RZ608 | 按需接管 | 🧪 实验性 |

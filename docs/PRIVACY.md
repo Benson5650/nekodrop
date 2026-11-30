@@ -17,7 +17,7 @@
 | Wi-Fi web sign-in | You click **Open sign-in page** in the Wi-Fi window | Your browser opens `http://www.msftconnecttest.com/redirect` | An HTTP request from your browser that the network can redirect to its sign-in page |
 | Wi-Fi | Concurrent mode | The Wi-Fi network you choose | Normal network traffic |
 
-The **diagnostic report** (Start menu → *nekodrop - report*) is made on your PC and is never uploaded by nekodrop. It replaces SSIDs, MAC and IP addresses and user/computer names with placeholders; you decide whether to post it.
+The **diagnostic report** (Start menu → *nekodrop - diagnostic report*) is made on your PC and is never uploaded by nekodrop. It replaces SSIDs, MAC and IP addresses and user/computer names with placeholders; you decide whether to post it.
 
 Logs stay on your PC (`C:\ProgramData\nekodrop`, `%LocalAppData%\nekodrop`). Uninstalling removes nekodrop and restores Windows' own Wi-Fi driver.
 
@@ -34,6 +34,6 @@ Logs stay on your PC (`C:\ProgramData\nekodrop`, `%LocalAppData%\nekodrop`). Uni
 | Wi-Fi 网页登录 | 你在 Wi-Fi 窗口点击 **打开登录页** 时 | 浏览器打开 `http://www.msftconnecttest.com/redirect` | 浏览器发出 HTTP 请求，所在网络可将它重定向到登录页面 |
 | Wi-Fi | 同时连 Wi-Fi（Concurrent）模式 | 你选择连接的 Wi-Fi 网络 | 正常的上网流量 |
 
-**诊断报告**（开始菜单 → *nekodrop - report*）在本机生成，nekodrop 不会上传。SSID、MAC、IP 地址和用户名、计算机名都会替换成占位符，是否发布由你决定。
+**诊断报告**（开始菜单 → *nekodrop - diagnostic report*）在本机生成，nekodrop 不会上传。SSID、MAC、IP 地址和用户名、计算机名都会替换成占位符，是否发布由你决定。
 
 日志只保存在本机（`C:\ProgramData\nekodrop`、`%LocalAppData%\nekodrop`）。卸载会移除 nekodrop 并恢复 Windows 自带的 Wi-Fi 驱动。

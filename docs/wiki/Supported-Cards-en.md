@@ -1,0 +1,73 @@
+# Supported cards
+
+[简体中文](Supported-Cards) · English
+
+nekodrop isn't an ordinary app: it drives the Wi-Fi chip directly, so **only cards that have been specifically ported work**. It is never "just add a device ID"; each chip family needs its own driver port.
+
+## Finding out which card you have
+
+- Open **Device Manager → Network adapters** and look for the entry with Wi-Fi or Wireless in its name.
+- The installer checks for you: if there is no supported Wi-Fi card, it refuses to install and lists the cards it found and why.
+- Without installing nekodrop, you can download [`installer/report.ps1`](https://github.com/zheznanohana/nekodrop/blob/main/installer/report.ps1) and run `powershell -ExecutionPolicy Bypass -File report.ps1`. It lists every Wi-Fi card's PCI ID and whether nekodrop can run on it.
+
+## Support list
+
+For what "Concurrent" and "On demand" mean, see [Modes](Modes-Concurrent-vs-On-Demand-en). In short:
+
+- **Concurrent**: one card does Wi-Fi internet and AirDrop at once. Windows' Wi-Fi icon disappears and your internet goes through nekodrop.
+- **On demand**: Windows keeps Wi-Fi as usual; nekodrop borrows the card only while AirDrop is in use, and Wi-Fi drops while it does.
+
+### Intel (radio driver: `iwxradio`)
+
+| Card | Modes | 2.4 GHz in Concurrent? | Status |
+|---|---|---|---|
+| AX201, and 9560 / 9462 / 9461 on the same platform (Qu/QuZ) | Concurrent / On demand | ✅ Yes | ✅ AX201 tested by the author; 9560 tested by a user ([#45](https://github.com/zheznanohana/nekodrop/issues/45)) |
+| AX200 | Concurrent / On demand | ✅ Yes | ✅ User-tested ([#1](https://github.com/zheznanohana/nekodrop/issues/1), [#4](https://github.com/zheznanohana/nekodrop/issues/4)) |
+| AX210 | Concurrent / On demand | ✅ Yes | ✅ User-tested ([#14](https://github.com/zheznanohana/nekodrop/issues/14), [#18](https://github.com/zheznanohana/nekodrop/issues/18)) |
+| AX211 | Concurrent / On demand | ✅ Yes | ✅ User-tested ([#29](https://github.com/zheznanohana/nekodrop/issues/29)); much faster PC → iPhone since v2.4.1 |
+| AX411 / Killer AX1690 | Concurrent / On demand | ✅ Yes | ✅ User-tested ([#37](https://github.com/zheznanohana/nekodrop/issues/37)) |
+| AX203 (Arrow Lake, `8086:7740`); AX211 on the same ID | Concurrent / On demand | ✅ Yes | 🧪 Experimental; AX203 run on real hardware, AX211 on Arrow Lake added in v2.4.5 ([#30](https://github.com/zheznanohana/nekodrop/issues/30)) |
+| BE200 (Wi-Fi 7, `8086:272B`) | **On demand only** | — | 🧪 Experimental. Concurrent crashes its firmware, so until that's fixed, choosing Concurrent runs on demand ([#153](https://github.com/zheznanohana/nekodrop/issues/153)) |
+
+### MediaTek / AMD
+
+| Card | Radio driver | Modes | 2.4 GHz in Concurrent? | Status |
+|---|---|---|---|---|
+| MT7902 | `mtradio` | Concurrent / On demand | ❌ **5 GHz only** | ✅ Two-way AirDrop and Concurrent Wi-Fi tested by the author |
+| MT7925 | `mtradio` | Concurrent / On demand | ❌ **5 GHz only** | ✅ Two-way AirDrop and 5 GHz Concurrent Wi-Fi tested on hardware |
+| MT7922 / AMD RZ616 | `mtkradio` | Concurrent (experimental) / On demand | ❌ **5 GHz only** | ✅ Two-way AirDrop tested ([#40](https://github.com/zheznanohana/nekodrop/pull/40)); Concurrent is still experimental |
+| MT7921 / AMD RZ608 | `mtkradio` | **On demand only** | — | 🧪 Experimental, not yet verified on hardware; Concurrent once caused a blue screen on every boot, so only On demand is allowed for now ([#72](https://github.com/zheznanohana/nekodrop/issues/72)) |
+
+### Realtek
+
+| Card | Radio driver | Modes | Status |
+|---|---|---|---|
+| RTL8852CE | `nekodrop-radio-rtl` (based on winawdl / devourer) | **On demand only** | ✅ Two-way AirDrop user-tested, peak about 24.5 MB/s ([#61](https://github.com/zheznanohana/nekodrop/issues/61)) |
+
+## What the table terms mean
+
+**"On demand only"** — this card's radio driver can do AirDrop but can't also stay connected to your router. If you pick "Wi-Fi and AirDrop together" in Settings, nekodrop still runs it as "Take the card when sharing". That's not a fault.
+
+**"5 GHz only"** — under nekodrop's driver, these MediaTek cards can't get frames that need an acknowledgement out on 2.4 GHz, and every frame to a router needs one. So in Concurrent mode they can only join a router's 5 GHz band.
+
+- If your router uses the same name for 2.4 GHz and 5 GHz, nekodrop joins the 5 GHz one automatically.
+- If your Wi-Fi is **2.4 GHz only**, Concurrent mode can't connect. From v2.4.7, nekodrop says "Running on demand: This Wi-Fi is 2.4 GHz only, and this card joins only 5 GHz beside AirDrop", give the card back to Windows and run on demand ([#162](https://github.com/zheznanohana/nekodrop/issues/162)). Fix: turn on your router's 5 GHz band, or just use On demand.
+- On demand is not affected: everyday internet uses the vendor's Windows driver, and 2.4 GHz works normally.
+
+## Cards that don't work
+
+These don't work today. Plain "please support my card" issues are closed (see [Supporting a new card](https://github.com/zheznanohana/nekodrop/blob/main/docs/CARDS.md#supporting-a-new-card)):
+
+- **Qualcomm** (WCN6855 / QCNFA765 / WCN7850 and others): not feasible as a user-mode driver today.
+- **Broadcom** (including Broadcom cards in Apple computers): AWDL lives in closed firmware with no open implementation.
+- **Intel Wi-Fi 7 CNVi cards** (BE201 / BE211, Panther Lake `8086:E440`, which Windows may show as "AX211"), Meteor Lake `8086:7E40`, the old Intel 9260, and 9560 on 8th/9th-gen platforms (`9DF0` / `A370`).
+- **Other Realtek** (RTL8852BE, RTL8851BE, RTL8922AE, …) and **other MediaTek** (such as MT7927).
+- **USB Wi-Fi adapters and wired Ethernet**: nekodrop uses the PC's built-in PCIe / CNVi Wi-Fi card; a wired adapter can't run AirDrop ([#144](https://github.com/zheznanohana/nekodrop/issues/144)).
+
+If you have an unsupported card and want to port it yourself, see the [guide to adding a card](https://github.com/zheznanohana/nekodrop/blob/main/docs/ADDING-A-CARD.md) and open a PR (with a diagnostic report showing two-way AirDrop on real hardware).
+
+## If your card isn't detected
+
+Cards are recognized by PCI ID. If yours belongs to a family above but isn't detected, go to **Settings → Card & advanced → Wi-Fi card**, choose the card and its model, and click **Use this model**. A wrong model may keep AirDrop from starting; choose **Automatic** to undo.
+
+Full PCI ID and firmware lists: [Card compatibility](https://github.com/zheznanohana/nekodrop/blob/main/docs/COMPATIBILITY.md) and [Card status](https://github.com/zheznanohana/nekodrop/blob/main/docs/CARDS.md) in the repository.

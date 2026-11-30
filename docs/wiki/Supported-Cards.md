@@ -1,0 +1,73 @@
+# 支持的网卡
+
+简体中文 · [English](Supported-Cards-en)
+
+nekodrop 不是普通的 App，它要直接驱动网卡芯片，所以**只有专门适配过的网卡才能用**。不是“加个设备 ID 就行”，每个芯片家族都要单独移植一套驱动。
+
+## 怎么看自己是什么网卡
+
+- 打开 **设备管理器 → 网络适配器**，找名字里带 Wi-Fi / Wireless 的那一项。
+- 安装程序会自动检查：如果没有受支持的无线网卡，它会拒绝安装，并列出它找到的网卡和原因。
+- 不想先装 nekodrop，也可以下载 [`installer/report.ps1`](https://github.com/zheznanohana/nekodrop/blob/main/installer/report.ps1)，运行 `powershell -ExecutionPolicy Bypass -File report.ps1`，它会列出每块无线网卡的 PCI ID 以及 nekodrop 能不能在上面运行。
+
+## 支持列表
+
+“同时”和“按需”是什么意思，见 [两种模式](Modes-Concurrent-vs-On-Demand)。简单说：
+
+- **同时**：一张网卡同时上网 + AirDrop，Windows 的 Wi-Fi 图标会消失，上网改走 nekodrop。
+- **按需**：平时 Windows 照常上网，只在收发 AirDrop 时临时借用网卡，借用期间会断网。
+
+### Intel（驱动程序：`iwxradio`）
+
+| 网卡 | 可用模式 | 同时模式能连 2.4 GHz 吗 | 状态 |
+|---|---|---|---|
+| AX201，以及同平台的 9560 / 9462 / 9461（Qu/QuZ） | 同时 / 按需 | ✅ 能 | ✅ AX201 作者实测；9560 用户实测（[#45](https://github.com/zheznanohana/nekodrop/issues/45)） |
+| AX200 | 同时 / 按需 | ✅ 能 | ✅ 用户实测（[#1](https://github.com/zheznanohana/nekodrop/issues/1)、[#4](https://github.com/zheznanohana/nekodrop/issues/4)） |
+| AX210 | 同时 / 按需 | ✅ 能 | ✅ 用户实测（[#14](https://github.com/zheznanohana/nekodrop/issues/14)、[#18](https://github.com/zheznanohana/nekodrop/issues/18)） |
+| AX211 | 同时 / 按需 | ✅ 能 | ✅ 用户实测（[#29](https://github.com/zheznanohana/nekodrop/issues/29)）；v2.4.1 起发往 iPhone 大幅提速 |
+| AX411 / Killer AX1690 | 同时 / 按需 | ✅ 能 | ✅ 用户实测（[#37](https://github.com/zheznanohana/nekodrop/issues/37)） |
+| AX203（Arrow Lake，`8086:7740`）；同一 ID 上的 AX211 | 同时 / 按需 | ✅ 能 | 🧪 实验性；AX203 已真机测过，Arrow Lake 上的 AX211 从 v2.4.5 起支持（[#30](https://github.com/zheznanohana/nekodrop/issues/30)） |
+| BE200（Wi-Fi 7，`8086:272B`） | **只有按需** | — | 🧪 实验性。同时模式会让固件崩溃，修好之前选“同时”也按需工作（[#153](https://github.com/zheznanohana/nekodrop/issues/153)） |
+
+### MediaTek / AMD
+
+| 网卡 | 驱动程序 | 可用模式 | 同时模式能连 2.4 GHz 吗 | 状态 |
+|---|---|---|---|---|
+| MT7902 | `mtradio` | 同时 / 按需 | ❌ **只能连 5 GHz** | ✅ 作者实测双向 AirDrop 与同时上网 |
+| MT7925 | `mtradio` | 同时 / 按需 | ❌ **只能连 5 GHz** | ✅ 真机实测双向 AirDrop 与 5 GHz 同时上网 |
+| MT7922 / AMD RZ616 | `mtkradio` | 同时（实验性）/ 按需 | ❌ **只能连 5 GHz** | ✅ 双向 AirDrop 实测（[#40](https://github.com/zheznanohana/nekodrop/pull/40)）；同时模式仍是实验性 |
+| MT7921 / AMD RZ608 | `mtkradio` | **只有按需** | — | 🧪 实验性，尚未真机验证；同时模式曾导致重启后蓝屏，所以暂时只允许按需（[#72](https://github.com/zheznanohana/nekodrop/issues/72)） |
+
+### Realtek
+
+| 网卡 | 驱动程序 | 可用模式 | 状态 |
+|---|---|---|---|
+| RTL8852CE | `nekodrop-radio-rtl`（基于 winawdl / devourer） | **只有按需** | ✅ 用户实测双向可用，峰值约 24.5 MB/s（[#61](https://github.com/zheznanohana/nekodrop/issues/61)） |
+
+## 表格里的几个关键词
+
+**“只有按需”是什么意思？** 这张卡的驱动程序只会 AirDrop，不会同时连路由器。你在设置里选“同时上网和传文件”，nekodrop 也会自动按“传文件时临时接管网卡”的方式运行。这不是故障。
+
+**“只能连 5 GHz”是什么意思？** MediaTek 这几张卡在 nekodrop 的驱动下，2.4 GHz 上需要对方确认的帧发不出去，而连路由器的每一帧都需要确认，所以同时模式只能连路由器的 5 GHz。
+
+- 如果你的路由器是双频同名（2.4G 和 5G 用同一个名字），nekodrop 会自动连 5 GHz 那个。
+- 如果你家 Wi-Fi **只有 2.4 GHz**，同时模式就连不上。v2.4.7 起会提示「已改用按需：当前 Wi-Fi 只有 2.4 GHz，这张网卡同时连 Wi-Fi 时只能连 5 GHz」，并把网卡还给 Windows，改按需运行（[#162](https://github.com/zheznanohana/nekodrop/issues/162)）。解决办法：打开路由器的 5 GHz，或者直接用按需模式。
+- 按需模式不受影响：平时上网用的是 Windows 原厂驱动，2.4 GHz 照常可用。
+
+## 不支持的网卡
+
+下面这些目前不能用，提单纯的“求支持”issue 会被关闭（见 [适配新网卡](https://github.com/zheznanohana/nekodrop/blob/main/docs/CARDS.zh-CN.md#适配新网卡)）：
+
+- **高通 Qualcomm**（如 WCN6855 / QCNFA765 / WCN7850）：用户态驱动目前做不到。
+- **博通 Broadcom**（包括苹果电脑里的博通卡）：AWDL 在闭源固件里，没有开源实现。
+- **Intel Wi-Fi 7 的 CNVi 版本**（BE201 / BE211、Panther Lake `8086:E440`，Windows 里可能显示成“AX211”）、Meteor Lake `8086:7E40`、老款 Intel 9260 和 8–9 代平台上的 9560（`9DF0` / `A370`）。
+- **其他 Realtek**（如 RTL8852BE、RTL8851BE、RTL8922AE）和**其他 MediaTek**（如 MT7927）。
+- **USB 无线网卡、有线网卡**：nekodrop 用的是电脑内置的 PCIe / CNVi 无线网卡，有线网卡跑不了 AirDrop（[#144](https://github.com/zheznanohana/nekodrop/issues/144)）。
+
+如果你手上有一张不支持的卡，并且愿意自己移植，欢迎看 [适配新网卡指南](https://github.com/zheznanohana/nekodrop/blob/main/docs/ADDING-A-CARD.md) 并提交 PR（需附真机双向 AirDrop 的诊断报告）。
+
+## 识别不出来怎么办
+
+网卡按 PCI ID 自动识别。如果你的卡属于上面的家族、但没被识别，可以在 **设置 → 网卡与高级 → 无线网卡** 里手动选择网卡和型号，点「使用这个型号」。选错型号可能让 AirDrop 起不来，点「自动识别」就能恢复。
+
+更完整的 PCI ID 和固件清单见仓库里的 [网卡兼容性](https://github.com/zheznanohana/nekodrop/blob/main/docs/COMPATIBILITY.zh-CN.md) 和 [网卡状态](https://github.com/zheznanohana/nekodrop/blob/main/docs/CARDS.zh-CN.md)。
