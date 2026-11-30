@@ -250,6 +250,11 @@ transfer_path = pathlib.Path(sys.argv[1]) / 'transfer.py'
 text = transfer_path.read_text(encoding='utf-8')
 TRANSFER_PATCHES = [
     ('END_MARKER_WAIT_SECONDS = 2' + NL, 'END_MARKER_WAIT_SECONDS = 0.5  # nekodrop: faster video/Live Photo completion' + NL),
+    # A large upload over AWDL can go quiet for longer than 30 s while the radio
+    # re-syncs (a 184 MB transfer ended at 37.6 s with "nothing arrived for 30 s").
+    # Waiting four times as long costs a dead peer a worker thread for two minutes;
+    # giving up at 30 s throws away everything that was already received.
+    ('READ_IDLE_TIMEOUT_SECONDS = 30' + NL, 'READ_IDLE_TIMEOUT_SECONDS = 120  # nekodrop: survive an AWDL stall in a large upload' + NL),
     ('IO_CHUNK_BYTES = 64 * KIB' + NL, 'IO_CHUNK_BYTES = 512 * KIB  # nekodrop: 512 KiB I/O chunks' + NL),
     ('DVZIP_BLOCK_BYTES = 16 * KIB' + NL, 'DVZIP_BLOCK_BYTES = 64 * KIB  # nekodrop: 64 KiB DVZip blocks' + NL),
     ("        return cand, os.fdopen(fd, 'wb')" + NL, "        return cand, os.fdopen(fd, 'wb', buffering=4 * MIB)  # nekodrop: 4 MiB output buffer" + NL),
