@@ -852,6 +852,23 @@ if ($excludedPorts.Count) {
   $excludedPorts | Select-Object -First 30 | ForEach-Object { W $_.Trim() }
   W '```'
   W ''
+  # #170: say it when one of these ranges covers AirDrop's ports, instead of
+  # leaving the reader to compare numbers.
+  $airdropPorts = @(@(8770, 8779), @(18771, 18779), @(28771, 28779))
+  $portClash = @()
+  foreach ($portLine in $excludedPorts) {
+    if ($portLine -match '^\s*(\d+)\s+(\d+)') {
+      $first = [int]$Matches[1]; $last = [int]$Matches[2]
+      foreach ($p in $airdropPorts) { if ($first -le $p[1] -and $p[0] -le $last) { $portClash += "$first-$last" } }
+    }
+  }
+  if ($portClash.Count) {
+    W ('**AirDrop ports 8770-8779 are inside ' + (($portClash | Select-Object -Unique) -join ', ') + '**: Hyper-V/WinNAT reserved that range, so the AirDrop engine cannot bind it and phones cannot deliver files. Keep it for AirDrop: 
+et stop winnat, then 
+etsh int ipv6 add excludedportrange protocol=tcp startport=8770 numberofports=10, then 
+et start winnat, and restart nekodrop.')
+    W ''
+  }
 }
 
 W '## Sleep / wake'
