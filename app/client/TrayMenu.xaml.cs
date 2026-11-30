@@ -47,7 +47,9 @@ public partial class TrayMenu : Window
         UpdateLayout();
         var area = SystemParameters.WorkArea;
         Left = Math.Max(area.Left, Math.Min(pointer.X - ActualWidth + 10, area.Right - ActualWidth));
-        Top = Math.Max(area.Top, Math.Min(pointer.Y - ActualHeight + 10, area.Bottom - ActualHeight));
+        // A taskbar at the top of the screen opens the menu downwards (#176).
+        var below = pointer.Y < area.Top + area.Height / 2;
+        Top = Math.Max(area.Top, Math.Min(below ? pointer.Y - 10 : pointer.Y - ActualHeight + 10, area.Bottom - ActualHeight));
         if (_trayFlyout == IntPtr.Zero) Activate();
         else _trayWatch.Start();
     }

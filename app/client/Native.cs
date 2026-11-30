@@ -151,6 +151,35 @@ public static class Native
     /// works before the window has a PresentationSource and when the target
     /// screen has a different DPI from the window's current screen.
     /// </summary>
+    /// <summary>Which side of a screen the taskbar is on: 0 left, 1 top, 2 right, 3 bottom.</summary>
+    public static int TaskbarEdge(System.Windows.Forms.Screen screen)
+    {
+        var b = screen.Bounds;
+        var a = screen.WorkingArea;
+        if (a.Top > b.Top) return 1;
+        if (a.Left > b.Left) return 0;
+        if (a.Right < b.Right) return 2;
+        if (a.Bottom < b.Bottom) return 3;
+        // Auto-hide: the work area is the whole screen, so ask the shell (#176).
+        var data = new APPBARDATA { cbSize = (uint)Marshal.SizeOf<APPBARDATA>() };
+        try
+        {
+            if (SHAppBarMessage(5 /* ABM_GETTASKBARPOS */, ref data) != IntPtr.Zero && data.uEdge <= 3)
+                return (int)data.uEdge;
+        }
+        catch (Exception) { }
+        return 3;
+    }
+
+    /// <summary>The taskbar side of the screen under the mouse.</summary>
+    public static int TaskbarEdgeAtCursor() =>
+        TaskbarEdge(System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position));
+
+    /// <summary>
+    /// Next to the tray of the screen under the mouse, like Windows' own flyouts:
+    /// bottom right for a bottom taskbar, top right for a top one, and the bottom
+    /// corner beside a left or right one (#176).
+    /// </summary>
     public static void DockBottomRight(Window w, double width, double tall, double gap)
     {
         var cursor = System.Windows.Forms.Cursor.Position;
@@ -161,13 +190,28 @@ public static class Native
         var maxHeight = Math.Max(1, (screen.WorkingArea.Height - 2 * gapPx) / scale);
         var height = Math.Min(tall, maxHeight);
         var heightPx = (int)Math.Round(height * scale);
-        var left = screen.WorkingArea.Right - widthPx - gapPx;
-        var top = screen.WorkingArea.Bottom - heightPx - gapPx;
+        var edge = TaskbarEdge(screen);
+        var left = edge == 0 ? screen.WorkingArea.Left + gapPx : screen.WorkingArea.Right - widthPx - gapPx;
+        var top = edge == 1 ? screen.WorkingArea.Top + gapPx : screen.WorkingArea.Bottom - heightPx - gapPx;
         w.Width = width;
         w.Height = height;
         SetWindowPos(new WindowInteropHelper(w).Handle, IntPtr.Zero, left, top, widthPx, heightPx,
             SWP_NOZORDER | SWP_NOACTIVATE);
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct APPBARDATA
+    {
+        public uint cbSize;
+        public IntPtr hWnd;
+        public uint uCallbackMessage;
+        public uint uEdge;
+        public RECT rc;
+        public IntPtr lParam;
+    }
+
+    [DllImport("shell32.dll")]
+    static extern IntPtr SHAppBarMessage(uint message, ref APPBARDATA data);
 
     [StructLayout(LayoutKind.Sequential)]
     struct POINT { public int X, Y; }
