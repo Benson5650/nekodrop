@@ -554,7 +554,6 @@ public:
           did++;
         }
       }
-      auto last_busy_check = Clock::now();
       while (!local.empty()) {
         handle(local.front());
         local.pop_front();
@@ -639,13 +638,26 @@ public:
       } else {
         _stalled_since = Clock::time_point{};
       }
-      last_busy_check = Clock::now();
-      if (did) {
+      if (mt7925) {
+        // Drain productive passes immediately. Beacons and firmware completions
+        // must not restart the low-latency window after the queues are drained.
+        if (!did) {
+          const uint64_t t = now_us();
+          const bool recent_data = _last_awdl_data_us && t - _last_awdl_data_us < 80000;
+          // schedule() looks 2 ms ahead. Stay runnable if a 1 ms sleep
+          // could cross its next router/AWDL switch.
+          const bool switch_due = _timeshare &&
+              _away[_aw.entry(t + 2000)] != _away[_aw.entry(t + 4000)];
+          if (_mt7925_unicast_inflight || recent_data || _ps_asked || switch_due)
+            YieldProcessor();
+          else
+            Sleep(1);
+        }
+      } else if (did) {
         idle = 0;
-        _last_busy_at = last_busy_check;
-      } else if (_mt7925_unicast_inflight > 0 || !data.empty() ||
-                 (_last_busy_at != Clock::time_point{} &&
-                  last_busy_check - _last_busy_at < std::chrono::milliseconds(80))) {
+        _last_busy_at = Clock::now();
+      } else if (!data.empty() || (_last_busy_at != Clock::time_point{} &&
+                                  Clock::now() - _last_busy_at < std::chrono::milliseconds(80))) {
         YieldProcessor();
       } else if (++idle > 200) {
         Sleep(1);
