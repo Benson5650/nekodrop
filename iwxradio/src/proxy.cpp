@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "proxy.h"
+#include "iwx_pci.h"
 #include "../../driver/regproxy/regproxy_ioctl.h"
 
 namespace {
@@ -23,14 +24,6 @@ uint16_t id_field(const wchar_t *instance, const wchar_t *key) {
   const wchar_t *at = std::wcsstr(instance, key);
   return at ? static_cast<uint16_t>(std::wcstoul(at + std::wcslen(key), nullptr, 16))
             : 0;
-}
-
-/* SUBSYS_40708086: the subsystem device id is the high half. */
-uint16_t subsystem_device(const wchar_t *instance) {
-  const wchar_t *at = std::wcsstr(instance, L"SUBSYS_");
-  if (!at) return 0;
-  const unsigned long both = std::wcstoul(at + 7, nullptr, 16);
-  return static_cast<uint16_t>(both >> 16);
 }
 
 } // namespace
@@ -61,9 +54,12 @@ bool RegProxy::open(std::string &error) {
     wchar_t instance[MAX_DEVICE_ID_LEN] = {};
     if (SetupDiGetDeviceInterfaceDetailW(set, &data, detail, size, nullptr, &devinfo) &&
         SetupDiGetDeviceInstanceIdW(set, &devinfo, instance, MAX_DEVICE_ID_LEN, nullptr)) {
+      _wcsupr_s(instance);
       _vendor = id_field(instance, L"VEN_");
       _device = id_field(instance, L"DEV_");
-      _subsystem = subsystem_device(instance);
+      const uint32_t subsystem_id = iwx_pci_subsystem_id(instance);
+      _subsystem = static_cast<uint16_t>(subsystem_id >> 16);
+      _subsystem_vendor = static_cast<uint16_t>(subsystem_id);
       handle = CreateFileW(detail->DevicePath, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     }

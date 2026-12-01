@@ -1031,7 +1031,8 @@ public sealed class Supervisor : IDisposable
             channel = Mt76RadioBackend.ChannelFor(_profile, channel, _cfg.Country);
             lock (_lock) _channel = channel;
             var launch = CardCatalog.BuildRadioLaunch(_profile, channel, kernel, _cfg.Country, staConf, true, _cfg.FastUnlock,
-                                                      _cfg.CoexPlan, btCoexBalanced: true, highThroughput: _cfg.HighThroughput);
+                                                      _cfg.CoexPlan, btCoexBalanced: true, highThroughput: _cfg.HighThroughput,
+                                                      ax201SofChannel149Test20MHz: _cfg.Ax201SofChannel149Test20MHz);
             _startedAt = DateTime.UtcNow;
             lock (_lock)
             {
@@ -1069,7 +1070,7 @@ public sealed class Supervisor : IDisposable
             finally { radio.Exited -= RadioExited; }
             if (!_wanted || gen != Volatile.Read(ref _launchGen)) return;
             if (radio.HasExited) throw new InvalidOperationException("the radio exited during bring-up: " + _detail);
-            _awdlHe80 = Mt76RadioBackend.IsMt7925(_profile) ? launch.Args.Contains("--he80") : _cfg.HighThroughput;
+            _awdlHe80 = launch.AwdlHe80Override ?? _cfg.HighThroughput;
             StartAwdld(channel);
         }
         catch (Exception e)

@@ -195,14 +195,24 @@ public static class CardCatalog
 
     static bool IsHex4(string s) => s.Length == 4 && s.All(Uri.IsHexDigit);
 
+    const string Ax201SofHrId = @"PCI\VEN_8086&DEV_7AF0&SUBSYS_00748086";
+    static readonly AdapterProfile Ax201SofHr = Intel("7AF0", "AX201 (SoF/HR2)") with
+    {
+        Capabilities = AdapterCapabilities.IntelDefault with { SupportsKernelDriver = false }
+    };
+
     /// <summary>The profile of a card the service takes, or null (unknown, Ethernet, or listed but not active).</summary>
     public static AdapterProfile? MatchActive(string instanceId) => Classify(instanceId) is { Active: true } p ? p : null;
 
     /// <summary>Any listed profile, active or not (diagnostics and the self-test).</summary>
-    public static AdapterProfile? Classify(string instanceId) =>
-        TryParsePciId(instanceId, out var v, out var d)
-            ? AllProfiles.FirstOrDefault(p => p.VendorId == v && p.DeviceId == d)
-            : null;
+    public static AdapterProfile? Classify(string instanceId)
+    {
+        if (!TryParsePciId(instanceId, out var vendor, out var device)) return null;
+        if (instanceId.StartsWith(Ax201SofHrId, StringComparison.OrdinalIgnoreCase) &&
+            (instanceId.Length == Ax201SofHrId.Length || instanceId[Ax201SofHrId.Length] is '&' or '\\'))
+            return Ax201SofHr;
+        return AllProfiles.FirstOrDefault(profile => profile.VendorId == vendor && profile.DeviceId == device);
+    }
 
     /// <summary>
     /// The mode the card can run: one whose radio has no station cannot keep
@@ -214,18 +224,23 @@ public static class CardCatalog
         requested == NetMode.Concurrent && !caps.SupportsConcurrentWifi ? NetMode.OnDemand : requested;
 
     /// <summary>Executable name under radio\ and arguments for launching a card's radio daemon.</summary>
-    public sealed record RadioLaunch(string ExeName, IReadOnlyList<string> Args);
+    public sealed record RadioLaunch(string ExeName, IReadOnlyList<string> Args, bool? AwdlHe80Override);
 
     /// <summary>The radio daemon and its arguments for a card: its backend's (RadioBackends.cs).</summary>
     public static RadioLaunch BuildRadioLaunch(
         AdapterProfile profile, int channel, bool kernel,
         string country, string? staConf, bool aggregate, bool fastUnlock, bool coexPlan = false,
-        bool btCoexBalanced = false, bool highThroughput = false)
+        bool btCoexBalanced = false, bool highThroughput = false, bool ax201SofChannel149Test20MHz = false)
     {
         var backend = RadioBackends.Get(profile.Backend);
-        return new RadioLaunch(backend.ExeName,
-            backend.BuildArgs(new RadioStart(profile, channel, kernel, country, staConf, aggregate, fastUnlock, coexPlan,
-                                             btCoexBalanced, highThroughput)));
+        var start = new RadioStart(profile, channel, kernel, country, staConf, aggregate, fastUnlock, coexPlan,
+                                   btCoexBalanced, highThroughput);
+        bool narrow = ax201SofChannel149Test20MHz && profile == Ax201SofHr && !kernel && channel == 149;
+        if (narrow)
+            start = start with { Width = 20, HighThroughput = false };
+        var args = backend.BuildArgs(start);
+        bool? awdlHe80 = narrow ? false : Mt76RadioBackend.IsMt7925(profile) ? args.Contains("--he80") : null;
+        return new RadioLaunch(backend.ExeName, args, awdlHe80);
     }
 
     /// <summary>One model the user can pick when a card is not recognized by its ID.</summary>
@@ -292,7 +307,7 @@ public static class CardCatalog
         Check(AllProfiles.Count == ActiveProfiles.Count, $"{AllProfiles.Count} total profiles, expected {ActiveProfiles.Count}");
         foreach (var dev in intel)
         {
-            var id = $"PCI\\VEN_8086&DEV_{dev}&SUBSYS_00748086&REV_00\\3&11583659&0&A3";
+            var id = $"PCI\\VEN_8086&DEV_{dev}&SUBSYS_00908086&REV_00\\3&11583659&0&A3";
             var p = MatchActive(id);
             if (p is null) { fail.Add($"8086:{dev} is not taken"); continue; }
             Check(p.HardwareId == $"PCI\\VEN_8086&DEV_{dev}", $"8086:{dev} hardware ID {p.HardwareId}");
@@ -324,6 +339,16 @@ public static class CardCatalog
         Check(!TryParsePciId("USB\\VID_0BDA&PID_8812\\1", out _, out _), "USB ID parsed");
         Check(!TryParsePciId("", out _, out _), "empty ID parsed");
 
+        const string sofHrId = @"PCI\VEN_8086&DEV_7AF0&SUBSYS_00748086";
+        var sofHr = MatchActive(sofHrId + @"&REV_11\3&1");
+        Check(sofHr?.FamilyName == "AX201 (SoF/HR2)" &&
+              MatchActive(sofHrId.ToLowerInvariant()) == sofHr && MatchActive(sofHrId + @"\3&1") == sofHr,
+              "7AF0:00748086 SoF/HR2 variant not identified");
+        foreach (var other in new[] { @"PCI\VEN_8086&DEV_7AF0", sofHrId + "0", sofHrId.Replace("00748086", "00908086"),
+                                      sofHrId.Replace("00748086", "00741028"), @"PCI\VEN_8086&DEV_7AF0\SUBSYS_00748086",
+                                      sofHrId.Replace("7AF0", "43F0") })
+            Check(MatchActive(other) != sofHr, $"identified {other} as the SoF/HR2 variant");
+
         // Built-in Realtek RTL8852CE: active, Devourer backend, forced to on demand.
         const string rtl = "PCI\\VEN_10EC&DEV_C852&SUBSYS_C85210EC\\4&1";
         var r = MatchActive(rtl);
@@ -348,6 +373,46 @@ public static class CardCatalog
         // Radio launch planning for Intel (Iwx) and Realtek (Devourer).
         static bool SameLaunch(RadioLaunch got, string exe, params string[] args) =>
             got.ExeName == exe && got.Args.SequenceEqual(args);
+
+        if (sofHr is not null)
+        {
+            Check(sofHr.Backend == RadioBackendKind.Iwx && sofHr.Capabilities is
+                  { SupportsKernelDriver: false, SupportsConcurrentWifi: true, SupportsFastSend: true, SupportsAggregate: true,
+                    MinBarBytes: 0x2000, StationOn24GHz: true } &&
+                  EffectiveMode(NetMode.Concurrent, sofHr.Capabilities) == NetMode.Concurrent,
+                  "SoF/HR2 must use the user-mode Intel backend with station support");
+            RadioLaunch Plan(AdapterProfile profile, int channel, bool kernel, bool probe, string? staConf = null) =>
+                BuildRadioLaunch(profile, channel, kernel, "CN", staConf, true, false, highThroughput: true, ax201SofChannel149Test20MHz: probe);
+            var narrow = Plan(sofHr, 149, false, true);
+            Check(narrow.AwdlHe80Override is false &&
+                  SameLaunch(narrow, "nekodrop-radio.exe", "149", "--width", "20", "--country", "CN", "--tx-window", "64", "--aggregate"),
+                  "SoF/HR2 width probe must keep channel 149 and disable HE80 on both daemons");
+            const string stationConfig = @"C:\run\sta.conf";
+            var withStation = Plan(sofHr, 149, false, true, stationConfig);
+            Check(withStation.AwdlHe80Override is false && SameLaunch(withStation, "nekodrop-radio.exe", "149", "--width", "20", "--country", "CN",
+                                                      "--sta-config", stationConfig, "--tx-window", "64", "--aggregate"),
+                  "SoF/HR2 width probe must preserve the station config and disable HE80 on both daemons");
+            var generic = MatchActive(@"PCI\VEN_8086&DEV_7AF0")!;
+            Check(MatchActive(sofHrId.Replace("00748086", "00741028")) == generic && generic.Capabilities == AdapterCapabilities.IntelDefault,
+                  "7AF0 with the same subsystem device but another subsystem vendor must keep its generic capabilities");
+            var defaults = new ServiceConfig();
+            var defaultLaunch = BuildRadioLaunch(sofHr, 149, false, "CN", null, true, false, highThroughput: defaults.HighThroughput,
+                                                 ax201SofChannel149Test20MHz: defaults.Ax201SofChannel149Test20MHz);
+            Check(!defaults.Ax201SofChannel149Test20MHz && defaultLaunch.AwdlHe80Override is null &&
+                  SameLaunch(defaultLaunch, "nekodrop-radio.exe", "149", "--width", "80", "--country", "CN", "--tx-window", "64", "--aggregate"),
+                  "SoF/HR2 clean configuration must keep 80 MHz on channel 149");
+            var normal = Plan(sofHr, 149, false, false);
+            Check(normal.AwdlHe80Override is null && normal.Args.SequenceEqual(Plan(generic, 149, false, false).Args) &&
+                  SameLaunch(normal, "nekodrop-radio.exe", "149", "--width", "80", "--country", "CN", "--tx-window", "64", "--aggregate", "--he80"),
+                  "SoF/HR2 default launch changed");
+            foreach (var (profile, channel, kernel) in new[] { (generic, 149, false), (sofHr, 44, false), (sofHr, 6, false), (sofHr, 149, true) })
+            {
+                var original = Plan(profile, channel, kernel, false);
+                var enabled = Plan(profile, channel, kernel, true);
+                Check(original.AwdlHe80Override is null && enabled.AwdlHe80Override is null &&
+                      original.Args.SequenceEqual(enabled.Args), "SoF/HR2 probe escaped its scope");
+            }
+        }
 
         var iwx = ActiveProfiles[0];
         Check(iwx.Backend == RadioBackendKind.Iwx, $"ActiveProfiles[0] backend {iwx.Backend}, expected Iwx");
@@ -412,6 +477,9 @@ public static class CardCatalog
         Check(MatchActive(@"PCI\VEN_14C3&DEV_7925&SUBSYS_60001A3B") is { } mt7925 &&
               EffectiveMode(NetMode.Concurrent, mt7925.Capabilities) == NetMode.Concurrent &&
               !mt7925.Capabilities.StationOn24GHz &&
+              BuildRadioLaunch(mt7925, 149, false, "TW", null, true, true, ax201SofChannel149Test20MHz: true).AwdlHe80Override is false &&
+              BuildRadioLaunch(mt7925, 149, false, "TW", null, true, true, highThroughput: true,
+                               ax201SofChannel149Test20MHz: true).AwdlHe80Override is true &&
               SameLaunch(BuildRadioLaunch(mt7925, 6, false, "TW", @"C:\run\sta.conf", true, true),
                          "nekodrop-radio-mt.exe", "149", "--width", "80", "--mt7925", "--country", "TW",
                          "--sta-config", @"C:\run\sta.conf") &&

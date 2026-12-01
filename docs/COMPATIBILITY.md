@@ -28,6 +28,7 @@ nekodrop drives the Wi-Fi chip directly from user mode so Windows can speak Appl
 | Intel Wireless-AC 9560 / 9462 / 9461 (Qu/QuZ CNVi) | same as AX201 | `Qu/QuZ-jf-b0-68` | Concurrent & On-Demand | ⚠️ Built-in, untested |
 | Intel Wi-Fi 6E AX411 / Killer AX1690 (CNVi) | same as AX211 | `so-a0-gf4-a0-68` + PNVM | Concurrent & On-Demand | ⚠️ Built-in, untested ([#7](../../../issues/7)) |
 | Intel Wi-Fi 6 AX203 / 9560 (So CNVi) | same as AX211 | `so-a0-hr/jf-b0-68` | Concurrent & On-Demand | ⚠️ Built-in, untested |
+| Intel Wi-Fi 6 AX201 (SoF/HR2) | `7AF0`, `SUBSYS_00748086` | `so-a0-hr-b0-68` | [Two uploads completed with Wi-Fi on channel 13; one earlier stall remains unexplained. On-demand sending and idle release worked, but quick release did not](AX201-SOF.md#mode-tests) | One large transfer each way with an iPhone with no Wi-Fi station, the PC on Ethernet, and [20 MHz enabled manually on channel 149](AX201-SOF.md#channel-149-20-mhz). TX stalled at the default 80 MHz on channels 149 and 44. |
 | **Intel Wi-Fi 6 AX203** (Bz, Arrow Lake CNVi) | `7740` | linux-firmware `bz-b0-hr-b0-100` + PNVM, MLD | Concurrent & On-Demand | ✅ **Tested on hardware**: two-way AirDrop with a Mac |
 | Intel Meteor Lake `Ma` / `SnJ` | `7E40` `2729` `2726` | `ma-b0` (`linux-firmware`) | Concurrent & On-Demand | 🚧 Planned (high priority) |
 | **Intel Wi-Fi 7 BE200** (`bz`/`gl`) | `272B` | API 100, MLD | Concurrent & On-Demand | 🧪 **Built-in, experimental, not yet run on a real card** ([BE200.md](BE200.md)); Panther Lake CNVi (`E440`) needs CNVi hardware |
