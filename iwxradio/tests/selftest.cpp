@@ -311,6 +311,29 @@ int main(int argc, char **argv) {
       CHECK(out[27] == 0 && out[28] == 0, "ADDBA accepted: status 0");
     }
     {
+      /* build_addba_request() and parse_addba_request() must agree. The station
+       * sends the request (#88); the parser is what reads a peer's request in
+       * the AWDL path, so parse our own frame with the peer as the addressee. */
+      uint8_t peer[6] = {0x24, 0x04, 0x25, 0x00, 0x00, 0x72};
+      uint8_t station[6] = {0x00, 0xff, 0xff, 0x50, 0xbf, 0xf9};
+      uint8_t req[awdl::kAddbaResponseLength];
+      const size_t len = awdl::build_addba_request(req, peer, station, peer, 7, 0, 64, 0, 42);
+      CHECK(len == 33 && req[0] == 0xd0 && req[24] == 3 && req[25] == 0 && req[26] == 7,
+            "ADDBA request: 33 bytes, category 3, action 0, token kept");
+      awdl::AddbaRequest back{};
+      CHECK(awdl::parse_addba_request(req, len, peer, &back), "ADDBA request round-trips");
+      CHECK(back.token == 7 && back.tid == 0 && back.window == 64 && back.immediate && !back.amsdu &&
+                back.ssn == 0 && std::memcmp(back.peer, station, 6) == 0 &&
+                std::memcmp(back.bssid, peer, 6) == 0,
+            "ADDBA request: token, tid, window, policy, sequence and addresses survive");
+      /* Bit 0 of the parameter set is the A-MSDU bit; the station sets it. */
+      req[27] = static_cast<uint8_t>(req[27] | 0x01);
+      CHECK(awdl::parse_addba_request(req, len, peer, &back) && back.amsdu, "ADDBA request: A-MSDU bit");
+      /* A frame addressed to someone else must not parse. */
+      uint8_t other[6] = {0x02, 0, 0, 0, 0, 0x99};
+      CHECK(!awdl::parse_addba_request(req, len, other, &back), "ADDBA request: foreign address refused");
+    }
+    {
       /* FCS (#24/#25): CRC-32 check value, then a frame with its FCS. */
       const uint8_t nine[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
       CHECK(awdl::crc32_ieee(nine, 9) == 0xCBF43926u, "CRC-32 check value");
