@@ -29,8 +29,9 @@ def transfer_error_detail(error, receiving=False):
 
 if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == '--huawei-send':
     here = Path(__file__).resolve().parent          # androp/Sources (with these shims)
-    root = here.parents[1]                          # huaweishare: bridge, compat and wheels
-    for p in (str(root), str(here)):
+    root = here.parents[1]                          # huaweishare: bridge and win_compat
+    # This child starts with a fresh sys.path. Use the same lookup order as the bridge.
+    for p in (str(root.parent / 'pydeps'), str(root), str(here)):
         if p not in sys.path:
             sys.path.insert(0, p)
     import win_compat

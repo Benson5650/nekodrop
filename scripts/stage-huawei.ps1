@@ -43,3 +43,7 @@ This worker is a separate program that nekodrop starts and talks to over stdin/s
 $py = Join-Path $stagePath 'python\python.exe'
 & $py -I "$dest\huaweishare-bridge.py" --selftest
 if ($LASTEXITCODE) { throw 'Huawei Share staged worker self-test failed.' }
+# Sending starts a fresh interpreter. The pinned send probe imports its crypto
+# dependencies before showing help, so this checks its startup without a peer.
+$sendHelp = & $py -I "$sources\engine.py" --huawei-send --help
+if ($LASTEXITCODE -ne 0 -or ($sendHelp -join ' ') -notmatch '--send-file') { throw 'Huawei Share send worker failed to start.' }
