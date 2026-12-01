@@ -69,7 +69,7 @@ Uses your laptop or desktop's built-in PCIe / CNVi Wi-Fi card — no external US
 
 | Vendor | Backend | Cards | Modes | Status |
 |---|---|---|---|---|
-| **Intel** | `iwxradio` | AX201 · AX200 · AX210 · AX211 · AX203 (Arrow Lake) · AX411 / Killer AX1690 · 9560 · 9462 | Concurrent Wi-Fi / On demand | ✅ **Tested** (AX201 by the author; AX200 / AX210 / AX211 / AX203, etc. by community) |
+| **Intel** | `iwxradio` | AX201 · AX200 · AX210 · AX211 (not the Meteor Lake built-in `8086:7E40` yet, [#194](../../issues/194)) · AX203 (Arrow Lake) · AX411 / Killer AX1690 · 9560 · 9462 | Concurrent Wi-Fi / On demand | ✅ **Tested** (AX201 by the author; AX200 / AX210 / AX211 / AX203, etc. by community) |
 | **Intel** | `iwxradio` | BE200 (Wi-Fi 7, MLD) | On demand (Concurrent disabled for now) | 🧪 Experimental |
 | **Intel** | `iwxradio` | BE201 (Wi-Fi 7, CNVi, `8086:A840`) | On demand | 🧪 Experimental; AirDrop with an iPhone and a Mac tested both ways on hardware (sending about 2–4 MB/s, receiving up to about 8 MB/s) |
 | **MediaTek / AMD** | `mtradio` | MT7902 · MT7925 / AMD RZ717 | 5 GHz Concurrent Wi-Fi / On demand | ✅ Tested both ways |
