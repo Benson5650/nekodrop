@@ -12,7 +12,7 @@ AirDrop 是电脑和 iPhone 之间直接无线连接，不需要路由器。下�
 
 | 功能 | 设置里的开关 | 对端 | 对端要装 App 吗 | 状态 |
 |---|---|---|---|---|
-| 安卓互传联盟（MTA） | 启用互传联盟（安卓同局域网双向快传） | 已实测 OPPO / 一加 / 真我；小米 / vivo / 荣耀等理论兼容、待实测 | 不用 | 实验性 |
+| 安卓互传联盟（MTA） | 启用互传联盟（安卓同局域网双向快传） | 已实测 OPPO / 一加 / 真我；小米（澎湃 OS）暂不支持（它广播的是互传联盟 v1，见 [#146](https://github.com/zheznanohana/nekodrop/issues/146)）；vivo / 荣耀待实测 | 不用 | 实验性 |
 | Google Quick Share | 启用 Quick Share 互传（同局域网） | Pixel、三星等系统自带快速分享的安卓 | 不用 | 实验性 |
 | 华为分享 | 启用华为分享（同局域网） | 华为、鸿蒙手机和平板 | 不用 | 实验性，**尚未在 Windows 上用华为设备实机验证** |
 | LocalSend | 启用 LocalSend 互传（同局域网） | 安卓、iPhone、Mac、Windows、Linux | 要装 [LocalSend](https://localsend.org/) | 实验性 |

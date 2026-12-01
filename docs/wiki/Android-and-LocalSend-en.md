@@ -12,7 +12,7 @@ AirDrop is a direct wireless link between the PC and the iPhone, with no router 
 
 | Feature | Switch in Settings | Peers | App on the peer? | Status |
 |---|---|---|---|---|
-| Android Share (Mutual Transmission Alliance, MTA) | Enable Android Share (same-LAN bidirectional) | Tested: OPPO / OnePlus / realme; Xiaomi / vivo / Honor and others should work but are untested | No | Experimental |
+| Android Share (Mutual Transmission Alliance, MTA) | Enable Android Share (same-LAN bidirectional) | Tested: OPPO / OnePlus / realme; Xiaomi (HyperOS) is not supported yet (it advertises MTA v1, see [#146](https://github.com/zheznanohana/nekodrop/issues/146)); vivo / Honor untested | No | Experimental |
 | Google Quick Share | Enable Quick Share (same network) | Pixel, Samsung and other Android phones with Quick Share built in | No | Experimental |
 | Huawei Share | Enable Huawei Share (same network) | Huawei and HarmonyOS phones and tablets | No | Experimental, **not yet tested with a Huawei device on Windows** |
 | LocalSend | Enable LocalSend (same network) | Android, iPhone, Mac, Windows, Linux | Yes, [LocalSend](https://localsend.org/) | Experimental |
