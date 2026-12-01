@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-only
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security;
@@ -105,8 +105,8 @@ public static class Shell
             var dir = Path.GetDirectoryName(Exe)!;
             var msix = Path.Combine(dir, "shell", "nekodrop-shell.msix");
             if (!File.Exists(msix) || !File.Exists(Path.Combine(dir, "nekodrop-shell.dll"))) return;
-            // Registered already, unless with an older manifest (0.2: the Share sheet; 0.3: links, text, pictures).
-            if (MenuPackages().Any(p => p.Id.Version.Major > 0 || p.Id.Version.Minor >= 3)) return;
+            // Registered already, unless with an older manifest (0.2: the Share sheet).
+            if (MenuPackages().Any(p => p.Id.Version.Major > 0 || p.Id.Version.Minor >= 2)) return;
             var options = new Windows.Management.Deployment.AddPackageOptions
             {
                 ExternalLocationUri = new Uri(dir + Path.DirectorySeparatorChar),
@@ -325,9 +325,7 @@ public static class Shell
     /// <summary>
     /// When Windows started nekodrop from the Share sheet (the sparse package's
     /// share target): the shared files' paths, and the sheet is told it is done.
-    /// A link, text or picture shared without a file (Edge's "Share", #167) is
-    /// written to a file first: a link or text as .txt, a picture in its own
-    /// format. None for an ordinary start.
+    /// None for an ordinary start.
     /// </summary>
     public static string[] SharedFiles()
     {
@@ -336,82 +334,11 @@ public static class Shell
             if (Windows.ApplicationModel.AppInstance.GetActivatedEventArgs() is not
                 Windows.ApplicationModel.Activation.ShareTargetActivatedEventArgs share) return [];
             var op = share.ShareOperation;
-            string[] paths = [];
-            try { paths = SharedPaths(op.Data); }
-            finally { op.ReportCompleted(); }
+            var items = op.Data.GetStorageItemsAsync().AsTask().GetAwaiter().GetResult();
+            var paths = items.Select(i => i.Path).Where(p => !string.IsNullOrEmpty(p)).ToArray();
+            op.ReportCompleted();
             return paths;
         }
         catch (Exception) { return []; /* not packaged, or not a share */ }
-    }
-
-    static string[] SharedPaths(Windows.ApplicationModel.DataTransfer.DataPackageView data)
-    {
-        var formats = Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems;
-        if (data.Contains(formats))
-        {
-            var items = data.GetStorageItemsAsync().AsTask().GetAwaiter().GetResult();
-            var paths = items.Select(i => i.Path).Where(p => !string.IsNullOrEmpty(p)).ToArray();
-            if (paths.Length > 0) return paths;
-        }
-        var title = data.Properties?.Title;
-        if (data.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Bitmap))
-        {
-            var reference = data.GetBitmapAsync().AsTask().GetAwaiter().GetResult();
-            using var stream = reference.OpenReadAsync().AsTask().GetAwaiter().GetResult().AsStreamForRead();
-            using var buffer = new MemoryStream();
-            stream.CopyTo(buffer);
-            var bytes = buffer.ToArray();
-            if (bytes.Length > 0) return [WriteShared(title, "image", PictureExtension(bytes), bytes)];
-        }
-        if (data.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.WebLink))
-        {
-            var link = data.GetWebLinkAsync().AsTask().GetAwaiter().GetResult();
-            if (link != null)
-            {
-                var text = (string.IsNullOrWhiteSpace(title) ? "" : title.Trim() + "\r\n") + link.AbsoluteUri + "\r\n";
-                return [WriteShared(title, "link", ".txt", System.Text.Encoding.UTF8.GetBytes(text))];
-            }
-        }
-        if (data.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
-        {
-            var text = data.GetTextAsync().AsTask().GetAwaiter().GetResult();
-            if (!string.IsNullOrEmpty(text))
-                return [WriteShared(title, "text", ".txt", System.Text.Encoding.UTF8.GetBytes(text))];
-        }
-        return [];
-    }
-
-    /// <summary>The extension a picture's bytes call for (PNG unless it says otherwise).</summary>
-    internal static string PictureExtension(byte[] b) =>
-        b.Length >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF ? ".jpg"
-        : b.Length >= 4 && b[0] == (byte)'G' && b[1] == (byte)'I' && b[2] == (byte)'F' ? ".gif"
-        : b.Length >= 2 && b[0] == (byte)'B' && b[1] == (byte)'M' ? ".bmp"
-        : b.Length >= 12 && b[8] == (byte)'W' && b[9] == (byte)'E' && b[10] == (byte)'B' && b[11] == (byte)'P' ? ".webp"
-        : ".png";
-
-    /// <summary>A file name from a share's title: no characters Windows refuses, at most 60 long.</summary>
-    internal static string ShareFileName(string? title, string fallback)
-    {
-        var bad = Path.GetInvalidFileNameChars();
-        var name = new string((title ?? "").Select(c => bad.Contains(c) || char.IsControl(c) ? ' ' : c).ToArray()).Trim().TrimEnd('.');
-        if (name.Length > 60) name = name[..60].Trim();
-        return name.Length == 0 ? fallback : name;
-    }
-
-    static string WriteShared(string? title, string fallback, string extension, byte[] bytes)
-    {
-        var root = Path.Combine(Path.GetTempPath(), "nekodrop-share");
-        try
-        {
-            // Earlier shares' files: sent long ago (a day is far past any transfer).
-            foreach (var old in Directory.Exists(root) ? Directory.GetDirectories(root) : [])
-                if (Directory.GetCreationTimeUtc(old) < DateTime.UtcNow.AddDays(-1)) Directory.Delete(old, true);
-        }
-        catch (Exception) { }
-        var folder = Path.Combine(root, DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
-        Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, ShareFileName(title, fallback) + extension);
-        File.WriteAllBytes(path, bytes);
-        return path;
     }
 }
