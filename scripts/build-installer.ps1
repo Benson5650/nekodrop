@@ -161,6 +161,12 @@ if (-not $Offline) {
 }
 if (Test-Path $py) {
   Expand-Archive $py "$stage\python" -Force
+  # Drop unused embeddable extensions/files unreachable from AirDrop, Quick Share,
+  # Huawei Share and their bundled dependencies (~2.36 MB).
+  foreach ($unused in 'sqlite3.dll', '_sqlite3.pyd', 'python.cat', 'pythonw.exe',
+                      '_zoneinfo.pyd', '_msi.pyd', 'winsound.pyd') {
+    Remove-Item (Join-Path "$stage\python" $unused) -Force -ErrorAction SilentlyContinue
+  }
   # The embeddable distribution's ._pth fixes sys.path: list the engine's folder
   # there, since its modules import each other.
   $pth = Get-ChildItem "$stage\python" -Filter 'python*._pth' | Select-Object -First 1
