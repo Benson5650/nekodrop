@@ -52,6 +52,24 @@ internal static class MtaReceiveSelfTest
             if (saved is not ["photo (1).jpg"] || !File.ReadAllBytes(Path.Combine(dir.FullName, saved[0])).SequenceEqual(payload)
                 || await File.ReadAllTextAsync(existing) != "existing" || dir.GetFileSystemInfos().Length != 2)
                 throw new InvalidOperationException("Retry did not preserve the existing file and publish the received bytes");
+
+            const string sharedName = "clip.mp4";
+            Directory.CreateDirectory(Path.Combine(dir.FullName, sharedName));
+            var publish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var transfers = Enumerable.Range(0, 8).Select(i => MtaEngine.SaveZipEntryAsync(dir.FullName, sharedName, 1, async output =>
+            {
+                output.WriteByte((byte)i);
+                await publish.Task;
+            }, default)).ToArray();
+            publish.SetResult();
+            var names = await Task.WhenAll(transfers);
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (!names.Contains($"clip ({i + 1}).mp4") || File.ReadAllBytes(Path.Combine(dir.FullName, names[i])) is not [var value] || value != i)
+                    throw new InvalidOperationException("Simultaneous receives lost a file or overwrote another transfer");
+            }
+            if (!Directory.Exists(Path.Combine(dir.FullName, sharedName)) || dir.GetFiles("*.part").Length != 0)
+                throw new InvalidOperationException("Same-name directory was replaced or staging was left behind");
             return 0;
         }
         catch (Exception e)

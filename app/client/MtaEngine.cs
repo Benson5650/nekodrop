@@ -1704,18 +1704,26 @@ public sealed class MtaEngine : IDisposable
         return string.IsNullOrWhiteSpace(leaf) || leaf is "." or ".." ? "file" : leaf;
     }
 
-    static string UniqueFilePath(string dir, string name)
+    static string PublishZipEntry(string part, string dir, string name, CancellationToken ct)
     {
-        var path = Path.Combine(dir, name);
-        if (!File.Exists(path)) return path;
         var stem = Path.GetFileNameWithoutExtension(name);
         var ext = Path.GetExtension(name);
-        for (int i = 1; i < 10000; i++)
+        var candidate = name;
+        for (int suffix = 1; ; suffix++)
         {
-            var candidate = Path.Combine(dir, $"{stem} ({i}){ext}");
-            if (!File.Exists(candidate)) return candidate;
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                File.Move(part, Path.Combine(dir, candidate), overwrite: false);
+                return candidate;
+            }
+            // ERROR_FILE_EXISTS / ERROR_ALREADY_EXISTS. Another transfer can
+            // acquire the name between attempts. Other errors fail this entry.
+            catch (IOException e) when (e.HResult is unchecked((int)0x80070050) or unchecked((int)0x800700B7))
+            {
+                candidate = suffix < 10000 ? $"{stem} ({suffix}){ext}" : $"{stem}_{Guid.NewGuid():N}{ext}";
+            }
         }
-        return Path.Combine(dir, $"{stem}_{Guid.NewGuid():N}{ext}");
     }
 
     // A cancelled download must not leave a partial file under its final name.
@@ -1733,14 +1741,12 @@ public sealed class MtaEngine : IDisposable
                 await write(output);
                 if (output.Length != size) throw new EndOfStreamException("Incomplete ZIP entry");
             }
-            ct.ThrowIfCancellationRequested();
-            var path = UniqueFilePath(dir, SanitizeFileName(name));
-            File.Move(part, path);
-            return Path.GetFileName(path);
+            return PublishZipEntry(part, dir, SanitizeFileName(name), ct);
         }
         catch
         {
-            File.Delete(part);
+            try { File.Delete(part); }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
             throw;
         }
     }
