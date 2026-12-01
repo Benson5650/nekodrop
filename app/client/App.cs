@@ -966,6 +966,23 @@ public sealed class App : Application
 
     System.Windows.Threading.DispatcherTimer? _lookTimer;
 
+    bool HasActiveTransfer() =>
+        Model.Devices.Any(d => d.Busy) || Model.Requests.Count > 0 || _airDropActive.Count > 0 || _sendInfo.Count > 0;
+
+    /// <summary>
+    /// Releases the hidden main window once idle so WPF frees its visual tree and
+    /// D3D render surfaces; reopening rebuilds it from Model and Settings.
+    /// </summary>
+    void ReleaseHiddenWindow()
+    {
+        if (_window is not { IsVisible: false } w) return;
+        if (w.HasActiveDialog || w.OwnedWindows.Count > 0 || HasActiveTransfer()) return;
+        _window = null;
+        w.Releasing = true;
+        w.Close();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
+    }
+
     /// <summary>
     /// The panel or the send window went away: keep looking a while (90 s), and
     /// for as long as a send or a request is under way, so devices, a send's
@@ -979,13 +996,14 @@ public sealed class App : Application
         _lookTimer.Tick += (_, _) =>
         {
             if (_send is not null || _window is { IsVisible: true }) { _lookTimer.Stop(); return; }
-            if (Model.Devices.Any(d => d.Busy) || Model.Requests.Count > 0) return; // check again in 90 s
+            if (HasActiveTransfer()) return; // check again in 90 s
             _lookTimer.Stop();
             LookForAirDrop(false);
             Mta.Look(false);
             LocalSend.Look(false);
             QuickShare.Look(false);
             Huawei.Look(false);
+            ReleaseHiddenWindow();
         };
         _lookTimer.Start();
     }
