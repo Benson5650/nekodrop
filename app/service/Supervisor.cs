@@ -241,55 +241,48 @@ public sealed class Supervisor : IDisposable
         catch (Exception e) { Say("card: " + e.Message); }
     }
 
-    /// <summary>
-    /// Hyper-V and WinNAT reserve TCP port ranges when Windows boots (#170). When one of
-    /// them covers AirDrop's ports, the engine cannot bind and phones cannot deliver files;
-    /// the only trace is "port 877x unavailable" in the engine log. Windows has no API for
-    /// that list, so ask netsh, and say how to keep the range for AirDrop.
-    /// </summary>
+    // The Windows AirDrop receiver uses an IPv6-only socket and tries each of the
+    // firewall's 27 candidate ports on a bind error (patch-engine.py, #170).
+    static string? AirDropPortWarning(string ipv6Exclusions)
+    {
+        int[] ports = [.. Enumerable.Range(8771, 9), .. Enumerable.Range(18771, 9), .. Enumerable.Range(28771, 9)];
+        var listed = new HashSet<int>();
+        foreach (string line in ipv6Exclusions.Split('\n'))
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(line, @"^\s*([0-9]{1,5})\s+([0-9]{1,5})\s*\*?\s*$");
+            if (!match.Success) continue;
+            int first = int.Parse(match.Groups[1].Value), last = int.Parse(match.Groups[2].Value);
+            foreach (int port in ports)
+                if (port >= first && port <= last) listed.Add(port);
+        }
+        if (listed.Count == 0) return null;
+        return $"Windows IPv6 TCP exclusions cover {listed.Count} of {ports.Length} AirDrop receiver ports, including {listed.Min()}. " +
+            (listed.Count == ports.Length
+                ? "If receiving fails, check engine.log for a bind error (WinError 10013)."
+                : "The engine tries other ports if binding fails.");
+    }
+
     void WarnIfAirDropPortsReserved()
     {
-        static List<(int First, int Last)> Reserved(string protocol)
+        try
         {
-            var ranges = new List<(int, int)>();
-            try
+            var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "netsh.exe"),
+                "int ipv6 show excludedportrange protocol=tcp")
             {
-                var psi = new ProcessStartInfo("netsh", $"int {protocol} show excludedportrange protocol=tcp")
-                {
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                };
-                using var probe = Process.Start(psi);
-                if (probe is null) return ranges;
-                string text = probe.StandardOutput.ReadToEnd();
-                if (!probe.WaitForExit(3000))
-                {
-                    try { probe.Kill(true); } catch (Exception) { }
-                }
-                foreach (var line in text.Split('\n'))
-                {
-                    var m = System.Text.RegularExpressions.Regex.Match(line, @"^\s*(\d+)\s+(\d+)\s*$");
-                    if (m.Success && int.TryParse(m.Groups[1].Value, out var first) &&
-                        int.TryParse(m.Groups[2].Value, out var last))
-                        ranges.Add((first, last));
-                }
+                RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true,
+            };
+            using var probe = Process.Start(psi);
+            if (probe is null) return;
+            var output = probe.StandardOutput.ReadToEndAsync();
+            if (!probe.WaitForExit(3000))
+            {
+                probe.Kill(true);
+                return;
             }
-            catch (Exception) { }
-            return ranges;
+            if (probe.ExitCode == 0 && output.Wait(1000) && AirDropPortWarning(output.Result) is { } warning)
+                Say("ports: " + warning);
         }
-
-        (int First, int Last)[] ours = [(8770, 8779), (18771, 18779), (28771, 28779)];
-        var reserved = Reserved("ipv6").Concat(Reserved("ipv4")).Distinct().ToList();
-        var hits = reserved.Where(r => ours.Any(o => r.First <= o.Last && o.First <= r.Last)).ToList();
-        if (hits.Count == 0) return;
-        Say("ports: AirDrop needs " + string.Join(", ", ours.Select(o => $"{o.First}-{o.Last}")) +
-            ", and Windows reserved " + string.Join(", ", hits.Select(r => $"{r.First}-{r.Last}").Distinct()) +
-            " for Hyper-V/WinNAT: the engine cannot bind them, so phones will not deliver files. " +
-            "To keep the range for AirDrop, in an administrator window: net stop winnat, then " +
-            "netsh int ipv6 add excludedportrange protocol=tcp startport=8770 numberofports=10, " +
-            "then net start winnat, and restart nekodrop.");
+        catch (Exception) { }
     }
 
     /// <summary>Called once when the service starts.</summary>
