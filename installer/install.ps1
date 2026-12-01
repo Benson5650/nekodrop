@@ -726,7 +726,7 @@ Step 'firewall: AirDrop (link-local), Android Share, LocalSend, Quick Share and 
 }
 
 'Service'
-Step 'install and start NekoDropService (LocalSystem, automatic)' {
+Step 'install NekoDropService (LocalSystem) and start it if enabled' {
   $exe = Join-Path $Target 'NekoDropService.exe'
   if (-not (Get-Service $Service -ErrorAction SilentlyContinue)) {
     New-Service -Name $Service -BinaryPathName "`"$exe`"" -DisplayName 'nekodrop AirDrop' `
@@ -735,10 +735,29 @@ Step 'install and start NekoDropService (LocalSystem, automatic)' {
   } else {
     # Start-Service does not update the BinaryPathName of an existing service:
     # reinstalling into another folder would keep starting the old copy.
-    sc.exe config $Service binPath= "`"$exe`"" | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "sc.exe config $Service binPath exited $LASTEXITCODE" }
+    # Pass one Windows command line so PowerShell 5.1 preserves the literal
+    # quotes that SCM needs around an executable path containing spaces.
+    $arguments = 'config {0} binPath= "\"{1}\""' -f $Service, $exe
+    $config = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
+    if ($config.ExitCode -ne 0) { throw "sc.exe config $Service binPath exited $($config.ExitCode)" }
   }
-  Start-Service $Service
+  # The Wi-Fi recovery script disables this service to keep Windows in control.
+  $serviceDisabled = (Get-Service -Name $Service -ErrorAction Stop).StartType -eq 'Disabled'
+  if (-not $serviceDisabled) {
+    try { Start-Service $Service -ErrorAction Stop }
+    catch {
+      # It may have been disabled after Get-Service. Suppress only ERROR_SERVICE_DISABLED.
+      $cause = $_.Exception
+      while ($cause -and $cause -isnot [System.ComponentModel.Win32Exception]) {
+        $cause = $cause.InnerException
+      }
+      if (-not $cause -or $cause.NativeErrorCode -ne 1058) { throw }
+      $serviceDisabled = $true
+    }
+  }
+  if ($serviceDisabled) {
+    Write-Warning 'NekoDropService is disabled. To use AirDrop again, set nekodrop AirDrop to Automatic and start it in Windows Services.'
+  }
 }
 if ($DryRun) { 'Dry run: nothing was changed.' } else { 'nekodrop is installed.'; Stop-Transcript | Out-Null }
 exit 0

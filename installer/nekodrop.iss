@@ -37,6 +37,9 @@ Name: "ko"; MessagesFile: "compiler:Languages\Korean.isl"
 Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 
 [CustomMessages]
+ServiceDisabled=nekodrop was updated. AirDrop is paused because its Windows service is disabled.%n%nTo use it again, set nekodrop AirDrop to Automatic and start it in Windows Services.
+zh.ServiceDisabled=nekodrop 已更新。Windows 服务仍处于禁用状态，AirDrop 暂停使用。%n%n如需恢复，请在 Windows「服务」中把 nekodrop AirDrop 的启动类型改为「自动」并启动。
+zht.ServiceDisabled=nekodrop 已更新。Windows 服務仍處於停用狀態，AirDrop 暫停使用。%n%n如需恢復，請在 Windows「服務」中把 nekodrop AirDrop 的啟動類型改為「自動」並啟動。
 zh.Installing=正在安装驱动、TAP 网卡、防火墙规则和 nekodrop 服务（约需 1 分钟）…
 en.Installing=Installing the driver, TAP adapter, firewall rules and the nekodrop service (about a minute)…
 zh.Failed=nekodrop 的系统组件没有装好：%n%n%1%n%n完整日志：%2
@@ -84,7 +87,7 @@ Name: "{autoprograms}\nekodrop - diagnostic report"; Filename: "{app}\report.cmd
 [Run]
 ; Started as the signed-in user: the first start registers the Explorer
 ; "用 nekodrop 发送" menu, Send To and the notification protocol for that user.
-Filename: "{app}\nekodrop.exe"; Description: "{cm:StartNow}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: InstalledSuccessfully
+Filename: "{app}\nekodrop.exe"; Description: "{cm:StartNow}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: ShouldLaunchClient
 
 [UninstallRun]
 Filename: "{app}\nekodrop.exe"; Parameters: "--unregister"; Flags: waituntilterminated skipifdoesntexist runhidden; RunOnceId: "nekodrop-unregister"
@@ -96,6 +99,7 @@ Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Fil
 [Code]
 var
   InstallFailed: Boolean;
+  ServiceDisabled: Boolean;
 
 function CommandLineHas(const Switch: String): Boolean;
 var
@@ -107,9 +111,9 @@ begin
       Result := True;
 end;
 
-function InstalledSuccessfully: Boolean;
+function ShouldLaunchClient: Boolean;
 begin
-  Result := not InstallFailed;
+  Result := not InstallFailed and not ServiceDisabled;
 end;
 
 function GetCustomSetupExitCode: Integer;
@@ -127,6 +131,7 @@ var
   Err: String;
   LogPath: String;
   LaunchArgs: String;
+  StartType: Cardinal;
   I: Integer;
 begin
   if CurStep <> ssPostInstall then Exit;
@@ -158,6 +163,14 @@ begin
     if Err = '' then
       Err := 'install.ps1 exit code ' + IntToStr(Code);
     SuppressibleMsgBox(FmtMessage(CustomMessage('Failed'), [Err, LogPath]), mbError, MB_OK, IDOK);
+  end
+  else if RegQueryDWordValue(HKLM, 'SYSTEM\CurrentControlSet\Services\NekoDropService', 'Start', StartType) and
+          (StartType = 4) then
+  begin
+    ServiceDisabled := True;
+    Log('NekoDropService is disabled. Skipping client launch.');
+    if not WizardSilent then
+      SuppressibleMsgBox(CustomMessage('ServiceDisabled'), mbInformation, MB_OK, IDOK);
   end
   else if WizardSilent then
   begin

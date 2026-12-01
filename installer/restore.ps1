@@ -7,8 +7,8 @@
 #   3. removes nekodrop's driver packages from the driver store
 #   4. adds back saved Wi-Fi networks Windows lost (from nekodrop's backup)
 #   5. turns the "nekodrop" TAP adapter off and makes sure WLAN AutoConfig runs
-# nekodrop stays installed; run the installer again to use it, or
-# -Uninstall to remove it completely afterwards.
+# To use nekodrop again, reinstall its driver package, then enable and start the
+# service in Windows Services. Use -Uninstall to remove it completely.
 # -SelfTest checks target card resolution and vendor driver-package selection
 # against made-up devices and exits 0 (all pass) or 1; it needs no
 # administrator rights and no card, and changes and writes nothing.
