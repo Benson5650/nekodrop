@@ -61,6 +61,25 @@ static class ModeTransitionSelfTest
         Check(!Supervisor.CanSkipStart(true, true, false, true, off) &&
               !Supervisor.CanSkipStart(false, false, false, false, off),
               "an explicit fallback restart and a wake from native idle still start the radio");
+        long At(int seconds) => seconds * System.Diagnostics.Stopwatch.Frequency;
+        var passive = new PassiveWakeGate();
+        Check(passive.Observe(At(0), false) && passive.Observe(At(85), false), "first BLE discovery can wake the radio");
+        passive.BeginHandBack(At(90), quick: false);
+        Check(Enumerable.Range(0, 10).All(i => !passive.Observe(At(95 + i * 15), false)),
+              "a continuous BLE burst cannot immediately retake a returned card");
+        Check(!passive.Observe(At(261), true), "Windows recovery blocks even a fresh BLE advertisement");
+        Check(passive.Observe(At(291), false), "a new advertisement after quiet can wake once Windows recovers");
+
+        var duringRecovery = new PassiveWakeGate();
+        duringRecovery.BeginHandBack(At(90), quick: false);
+        Check(!duringRecovery.Observe(At(95), true) && !duringRecovery.Observe(At(110), false) &&
+              duringRecovery.Observe(At(140), false),
+              "a burst that starts during recovery must go quiet before retaking the card");
+
+        var quick = new PassiveWakeGate();
+        quick.BeginHandBack(At(50), quick: true);
+        Check(!quick.Observe(At(60), false) && quick.Observe(At(65), false),
+              "quick release preserves its short cooldown when there was no prior burst");
         var saveErrors = new List<string>();
         Supervisor.SaveLearnedRadioSettings("peer-channel", () => throw new UnauthorizedAccessException("access denied"), saveErrors.Add);
         Supervisor.SaveLearnedRadioSettings("peer-country", () => throw new IOException("file busy"), saveErrors.Add);

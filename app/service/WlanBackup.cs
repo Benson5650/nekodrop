@@ -157,6 +157,13 @@ public static class WlanBackup
         }
     }
 
+    internal static bool NativeInterfacePresent(string instanceId)
+    {
+        if (Card.NetworkInterfaceId(instanceId) is not Guid guid || !Open(out var handle)) return false;
+        try { return Interfaces(handle).Contains(guid); }
+        finally { WlanCloseHandle(handle, IntPtr.Zero); }
+    }
+
     /// <summary>
     /// After the vendor driver gets the card back: restore the saved profiles,
     /// then ask Windows to join its default saved network. Returns true only

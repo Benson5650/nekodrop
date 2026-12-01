@@ -59,7 +59,8 @@ public sealed class Supervisor : IDisposable
     string? _noVendorDriverSaid;
     Card.Info? _takenCard;
     /// <summary>The give-back task restores Windows' profiles and may retry through PnP.</summary>
-    Task? _wifiReconnect;
+    Task<bool>? _wifiReconnect;
+    int _wifiReconnectEpoch = -1;
     /// <summary>Invalidates a give-back task when a new start/stop begins.</summary>
     int _wifiEpoch;
     /// <summary>Cancels a give-back task's DHCP/connect wait when the card changes hands.</summary>
@@ -640,7 +641,7 @@ public sealed class Supervisor : IDisposable
     }
 
     DateTime _quickReleaseAt = DateTime.MinValue;
-    DateTime _quickReleaseCooldownUntil = DateTime.MinValue;
+    readonly PassiveWakeGate _passiveWake = new();
 
     /// <summary>The client wants AirDrop now (opened the window, a phone nearby is sharing).</summary>
     public void Wake(bool retry = false, bool fromBle = false)
@@ -649,28 +650,36 @@ public sealed class Supervisor : IDisposable
         {
             if (_holdFirmwareRetry && !retry) return;
             var now = DateTime.UtcNow;
-            /* After quick release in on-demand mode, ignore passive BLE wake-ups
-             * briefly so a nearby unlocked iPad does not take the card right back (#96). */
-            if (fromBle && !retry && now < _quickReleaseCooldownUntil) return;
+            if (fromBle && !retry)
+            {
+                var recovering = _stoppingEpoch == _wifiEpoch ||
+                    (!_wanted && State == RadioState.Error && !_vendorDriverReturned) ||
+                    (_wifiReconnectEpoch == _wifiEpoch && _wifiReconnect is { } reconnect &&
+                     (!reconnect.IsCompletedSuccessfully || !reconnect.Result));
+                if (!_passiveWake.Observe(Stopwatch.GetTimestamp(), recovering)) return;
+            }
+            // A passive advertisement can request a radio session. Repeated
+            // advertisements during that session are not AirDrop activity.
+            if (!fromBle) _lastUse = now;
             /* Out of DMA memory (#94): a wake-up (a phone sharing nearby, every second
              * or so) restarted the radio at once and reset the back-off, so it retried
              * several times a second, each try locking gigabytes of pages to look for
              * low ones. The watchdog restarts when the back-off is over. */
             if (!retry && ((_retryAt != DateTime.MinValue && now < _retryAt) || now < _dmaHoldUntil))
-            {
-                _lastUse = now;
                 return;
-            }
             if (!fromBle) _quickReleaseAt = DateTime.MinValue;
+            // Start and a watchdog hand-back share the same state lock.
+            Start(fromBle ? "woken by BLE" : "woken by the client", wake: true);
         }
-        _lastUse = DateTime.UtcNow;
-        Start("woken", wake: true);
     }
 
     public void Touch()
     {
-        lock (_lock) _quickReleaseAt = DateTime.MinValue;
-        _lastUse = DateTime.UtcNow;
+        lock (_lock)
+        {
+            _quickReleaseAt = DateTime.MinValue;
+            _lastUse = DateTime.UtcNow;
+        }
     }
 
     /// <summary>An AirDrop transfer finished: release the card soon when on-demand quick release is on (#96).</summary>
@@ -697,6 +706,7 @@ public sealed class Supervisor : IDisposable
             // A window or BLE wake can arrive while the retained station is still waiting
             // for the new awdld to attach. Keep that radio generation and its TAP alive.
             if (CanSkipStart(restart, _wanted, _queuedStart == _wifiEpoch, _stationModeEpoch == _wifiEpoch, State)) return;
+            if (wake) _lastUse = DateTime.UtcNow;
             _wanted = true;
             ++_launchGen;
             Monitor.PulseAll(_lock);
@@ -1801,21 +1811,20 @@ public sealed class Supervisor : IDisposable
                 if (mtk && _mtkBackgroundScans < 4) _mtkBackgroundScans++;
                 WifiScan(background: true);
             }
-            bool doQuickRelease = false;
             lock (_lock)
             {
-                if (_quickReleaseAt != DateTime.MinValue && DateTime.UtcNow >= _quickReleaseAt)
+                now = DateTime.UtcNow;
+                var quick = _quickReleaseAt != DateTime.MinValue && now >= _quickReleaseAt;
+                if (quick) _quickReleaseAt = DateTime.MinValue;
+                if (_wanted && EffectiveMode() == NetMode.OnDemand && State == RadioState.On &&
+                    ((quick && _cfg.QuickReleaseOnDemand) || now - _lastUse > TimeSpan.FromSeconds(_cfg.IdleSeconds)))
                 {
-                    _quickReleaseAt = DateTime.MinValue;
-                    doQuickRelease = EffectiveMode() == NetMode.OnDemand && State == RadioState.On && _cfg.QuickReleaseOnDemand;
-                    if (doQuickRelease) _quickReleaseCooldownUntil = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+                    var quickHandBack = quick && _cfg.QuickReleaseOnDemand;
+                    _passiveWake.BeginHandBack(Stopwatch.GetTimestamp(), quickHandBack);
+                    Stop(quickHandBack ? "transfer done (quick release)" : "idle", giveBack: true, background: true);
+                    continue;
                 }
             }
-            if (doQuickRelease)
-                Stop("transfer done (quick release)", giveBack: true);
-            else if (EffectiveMode() == NetMode.OnDemand && State == RadioState.On &&
-                DateTime.UtcNow - _lastUse > TimeSpan.FromSeconds(_cfg.IdleSeconds))
-                Stop("idle", giveBack: true);
             if (DateTime.UtcNow - _probeAt >= TimeSpan.FromSeconds(15))
             {
                 _probeAt = DateTime.UtcNow;
@@ -2541,31 +2550,42 @@ public sealed class Supervisor : IDisposable
         }
         var task = Task.Run(() =>
         {
-            if (token.IsCancellationRequested) return;
+            if (token.IsCancellationRequested) return false;
             var ok = WlanBackup.RestoreAndConnect(Say, instanceId, preferred, token, hardwareMac);
             // A newer start/stop has taken over the card. Never run a PnP
             // restart from an old session: it would reset the card while the
             // next session is binding it.
-            if (token.IsCancellationRequested || (epoch >= 0 && epoch != Volatile.Read(ref _wifiEpoch))) return;
-            if (ok || !resetOnFailure) return;
+            if (token.IsCancellationRequested || (epoch >= 0 && epoch != Volatile.Read(ref _wifiEpoch))) return false;
             // Fast path failed to reach IPv4 Internet. Keep the clean-stop
             // shortcut for the common case, but do not leave the card in a
             // degraded state: retry once through the full PnP reset.
-            Say("Wi-Fi: fast path did not reach IPv4 Internet; retrying with a PnP device restart");
-            try
+            if (!ok && resetOnFailure)
             {
-                var card = Card.Find();
-                if (card is { InfPath: not "" } && string.Equals(card.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase) &&
-                    !Card.BoundToProxy(card) && !Card.ByKernelDriver(card))
+                Say("Wi-Fi: fast path did not reach IPv4 Internet; retrying with a PnP device restart");
+                try
                 {
-                    Card.Restart(card.InstanceId);
-                    if (token.IsCancellationRequested || (epoch >= 0 && epoch != Volatile.Read(ref _wifiEpoch))) return;
-                    WlanBackup.RestoreAndConnect(Say, instanceId, preferred, token, hardwareMac);
+                    var card = Card.Find();
+                    if (card is { InfPath: not "" } && string.Equals(card.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase) &&
+                        !Card.BoundToProxy(card) && !Card.ByKernelDriver(card))
+                    {
+                        Card.Restart(card.InstanceId);
+                        if (token.IsCancellationRequested || (epoch >= 0 && epoch != Volatile.Read(ref _wifiEpoch))) return false;
+                        WlanBackup.RestoreAndConnect(Say, instanceId, preferred, token, hardwareMac);
+                    }
                 }
+                catch (Exception e) { Say("Wi-Fi: PnP fallback failed: " + e.Message); }
             }
-            catch (Exception e) { Say("Wi-Fi: PnP fallback failed: " + e.Message); }
+            if (token.IsCancellationRequested) return false;
+            var nativePresent = WlanBackup.NativeInterfacePresent(instanceId);
+            if (token.IsCancellationRequested) return false;
+            if (!nativePresent) Say("Wi-Fi: Windows WLAN interface did not reappear. Automatic AirDrop wake is paused for this hand-back.");
+            return nativePresent;
         });
-        lock (_lock) _wifiReconnect = task;
+        lock (_lock)
+        {
+            _wifiReconnect = task;
+            _wifiReconnectEpoch = epoch;
+        }
     }
 
     Process Spawn(string exe, IEnumerable<string> args, Action<string> onLine)
