@@ -6,6 +6,30 @@
 
 ---
 
+## v2.5.2 (Preview / 预览版)
+
+### 中文
+
+- **安装包和内存瘦身**（[#185](https://github.com/zheznanohana/nekodrop/issues/185)，感谢 @fysdm）：
+  - 服务和客户端共用一份 .NET 8 运行时，不再各自打包一份压缩的单文件程序；Windows 可以直接映射共用的程序集，不必解压进私有内存（[#191](https://github.com/zheznanohana/nekodrop/pull/191)）。
+  - 快速分享和华为分享共用一份 cryptography/cffi/pycparser（[#188](https://github.com/zheznanohana/nekodrop/pull/188)），内置 Python 去掉了没用到的 sqlite3 等约 2.4 MB 文件（[#189](https://github.com/zheznanohana/nekodrop/pull/189)），签名工具只在安装时使用、不再留在安装目录（[#187](https://github.com/zheznanohana/nekodrop/pull/187)）。升级时会清理旧版本留下的这些文件。
+  - 主面板隐藏后空闲一段时间（没有传输、没有打开的对话框），会释放窗口以归还内存，再次打开时重建（[#190](https://github.com/zheznanohana/nekodrop/pull/190)）。
+- **执行过「恢复 Windows Wi-Fi」后，再升级安装报错**（[#199](https://github.com/zheznanohana/nekodrop/pull/199)，感谢 @LiGonghao3）：恢复脚本会把 nekodrop 服务设为禁用，之前升级时安装器强行启动它而失败。现在保持禁用、安装完成，并提示如何在 Windows「服务」里重新启用。顺带修复了重装到带空格的目录时服务路径缺少引号的问题。
+- **新增可选：让 Clash 客户端跟随 nekodrop 的 Wi-Fi**（[#196](https://github.com/zheznanohana/nekodrop/pull/196)，感谢 @Futaoj）：「同时上网」模式下 Clash TUN 可能选错出口网卡，网卡还给 Windows 后又一直绑着旧网卡。安装时勾选「在 Clash 客户端中跟随 nekodrop Wi-Fi」后，会自动切换 FlClash、Clash Verge Rev 或 mihomo 的出口网卡，还回网卡时恢复原设置。**默认关闭**，开始菜单里也可以单独开关。它与服务、客户端共用运行时，安装包只多约 0.8 MB。
+
+### English
+
+- **A smaller install and less memory** ([#185](https://github.com/zheznanohana/nekodrop/issues/185), thanks @fysdm):
+  - The service and the client share one .NET 8 runtime instead of each shipping a compressed single-file bundle, so Windows maps the shared assemblies instead of unpacking them into private memory ([#191](https://github.com/zheznanohana/nekodrop/pull/191)).
+  - Quick Share and Huawei Share share one copy of cryptography/cffi/pycparser ([#188](https://github.com/zheznanohana/nekodrop/pull/188)), the embedded Python drops about 2.4 MB of unused files such as sqlite3 ([#189](https://github.com/zheznanohana/nekodrop/pull/189)), and the signing tools are used during setup only and no longer left in the install folder ([#187](https://github.com/zheznanohana/nekodrop/pull/187)). Updates remove what older versions left behind.
+  - Once the hidden main panel has been idle (no transfer, no open dialog), its window is released to give memory back and rebuilt when opened again ([#190](https://github.com/zheznanohana/nekodrop/pull/190)).
+- **Updating failed after "restore Windows Wi-Fi"** ([#199](https://github.com/zheznanohana/nekodrop/pull/199), thanks @LiGonghao3): the restore script disables the nekodrop service, and the installer then failed trying to start it. It now leaves the service disabled, finishes, and says how to enable it again in Windows Services. Also fixes a service path that lost its quotes when installed to a folder with spaces.
+- **New, optional: Clash clients follow nekodrop's Wi-Fi** ([#196](https://github.com/zheznanohana/nekodrop/pull/196), thanks @Futaoj): in Concurrent mode Clash TUN could pick the wrong uplink, and stay bound to it after Windows took the card back. With "Follow nekodrop Wi-Fi in Clash clients" ticked in setup, FlClash, Clash Verge Rev or mihomo get their outbound interface switched automatically and restored when the card is handed back. **Off by default**; Start menu shortcuts turn it on or off. It shares the runtime with the service and client, adding about 0.8 MB.
+
+这些改动只在 CI 和本地自测中验证过，没有在真机上完整测试安装和升级 / These changes have been checked in CI and local self-tests only, not with a full install and update on real hardware.
+
+---
+
 ## v2.5.1 (Preview / 预览版)
 
 ### 中文
