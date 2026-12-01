@@ -38,9 +38,13 @@ class NcSocket:
         try:
             self._sock = socket.create_connection((host, int(port)), timeout=connect_timeout)
             self._sock.settimeout(None)
-        except OSError:
+        except OSError as e:
             # Like nc that could not connect: it has exited, its stdout is at
-            # EOF and writing to it breaks the pipe. anDrop reports that itself.
+            # EOF and writing to it breaks the pipe. anDrop reports that itself,
+            # as a bare BrokenPipeError (#172: a tablet accepted, then "the
+            # computer cancelled"): say why the connection failed, without the address.
+            print(f'huawei: connect failed: {type(e).__name__} errno={getattr(e, "errno", None)} '
+                  f'target={address_kind(host)} port={port}', file=sys.stderr, flush=True)
             self._sock, other = socket.socketpair()
             other.close()
             self.returncode = 1
@@ -79,6 +83,22 @@ class NcSocket:
 
     def wait(self, timeout=None):
         return 0 if self.returncode is None else self.returncode
+
+
+def address_kind(host):
+    """What kind of address a peer gave, never the address itself."""
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(str(host).split('%')[0])
+    except ValueError:
+        return 'unreadable'
+    if ip.is_link_local:
+        return f'link-local-ipv{ip.version}'
+    if ip.version == 4 and ip in ipaddress.ip_network('100.64.0.0/10'):
+        return 'shared-100.64/10'
+    if ip.is_private:
+        return f'private-ipv{ip.version}'
+    return f'public-ipv{ip.version}' if ip.is_global else f'other-ipv{ip.version}'
 
 
 def _nc_target(args):

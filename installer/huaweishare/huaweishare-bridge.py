@@ -310,6 +310,11 @@ def selftest():
     listener.write(b'pong')
     assert os.read(client.stdout.fileno(), 4) == b'pong'
     client.close(); listener.close()
+    # #172: the connect-failure note names the kind of address, never the address.
+    assert win_compat.address_kind('192.168.3.7') == 'private-ipv4'
+    assert win_compat.address_kind('fe80::1%12') == 'link-local-ipv6'
+    assert win_compat.address_kind('100.70.1.2') == 'shared-100.64/10'
+    assert win_compat.address_kind('nope') == 'unreadable'
     print(json.dumps({'huaweishare_selftest': 'passed'}), flush=True)
 
 
