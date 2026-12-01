@@ -121,17 +121,45 @@ Copy-Item "$repo\build\kdriver\package\*" "$stage\kdriver\"
 Copy-Item "$PSScriptRoot\kdriver-install.ps1", "$PSScriptRoot\kdriver-restore.ps1" "$stage\kdriver\"
 
 'service and client'
-# Self-contained single files: the target PC needs no .NET runtime, and the two
-# apps cannot overwrite each other's runtime libraries in the shared folder.
-$single = '--self-contained', 'true', '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true',
-          '-p:EnableCompressionInSingleFile=true', '-p:DebugType=none'
-dotnet publish "$repo\app\service\NekoDrop.Service.csproj" -c Release -o "$stage" --nologo -v q @single
+# Self-contained with a shared .NET 8 runtime in $stage (no compressed single-file
+# bundles): avoids shipping two copies of CoreCLR/BCL and lets Windows memory-map
+# assemblies as shared MEM_IMAGE instead of decompressing them into private RAM.
+# Publish into separate folders first and verify every shared file matches byte-for-byte
+# so package version drift between client and service cannot silently overwrite DLLs.
+$publishArgs = '--self-contained', 'true', '-p:PublishSingleFile=false', '-p:DebugType=none'
+$pubSvc = "$repo\build\publish-service"
+$pubCli = "$repo\build\publish-client"
+foreach ($d in $pubSvc, $pubCli) {
+  if (Test-Path $d) { Remove-Item $d -Recurse -Force }
+  New-Item -ItemType Directory -Force $d | Out-Null
+}
+dotnet publish "$repo\app\service\NekoDrop.Service.csproj" -c Release -o $pubSvc --nologo -v q @publishArgs
 if ($LASTEXITCODE -ne 0) { throw 'service publish failed' }
+dotnet publish "$repo\app\client\NekoDrop.csproj" -c Release -o $pubCli --nologo -v q @publishArgs
+if ($LASTEXITCODE -ne 0) { throw 'client publish failed' }
+
+$svcFiles = @{}
+foreach ($f in Get-ChildItem $pubSvc -Recurse -File) {
+  $rel = $f.FullName.Substring($pubSvc.Length + 1).ToLowerInvariant()
+  $svcFiles[$rel] = $f.FullName
+}
+$conflicts = @()
+foreach ($f in Get-ChildItem $pubCli -Recurse -File) {
+  $rel = $f.FullName.Substring($pubCli.Length + 1).ToLowerInvariant()
+  if ($svcFiles.ContainsKey($rel)) {
+    $h1 = (Get-FileHash -LiteralPath $svcFiles[$rel] -Algorithm SHA256).Hash
+    $h2 = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
+    if ($h1 -ne $h2) { $conflicts += $rel }
+  }
+}
+if ($conflicts.Count -gt 0) {
+  throw "Shared .NET runtime conflict between service and client (keep package versions aligned): $($conflicts -join ', ')"
+}
+Copy-Item "$pubSvc\*" $stage -Recurse -Force
+Copy-Item "$pubCli\*" $stage -Recurse -Force
 # The card catalog's offline checks (app/service/CardCatalog.cs): no card or admin rights needed.
 & "$stage\NekoDropService.exe" --selftest
 if ($LASTEXITCODE -ne 0) { throw 'service self-test failed' }
-dotnet publish "$repo\app\client\NekoDrop.csproj" -c Release -o "$stage" --nologo -v q @single
-if ($LASTEXITCODE -ne 0) { throw 'client publish failed' }
 Copy-Item "$repo\installer\install.ps1", "$repo\installer\uninstall.ps1", "$repo\installer\setup-tap.ps1",
           "$repo\installer\restore.ps1", "$repo\installer\restore.cmd",
           "$repo\installer\report.ps1", "$repo\installer\report.cmd" $stage
