@@ -9,8 +9,12 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../service/StationTap.cs" Link="StationTap.cs" />
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <!-- Same WindowsDesktop assemblies (ProtectedData, System.Drawing, WindowsBase) as the
+         service and client: the three share one runtime folder in the installer. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
     <PackageReference Include="YamlDotNet" Version="16.3.0" />
     <PackageReference Include="System.Management" Version="8.0.0" />
+    <!-- Matches the 10.0.12 copy CoreJ2K.Windows brings into the client. -->
+    <PackageReference Include="System.Drawing.Common" Version="10.0.12" />
   </ItemGroup>
 </Project>
