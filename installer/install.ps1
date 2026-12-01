@@ -608,6 +608,14 @@ public static extern bool MoveFileEx(string from, string to, int flags);
       Start-Sleep -Seconds 2
     }
   }
+  # Upgrades from single-file builds: remove stale .NET self-extract caches left by earlier versions.
+  foreach ($cache in 'C:\Windows\System32\config\systemprofile\AppData\Local\Temp\.net\NekoDropService',
+                     'C:\Windows\Temp\.net\NekoDropService',
+                     (Join-Path $env:TEMP '.net\nekodrop')) {
+    if (Test-Path -LiteralPath $cache) {
+      Remove-Item -LiteralPath $cache -Recurse -Force -ErrorAction SilentlyContinue
+    }
+  }
 }
 
 'Driver'

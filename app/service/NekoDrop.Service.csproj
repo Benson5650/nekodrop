@@ -13,9 +13,11 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationIcon>../assets/nekodrop.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>zh-Hans;zh-Hant;en;fr;es;ko;ja</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Align shared WindowsDesktop assemblies (ProtectedData, EventLog) with the client when sharing one runtime directory. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.1" />
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
   </ItemGroup>
 </Project>
