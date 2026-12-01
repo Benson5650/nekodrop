@@ -311,6 +311,23 @@ void test_rfc1042_wrapped_awdl_tcp() {
   assert(seg2.source == 0x2242 && seg2.destination == 0xc001 && seg2.acknowledgment == 0x00020000u);
 }
 
+void test_wcid_stall_flush_threshold() {
+  // No WCID frames inflight -> disabled
+  assert(awdl::wcid_stall_flush_threshold_us(0, true, 5000000, 0) == 0);
+  // Low inflight during TCP slow-start / RTO backoff (queue_empty=true, <16) MUST still flush (#193)
+  assert(awdl::wcid_stall_flush_threshold_us(1, true, 5000000, 0) == awdl::kWcidStallFlushLowUS);
+  assert(awdl::wcid_stall_flush_threshold_us(8, true, 5000000, 0) == awdl::kWcidStallFlushLowUS);
+  // Heavy inflight or non-empty data queue flushes faster
+  assert(awdl::wcid_stall_flush_threshold_us(16, true, 5000000, 0) == awdl::kWcidStallFlushHeavyUS);
+  assert(awdl::wcid_stall_flush_threshold_us(4, false, 5000000, 0) == awdl::kWcidStallFlushHeavyUS);
+  // Recent peer FC.PM=1 (e.g. Apple Control BlockAck 0x1094) accelerates flush to 120 ms
+  assert(awdl::wcid_stall_flush_threshold_us(6, true, 5000000, 4800000) == awdl::kWcidStallFlushPmUS);
+  assert(awdl::wcid_stall_flush_threshold_us(60, false, 5000000, 4900000) == awdl::kWcidStallFlushPmUS);
+  // Stale PM=1 (>= 1 s ago) falls back to normal threshold
+  assert(awdl::wcid_stall_flush_threshold_us(6, true, 5000000, 4000000) == awdl::kWcidStallFlushLowUS);
+  assert(awdl::wcid_stall_flush_threshold_us(60, false, 5000000, 4000000) == awdl::kWcidStallFlushHeavyUS);
+}
+
 } // namespace
 
 int main() {
@@ -321,6 +338,7 @@ int main() {
   test_window_inflight_tapering();
   test_dual_channel_slot_following();
   test_rfc1042_wrapped_awdl_tcp();
-  std::printf("PASS: all AWDL schedule, Doze-gate, inflight-tapering, slot-following & TCP zombie-purge tests succeeded\n");
+  test_wcid_stall_flush_threshold();
+  std::printf("PASS: all AWDL schedule, Doze-gate, inflight-tapering, slot-following, TCP zombie-purge & WCID stall tests succeeded\n");
   return 0;
 }
