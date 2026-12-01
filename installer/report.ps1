@@ -305,8 +305,33 @@ function Hide-Ssid([string]$s, [string]$name, [string]$tag) {
   return [regex]::Replace($s, $re, $tag.Replace('$', '$$'))
 }
 
+# The receiver tries these IPv6 TCP ports in order (scripts/patch-engine.py).
+function Get-AirDropPortWarning([string[]]$ranges) {
+  $ports = 8771..8779 + 18771..18779 + 28771..28779
+  $listed = @{}
+  foreach ($line in $ranges) {
+    if ($line -notmatch '^\s*([0-9]{1,5})\s+([0-9]{1,5})\s*\*?\s*$') { continue }
+    $first = [int]$Matches[1]; $last = [int]$Matches[2]
+    foreach ($port in $ports) {
+      if ($port -ge $first -and $port -le $last) { $listed[$port] = $true }
+    }
+  }
+  if (-not $listed.Count) { return }
+  $firstListed = ($listed.Keys | Measure-Object -Minimum).Minimum
+  $coverage = "Windows IPv6 TCP exclusions cover $($listed.Count) of $($ports.Count) AirDrop receiver ports, including $firstListed."
+  if ($listed.Count -eq $ports.Count) { return "$coverage If receiving fails, check engine.log for a bind error (WinError 10013)." }
+  return "$coverage The engine tries other ports if binding fails."
+}
+
 if ($SelfTest) {
   $fail = @()
+  if (Get-AirDropPortWarning @('Start Port   End Port', '8770 8770')) { $fail += 'port 8770 is not a receiver port' }
+  if ((Get-AirDropPortWarning @(' 18771   18771 *', '18771 18772')) -notlike '*2 of 27*18771*tries other ports*') {
+    $fail += 'overlapping exclusions in a spare range should still leave fallback ports'
+  }
+  if ((Get-AirDropPortWarning @('8700 8800', '18771 18779 *', '28771 28779')) -notlike '*27 of 27*engine.log*') {
+    $fail += 'all receiver port ranges are listed'
+  }
   # SSID redaction (#30).
   foreach ($t in @(
       @('2026-11-29 18:43:38 joining "202"', '202', '2026-11-29 18:43:38 joining "<SSID-1>"'),
@@ -899,27 +924,15 @@ W '```'
 W ''
 $excludedPorts = @(Run-Netsh @('interface', 'ipv6', 'show', 'excludedportrange', 'protocol=tcp') | Where-Object { $_ -match '^\s*\d+\s+\d+' })
 if ($excludedPorts.Count) {
-  W 'TCP IPv6 excluded port ranges (Hyper-V / WinNAT):'
+  W 'TCP IPv6 excluded port ranges:'
   W ''
   W '```'
   $excludedPorts | Select-Object -First 30 | ForEach-Object { W $_.Trim() }
   W '```'
   W ''
-  # #170: say it when one of these ranges covers AirDrop's ports, instead of
-  # leaving the reader to compare numbers.
-  $airdropPorts = @(@(8770, 8779), @(18771, 18779), @(28771, 28779))
-  $portClash = @()
-  foreach ($portLine in $excludedPorts) {
-    if ($portLine -match '^\s*(\d+)\s+(\d+)') {
-      $first = [int]$Matches[1]; $last = [int]$Matches[2]
-      foreach ($p in $airdropPorts) { if ($first -le $p[1] -and $p[0] -le $last) { $portClash += "$first-$last" } }
-    }
-  }
-  if ($portClash.Count) {
-    W ('**AirDrop ports 8770-8779 are inside ' + (($portClash | Select-Object -Unique) -join ', ') + '**: Hyper-V/WinNAT reserved that range, so the AirDrop engine cannot bind it and phones cannot deliver files. Keep it for AirDrop: 
-et stop winnat, then 
-etsh int ipv6 add excludedportrange protocol=tcp startport=8770 numberofports=10, then 
-et start winnat, and restart nekodrop.')
+  $portWarning = Get-AirDropPortWarning $excludedPorts
+  if ($portWarning) {
+    W $portWarning
     W ''
   }
 }
