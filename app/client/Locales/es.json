@@ -422,6 +422,7 @@
   "ls.err.busy": "El destinatario está ocupado con otra transferencia; trate de nuevo en breve",
   "tray.mtaRelaySub": "Auto-relay Apple  ⁇  Android",
   "mta.tag": "Android Compartir",
+  "mta.v1Only": "Solo recepción",
   "mta.on": "Activar Android Share (Same-LAN bidireccional)",
   "mta.onHint": "Pure user-mode BLE discovery + LAN transferencia con conductores de nulo cero. Verificado bidireccional en OPPO / OnePlus / realme en el mismo LAN Wi-Fi.",
   "mta.relay": "Modo de relayo de ecosistemas (Apple  ⁇  Android)",

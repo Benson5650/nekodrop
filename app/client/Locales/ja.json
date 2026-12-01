@@ -422,6 +422,7 @@
   "ls.err.busy": "受信者は別の転送に忙しく、もう一度試してみる。",
   "tray.mtaRelaySub": "自動リリース アップル  ⁇  Android",
   "mta.tag": "Android シェア",
+  "mta.v1Only": "受信のみ",
   "mta.on": "Android シェアを有効にする(同一LAN 二方向)",
   "mta.onHint": "純粋なユーザーモードのBLE発見 + ゼロコアドライバーを搭載したLAN転送. OPPO / OnePlus / realme で同じ Wi-Fi LAN で両方向検証。",
   "mta.relay": "クロス・エコシステム・レレレイモード(Apple  ⁇  Android)",

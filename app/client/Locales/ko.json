@@ -422,6 +422,7 @@
   "ls.err.busy": "수신자는 또 다른 전송에 바쁘다; 짧은 시간에 다시 시도하십시오",
   "tray.mtaRelaySub": "애플  ⁇  안드로이드  ⁇  안드로이드",
   "mta.tag": "안드로이드 공유",
+  "mta.v1Only": "수신 전용",
   "mta.on": "안드로이드 공유를 활성화 (동일한 LAN 양방향)",
   "mta.onHint": "순수한 사용자 모드 BLE 탐지 + 0 코너 드라이버와 LAN 전송. 동일한 Wi-Fi LAN에서 OPPO / OnePlus / realme에서 양방향으로 확인.",
   "mta.relay": "크로스 에코시스템 리레이 모드 (Apple  ⁇  안드로이드)",
