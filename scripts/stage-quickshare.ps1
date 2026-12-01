@@ -13,6 +13,7 @@ if ($LASTEXITCODE -or "$commit" -ne $pin) { throw 'Run scripts\fetch-deps.ps1 to
 $changes = git -C $upstream status --porcelain
 if ($LASTEXITCODE -or $changes) { throw 'Quick Share backend checkout is not clean.' }
 $stagePath = [IO.Path]::GetFullPath($Stage)
+& "$PSScriptRoot\stage-pydeps.ps1" -Stage $stagePath -Downloads $Downloads -Offline:$Offline
 $dest = Join-Path $stagePath 'quickshare'
 $wheels = Join-Path ([IO.Path]::GetFullPath($Downloads)) 'quickshare-wheels'
 $lock = Join-Path $PSScriptRoot 'quickshare-wheels.txt'

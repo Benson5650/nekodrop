@@ -16,20 +16,11 @@ if ($LASTEXITCODE -or "$commit" -ne $pin) { throw 'Run scripts\fetch-deps.ps1 to
 $changes = git -C $upstream status --porcelain
 if ($LASTEXITCODE -or $changes) { throw 'anDrop checkout is not clean.' }
 $stagePath = [IO.Path]::GetFullPath($Stage)
+& "$PSScriptRoot\stage-pydeps.ps1" -Stage $stagePath -Downloads $Downloads -Offline:$Offline
 $dest = Join-Path $stagePath 'huaweishare'
 $sources = Join-Path $dest 'androp\Sources'
 $scripts = Join-Path $dest 'androp\scripts'
-$wheels = Join-Path ([IO.Path]::GetFullPath($Downloads)) 'huaweishare-wheels'
-$lock = Join-Path $PSScriptRoot 'huaweishare-wheels.txt'
-New-Item -ItemType Directory -Force $dest, $sources, $scripts, $wheels | Out-Null
-$target = @('--platform','win_amd64','--implementation','cp','--python-version','3.12',
-            '--only-binary=:all:','--require-hashes','--no-deps','-r',$lock)
-if (-not $Offline) {
-  python -m pip download --disable-pip-version-check --dest $wheels @target
-  if ($LASTEXITCODE) { throw 'Huawei Share wheel download failed.' }
-}
-python -m pip install --disable-pip-version-check --no-user --no-compile --no-index --find-links $wheels --target $dest @target
-if ($LASTEXITCODE) { throw 'Huawei Share dependency staging failed.' }
+New-Item -ItemType Directory -Force $dest, $sources, $scripts | Out-Null
 # Only the Huawei runtime and its protocol modules; nothing of anDrop's macOS app.
 foreach ($f in 'huawei_runtime.py', 'huawei_tcp.py') { Copy-Item -LiteralPath "$upstream\Sources\$f" -Destination $sources }
 foreach ($n in 'transfer-probe', 'receive-probe', 'receive-channels', 'auth-probe', 'file-batch') {
