@@ -367,7 +367,8 @@ public static class WlanBackup
                 using var ev = log.ReadEvent() as System.Diagnostics.Eventing.Reader.EventLogRecord;
                 if (ev is null) break;
                 var data = ev.GetPropertyValues(fields);
-                if (data[0] is not string model || !model.Contains("MT7925", StringComparison.OrdinalIgnoreCase) ||
+                if (data[0] is not string model || !(model.Contains("MT7925", StringComparison.OrdinalIgnoreCase) ||
+                                                       model.Contains("RZ717", StringComparison.OrdinalIgnoreCase)) ||
                     !Guid.TryParse(data[1]?.ToString(), out var old) || !string.Equals(data[2]?.ToString(), ssid, StringComparison.Ordinal) ||
                     !checkedGuids.Add(old)) continue;
                 var dir = Path.Combine(WindowsStore, old.ToString("B"));

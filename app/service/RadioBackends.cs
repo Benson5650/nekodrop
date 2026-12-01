@@ -111,7 +111,8 @@ public sealed class Mt76RadioBackend : IRadioBackend
     public RadioBackendKind Kind => RadioBackendKind.Mt76;
     public string ExeName => "nekodrop-radio-mt.exe";
 
-    internal static bool IsMt7925(AdapterProfile profile) => profile is { VendorId: "14C3", DeviceId: "7925" };
+    /// <summary>The MT7925, under MediaTek's ID or AMD's RZ717 one (#195).</summary>
+    internal static bool IsMt7925(AdapterProfile profile) => profile is { VendorId: "14C3", DeviceId: "7925" or "0717" };
 
     static readonly HashSet<string> Unii3Regions = new(StringComparer.OrdinalIgnoreCase)
     {

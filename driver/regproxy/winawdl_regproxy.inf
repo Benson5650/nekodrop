@@ -54,6 +54,7 @@ HKR,,Icon,,"-5"
 %DeviceDescMtk792x% = RegProxy, PCI\VEN_14C3&DEV_7961
 %DeviceDescMtk792x% = RegProxy, PCI\VEN_14C3&DEV_0608
 %DeviceDescMt7925% = RegProxy, PCI\VEN_14C3&DEV_7925
+%DeviceDescMt7925% = RegProxy, PCI\VEN_14C3&DEV_0717
 
 [SourceDisksNames]
 1 = %DiskName%

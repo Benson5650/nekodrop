@@ -151,6 +151,9 @@ public static class CardCatalog
             ProxyInf, ProxyService, ProxyProvider, MediaTekProviders, Active: true),
         new AdapterProfile("14C3", "7925", "MediaTek", "MT7925", RadioBackendKind.Mt76, Mt7925Caps,
             ProxyInf, ProxyService, ProxyProvider, MediaTekProviders, Active: true),
+        // AMD RZ717 is the MT7925 under AMD's ID (#195): same chip, firmware and radio.
+        new AdapterProfile("14C3", "0717", "MediaTek", "MT7925 (RZ717)", RadioBackendKind.Mt76, Mt7925Caps,
+            ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
         // MediaTek MT7922 / MT7921 (nekodrop-radio-mtk.exe, mtkradio/):
         // Concurrent with a 5 GHz network (experimental, host-side station shares
         // the card's one channel with AWDL) & On-Demand; 1 MiB BAR0.
@@ -258,7 +261,7 @@ public static class CardCatalog
     {
         if (!TryParsePciId(instanceOrHardwareId, out var v, out var d)) return null;
         var m = ManualModels.FirstOrDefault(x => x.Key == modelKey);
-        if (m is null || m.VendorId != v || (m.Key == "mt7925" && d != "7925")) return null;
+        if (m is null || m.VendorId != v || (m.Key == "mt7925" && d is not ("7925" or "0717"))) return null;
         return new AdapterProfile(v, d, v switch { "8086" => "Intel", "14C3" => "MediaTek", _ => "Realtek" }, m.Name + " (chosen in settings)", m.Backend,
                                   m.Capabilities, ProxyInf, ProxyService, ProxyProvider, m.VendorProviderPatterns,
                                   Active: true, RadioFamily: m.Backend == RadioBackendKind.Iwx ? m.Key : null);
@@ -281,11 +284,11 @@ public static class CardCatalog
         var fail = new List<string>();
         void Check(bool ok, string what) { if (!ok) fail.Add(what); }
 
-        // The Intel IDs checked below, plus BE200, RTL8852CE, MT7902, MT7925,
-        // and four MT7922/MT7921 IDs: 25 active profiles.
+        // The Intel IDs checked below, plus BE200, RTL8852CE, MT7902, MT7925 and
+        // its RZ717 ID (#195), and four MT7922/MT7921 IDs: 26 active profiles.
         string[] intel = ["43F0", "A0F0", "02F0", "06F0", "34F0", "3DF0", "4DF0",
                           "2723", "2725", "7A70", "7AF0", "51F0", "51F1", "54F0", "7F70", "7740", "A840"];
-        Check(ActiveProfiles.Count == intel.Length + 8, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 8}");
+        Check(ActiveProfiles.Count == intel.Length + 9, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 9}");
         Check(AllProfiles.Count == ActiveProfiles.Count, $"{AllProfiles.Count} total profiles, expected {ActiveProfiles.Count}");
         foreach (var dev in intel)
         {
@@ -418,6 +421,14 @@ public static class CardCatalog
               SameLaunch(BuildRadioLaunch(mt7925, 6, false, "JP", null, true, true),
                          "nekodrop-radio-mt.exe", "44", "--width", "80", "--mt7925", "--country", "JP"),
               "MT7925 launch: 5 GHz Concurrent & OnDemand, 80 MHz (149 in TW, 44 in JP, --he80 in high-throughput)");
+        // RZ717 (#195) runs exactly as the MT7925, by hand too.
+        Check(MatchActive(@"PCI\VEN_14C3&DEV_0717&SUBSYS_071714C3&REV_00\4&1") is { } rz717 &&
+              rz717.FamilyName == "MT7925 (RZ717)" && rz717.Capabilities == Mt7925Caps && Mt76RadioBackend.IsMt7925(rz717) &&
+              IsVendorProviderMatch(rz717, "MediaTek, Inc.") &&
+              SameLaunch(BuildRadioLaunch(rz717, 6, false, "JP", null, true, true),
+                         "nekodrop-radio-mt.exe", "44", "--width", "80", "--mt7925", "--country", "JP") &&
+              ManualProfile(@"PCI\VEN_14C3&DEV_0717", "mt7925") is not null && ManualProfile(@"PCI\VEN_14C3&DEV_7902", "mt7925") is null,
+              "RZ717 (14C3:0717) not run as the MT7925");
         Check(Supervisor.NormalizeRadioLine("10:00:05.100 radio: ready on channel 149, waiting for a client") ==
                   "ready on channel 149, waiting for a client" &&
               Supervisor.NormalizeRadioLine("[+001.643s] radio: ready on channel 149, waiting for a client") ==

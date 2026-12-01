@@ -82,7 +82,7 @@ $WifiChips = @{
   '14C3:7922' = @('supported-mtk', 'MediaTek MT7922')
   '14C3:0616' = @('supported-mtk', 'MediaTek MT7922 (AMD RZ616)')
   '14C3:7925' = @('supported-mt7925', 'MediaTek MT7925')
-  '14C3:0717' = @('mtk', 'MediaTek MT7925 (AMD RZ717)')
+  '14C3:0717' = @('supported-mt7925', 'MediaTek MT7925 (AMD RZ717)')
   '14C3:7927' = @('mtk', 'MediaTek MT7927 (Wi-Fi 7)')
   '14C3:7663' = @('mtk', 'MediaTek MT7663')
   '14C3:7615' = @('mtk', 'MediaTek MT7615')
@@ -117,7 +117,7 @@ $WifiKinds = @{
   'intel-be'      = @('not supported: Intel Wi-Fi 7, no upstream driver', 'ForbiddenItlwm, which nekodrop ports, has no driver for Wi-Fi 7 cards yet.')
   'intel-other'   = @('not supported: an Intel device ID nekodrop does not know', 'Please post this report in an issue: if upstream ships firmware for this card, its ID can be added.')
   'rtl'           = @('not supported: Realtek', 'Among Realtek chips, nekodrop currently has built-in support for RTL8852CE (10EC:C852) only.')
-  'mtk'           = @('not supported: MediaTek', 'Among MediaTek chips, nekodrop currently has built-in support for MT7902, MT7921 (RZ608), MT7922 (RZ616), and MT7925 (14C3:7925) only.')
+  'mtk'           = @('not supported: MediaTek', 'Among MediaTek chips, nekodrop currently has built-in support for MT7902, MT7921 (RZ608), MT7922 (RZ616), and MT7925 (14C3:7925 / RZ717 14C3:0717) only.')
   'qcom'          = @('not supported: Qualcomm', 'No user-mode Windows driver exists for Qualcomm Wi-Fi yet.')
   'bcm'           = @('not supported: Broadcom', 'There is no open Windows driver path for Broadcom Wi-Fi.')
   'usb'           = @('not supported: USB adapter', 'nekodrop drives PCIe cards only.')
@@ -172,7 +172,7 @@ function Test-KnownWifiId([string]$InstanceId) {
 # ------------------------------------------------------ the refusal message
 # The supported-card check: exact Intel, Realtek and MediaTek IDs, with a 4-hex boundary so a
 # 5-digit device ID (e.g. DEV_43F01 or DEV_C8520) can never match.
-$SupportedCardPattern = '^PCI\\(?:VEN_8086&DEV_(' + ($SupportedIntelIds -join '|') + ')|VEN_8086&DEV_272B|VEN_10EC&DEV_C852|VEN_14C3&DEV_(7902|7961|0608|7922|0616|7925))(?=&|\\|$)'
+$SupportedCardPattern = '^PCI\\(?:VEN_8086&DEV_(' + ($SupportedIntelIds -join '|') + ')|VEN_8086&DEV_272B|VEN_10EC&DEV_C852|VEN_14C3&DEV_(7902|7961|0608|7922|0616|7925|0717))(?=&|\\|$)'
 # 8086:7740 is the Arrow Lake CNVi slot. Which radio module sits on it (AX203
 # HR, AX211 GF, BE201/BE211 Wi-Fi 7) the radio only reads at bring-up, so the
 # card failed there with "unsupported card: Bz with RF type ..." (#30). Intel's
@@ -278,7 +278,7 @@ if ($SelfTest) {
   function Ascii([string]$s) { return ("$s" -cmatch '^[\x09\x0A\x0D\x20-\x7E]*$') }
 
   # Exact supported IDs with a 4-hex boundary.
-  if ($SupportedCardPattern -ne '^PCI\\(?:VEN_8086&DEV_(43F0|A0F0|02F0|06F0|34F0|3DF0|4DF0|2723|2725|7A70|7AF0|51F0|51F1|54F0|7F70|7740|A840)|VEN_8086&DEV_272B|VEN_10EC&DEV_C852|VEN_14C3&DEV_(7902|7961|0608|7922|0616|7925))(?=&|\\|$)') {
+  if ($SupportedCardPattern -ne '^PCI\\(?:VEN_8086&DEV_(43F0|A0F0|02F0|06F0|34F0|3DF0|4DF0|2723|2725|7A70|7AF0|51F0|51F1|54F0|7F70|7740|A840)|VEN_8086&DEV_272B|VEN_10EC&DEV_C852|VEN_14C3&DEV_(7902|7961|0608|7922|0616|7925|0717))(?=&|\\|$)') {
     $fail += "supported-card pattern changed: $SupportedCardPattern"
   }
   foreach ($mtkDev in '7902', '7961', '0608', '7922', '0616') {
@@ -289,6 +289,9 @@ if ($SelfTest) {
   if ('PCI\VEN_14C3&DEV_7925&SUBSYS_60001A3B&REV_00\4&1' -notmatch $SupportedCardPattern) { $fail += '14C3:7925 not accepted as supported' }
   if ('PCI\VEN_14C3&DEV_79251&SUBSYS_60001A3B' -match $SupportedCardPattern) { $fail += '5-digit DEV_79251 matched as MediaTek' }
   if ((Classify-WifiCard 'PCI\VEN_14C3&DEV_7925&SUBSYS_60001A3B').Kind -ne 'supported-mt7925') { $fail += '14C3:7925 not classified as supported-mt7925' }
+  # AMD RZ717 is the MT7925 under AMD's ID (#195).
+  if ('PCI\VEN_14C3&DEV_0717&SUBSYS_071714C3&REV_00\4&1' -notmatch $SupportedCardPattern) { $fail += '14C3:0717 (RZ717) not accepted as supported' }
+  if ((Classify-WifiCard 'PCI\VEN_14C3&DEV_0717&SUBSYS_071714C3').Kind -ne 'supported-mt7925') { $fail += '14C3:0717 not classified as supported-mt7925' }
   foreach ($d in $SupportedIntelIds) {
     if ("PCI\VEN_8086&DEV_$d&SUBSYS_00748086&REV_00\3&11583659&0&A3" -notmatch $SupportedCardPattern) { $fail += "8086:$d not accepted" }
     if ("PCI\VEN_8086&DEV_$d" -notmatch $SupportedCardPattern) { $fail += "8086:$d bare ID not accepted" }
@@ -331,26 +334,26 @@ if ($SelfTest) {
   }
   if ($msg.Contains('8168') -or $msg.Contains('SUBSYS') -or $msg.Contains('4&1&0')) { $fail += 'RTL8852BE message shows the Ethernet chip or the instance path' }
 
-  # MediaTek RZ717 found by its medium, a USB stick (serial = MAC address) found
+  # MediaTek MT7927 found by its medium, a USB stick (serial = MAC address) found
   # by name, Intel Meteor Lake and BE200, an Intel ID nobody knows, Qualcomm,
   # Broadcom and an unknown vendor's wireless adapter: PCIe first, at most 5.
   $manyPnp = @(
     (Dev 'USB\VID_0BDA&PID_8812\00E04C000001' 'Realtek 8812AU Wireless LAN 802.11ac USB NIC'),
-    (Dev 'PCI\VEN_14C3&DEV_0717&SUBSYS_E0CD1A3B&REV_00\4&1' 'MediaTek Wi-Fi 7 MT7925 (RZ717) 160MHz PCIe Adapter'),
+    (Dev 'PCI\VEN_14C3&DEV_7927&SUBSYS_E0CD1A3B&REV_00\4&1' 'MediaTek Wi-Fi 7 MT7927 320MHz PCIe Adapter'),
     (Dev 'PCI\VEN_8086&DEV_7E40&SUBSYS_00908086&REV_20\3&1' 'Intel(R) Wi-Fi 6E AX211 160MHz'),
     (Dev 'PCI\VEN_8086&DEV_272B&SUBSYS_00F48086&REV_1A\4&1' 'Intel(R) Wi-Fi 7 BE200 320MHz'),
     (Dev 'PCI\VEN_8086&DEV_1234&SUBSYS_00008086\4&1' 'Intel(R) Wireless Something'),
     (Dev 'PCI\VEN_17CB&DEV_1103&SUBSYS_010817CB\4&1' 'Qualcomm FastConnect 6900 Wi-Fi 6E Dual Band Simultaneous (DBS) WiFi Network Adapter'),
     (Dev 'PCI\VEN_14E4&DEV_43A0&SUBSYS_0000106B\4&1' 'Broadcom 802.11ac Network Adapter')
   )
-  $manyNics = @((Nic 'PCI\VEN_14C3&DEV_0717&SUBSYS_E0CD1A3B&REV_00\4&1' 9))
+  $manyNics = @((Nic 'PCI\VEN_14C3&DEV_7927&SUBSYS_E0CD1A3B&REV_00\4&1' 9))
   $sel = @(Select-WirelessDevices $manyPnp $manyNics)
   if ($sel.Count -ne 5) { $fail += "expected 5 wireless devices, got $($sel.Count)" }
   if (@($sel | Where-Object { $_.InstanceId -match '^USB\\' }).Count) { $fail += 'a USB adapter came before 5 PCIe cards' }
   $all = @(Select-WirelessDevices ($manyPnp | Select-Object -First 3) @())
   if ($all.Count -ne 3 -or $all[-1].InstanceId -notmatch '^USB\\') { $fail += 'the USB adapter is not listed after the PCIe cards' }
   $msg = Format-UnsupportedCardMessage $all
-  foreach ($want in 'USB\VID_0BDA&PID_8812', 'not supported: USB adapter', 'MediaTek MT7925 (AMD RZ717)', 'not supported: MediaTek', 'Intel Ma (Meteor Lake CNVi)', 'firmware is not shipped upstream') {
+  foreach ($want in 'USB\VID_0BDA&PID_8812', 'not supported: USB adapter', 'MediaTek MT7927 (Wi-Fi 7)', 'not supported: MediaTek', 'Intel Ma (Meteor Lake CNVi)', 'firmware is not shipped upstream') {
     if (-not $msg.Contains($want)) { $fail += "message lacks '$want'" }
   }
   if ($msg.Contains('00E04C000001')) { $fail += 'message shows the USB serial number' }

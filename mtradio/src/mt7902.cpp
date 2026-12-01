@@ -151,7 +151,9 @@ bool Mt7902::poll(uint32_t addr, uint32_t mask, uint32_t value, unsigned timeout
 bool Mt7902::attach(std::string &error) {
   if (!_proxy.open(error)) return false;
   const uint16_t expected = _probe_mt7925 ? 0x7925 : 0x7902;
-  if (_proxy.vendor() != 0x14c3 || (_probe_mt7925 && _proxy.device() != expected)) {
+  /* AMD RZ717 (14c3:0717) is the MT7925 under AMD's ID (#195). */
+  const bool mt7925_id = _proxy.device() == 0x7925 || _proxy.device() == 0x0717;
+  if (_proxy.vendor() != 0x14c3 || (_probe_mt7925 && !mt7925_id)) {
     error = _probe_mt7925
                 ? format("register proxy holds %04x:%04x, expected 14c3:%04x", _proxy.vendor(),
                          _proxy.device(), expected)
