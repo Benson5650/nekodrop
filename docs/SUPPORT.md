@@ -32,6 +32,35 @@ If the adapter has no default route, check the connection in nekodrop’s **Wi-F
 
 An explicit outbound interface takes precedence over `tun.auto-detect-interface`. Enable TUN and retry the same site. When you switch to another internet connection, restore the previous interface setting (remove the YAML entry if you added it) and reload the client configuration.
 
+#### Follow nekodrop’s connection automatically
+
+The optional Windows watcher selects the active station TAP after nekodrop reports Wi-Fi connected and the TAP has an IPv4 address and default gateway. It keeps that interface when AirDrop is paused and Wi-Fi stays on the TAP. When the TAP becomes unavailable, the watcher restores the outbound interface it saved. This sets the core’s runtime `interface-name` for new connections. Native Wi-Fi still needs time to reconnect if Windows has to take the card back.
+
+Enable one local, authenticated external controller for the watcher.
+
+| Client | Controller setup |
+|---|---|
+| FlClash for Windows with `FlClashCore.exe` and its helper service | Enable the external controller at `127.0.0.1:9090` and set a secret. The watcher reads the existing FlClash preferences. |
+| Clash Verge Rev | In the Clash settings, enable **External Controller**, keep the address on `127.0.0.1`, and set a secret. The default port is 9097. Select the active `verge-mihomo.exe` or `verge-mihomo-alpha.exe` in the client’s installation directory. |
+| Clash clients using a compatible core, or standalone mihomo | Enable `external-controller: 127.0.0.1:<port>` and set `secret` in the core’s configuration. Select that core’s exact executable path. The core must expose and accept `interface-name` in `GET /configs` and `PATCH /configs`. The original Dreamacro Clash v1.18.0 API lacks this field. |
+
+From the repository root in PowerShell, build the watcher with the .NET 8 SDK.
+
+```powershell
+$bin = Join-Path $env:LOCALAPPDATA 'nekodrop\flclash-link\bin'
+dotnet publish app/flclash-link/FlClashLink.csproj -c Release -o $bin
+$watcher = Join-Path $bin 'nekodrop-flclash-link.exe'
+```
+
+With FlClash, run `Start-Process $watcher`. For Clash Verge Rev or another compatible core, use the prompt to enter its controller secret, then start the watcher. Adjust the port and path for your installation.
+
+```powershell
+.\app\flclash-link\Configure-Controller.ps1 -Port 9097 -CorePath 'C:\Program Files\Clash Verge\verge-mihomo.exe'
+Start-Process $watcher
+```
+
+The manual controller secret is protected for the current Windows user. To start the watcher at sign-in, put a shortcut to it in the current user’s Startup folder (`shell:startup`). Run `Start-Process $watcher -ArgumentList '--stop' -Wait` to request restoration and shutdown. Before choosing a different controller, let the watcher exit while the current controller is reachable. Use `Configure-Controller.ps1 -FlClash` to go back to reading FlClash’s preferences. See `%LOCALAPPDATA%\nekodrop\flclash-link\status.json` for the watcher’s last state or error type.
+
 ## Something went wrong? One-click restore
 
 Start menu → **nekodrop - restore Windows Wi-Fi** (or double-click `restore.cmd` in `C:\Program Files\nekodrop`). It is standalone (works even if nekodrop's install folder is damaged), stops nekodrop, gives the card back to its vendor driver without hardcoding Intel (keeping Intel rollback behaviour unchanged), removes nekodrop's driver packages and brings Windows Wi-Fi back, whatever state nekodrop left the card in. nekodrop stays installed; run the installer again to use it. Log: `C:\ProgramData\nekodrop\restore.log`.

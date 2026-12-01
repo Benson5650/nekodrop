@@ -32,6 +32,35 @@ Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Format-Table I
 
 手动指定的出站网卡优先于 `tun.auto-detect-interface`。打开 TUN，再次访问刚才的网站。以后改用其他网卡上网时，恢复原来的出站网卡设置（如果是新加的 YAML 配置行，删除该行），然后重新加载客户端配置。
 
+#### 自动跟随 nekodrop 的联网方式
+
+可选的 Windows 联动程序会在 nekodrop 确认 Wi-Fi 已连接、station TAP 同时具有有效 IPv4 地址和默认网关后，把代理出站切到该网卡。暂停 AirDrop 而 TAP 仍在线时会继续使用它。TAP 不再可用时，会恢复此前保存的出站设置。修改的是内核运行时的 `interface-name`，供新连接使用。切回原生 Wi-Fi 如果涉及驱动交接，仍需等 Windows 重新联网。
+
+为联动程序选择一个带密钥的本机外部控制器。
+
+| 客户端 | 控制器设置 |
+|---|---|
+| 带 `FlClashCore.exe` 和辅助服务的 Windows 版 FlClash | 开启 `127.0.0.1:9090` 外部控制器并设置密钥。程序会读取现有 FlClash 设置。 |
+| Clash Verge Rev | 在 Clash 设置中开启「外部控制」，地址使用 `127.0.0.1` 并设置密钥。默认控制端口是 9097。配置联动时选择安装目录下正在使用的 `verge-mihomo.exe` 或 `verge-mihomo-alpha.exe`。 |
+| 使用兼容内核的 Clash 客户端或独立 mihomo | 在内核配置中启用 `external-controller: 127.0.0.1:<端口>` 和 `secret`，指定内核 EXE 的完整路径。内核需支持通过 `GET /configs` 读取、通过 `PATCH /configs` 修改 `interface-name`。原版 Dreamacro Clash v1.18.0 的接口缺少该项。 |
+
+用 .NET 8 SDK 在仓库根目录构建。
+
+```powershell
+$bin = Join-Path $env:LOCALAPPDATA 'nekodrop\flclash-link\bin'
+dotnet publish app/flclash-link/FlClashLink.csproj -c Release -o $bin
+$watcher = Join-Path $bin 'nekodrop-flclash-link.exe'
+```
+
+FlClash 可以直接运行 `Start-Process $watcher`。使用 Clash Verge Rev 或其他兼容内核时，先运行下面两行，按提示输入控制器密钥。端口和路径以本机为准。
+
+```powershell
+.\app\flclash-link\Configure-Controller.ps1 -Port 9097 -CorePath 'C:\Program Files\Clash Verge\verge-mihomo.exe'
+Start-Process $watcher
+```
+
+手动输入的密钥由 Windows 按当前用户加密。要在登录时启动，可将程序的快捷方式放入当前用户的启动文件夹（`shell:startup`）。用 `Start-Process $watcher -ArgumentList '--stop' -Wait` 请求恢复出站设置并退出。换用另一控制器前，请在当前控制器仍在线时等待联动程序退出。要恢复读取 FlClash 设置，可使用 `Configure-Controller.ps1 -FlClash`。状态及错误类型保存到 `%LOCALAPPDATA%\nekodrop\flclash-link\status.json`。
+
 ## 出问题了？一键回退
 
 开始菜单 → **nekodrop - restore Windows Wi-Fi**（或双击 `C:\Program Files\nekodrop` 里的 `restore.cmd`）。它是独立脚本（即使安装目录损坏也能运行），会停掉 nekodrop，解除 Intel 硬编码、按网卡厂商归还原厂驱动（Intel 网卡行为保持不变），删除 nekodrop 的驱动包并恢复 Windows 自带的 Wi-Fi，不管 nekodrop 把网卡留在什么状态。nekodrop 本身不会被卸载，想再用时重新运行安装程序即可。日志：`C:\ProgramData\nekodrop\restore.log`。
