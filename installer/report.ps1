@@ -308,6 +308,28 @@ function Hide-Ssid([string]$s, [string]$name, [string]$tag) {
   return [regex]::Replace($s, $re, $tag.Replace('$', '$$'))
 }
 
+# The user's folder under C:\Users, in plain paths and in the JSON-escaped ones
+# of engine events ("C:\\Users\\First Last\\Desktop"), up to the next separator
+# so a name with a space goes whole (#205: "<user> Huang" was left), and the
+# account and profile names wherever else they appear.
+function Hide-UserPaths([string]$s, [string[]]$names) {
+  if (-not $s) { return $s }
+  $s = [regex]::Replace($s, '(?i)([A-Z]:(?:\\\\|\\)Users(?:\\\\|\\))[^\\"\r\n]+', '$1<user>')
+  foreach ($name in @($names | Where-Object { $_ -and $_.Length -ge 2 } | Sort-Object Length -Descending)) {
+    $s = $s.Replace($name, '<user>')
+  }
+  return $s
+}
+
+# Nearby devices are named after their owners ("First's iPhone"): the engine's
+# peer and ask events and its "ask from" line carry the name (#205).
+function Hide-DeviceNames([string]$s) {
+  if (-not $s) { return $s }
+  $s = [regex]::Replace($s, '("event":"peer"[^\r\n]*?"name":")(?:[^"\\]|\\.)*"', '$1<device>"')
+  $s = [regex]::Replace($s, '("sender":")(?:[^"\\]|\\.)*"', '$1<device>"')
+  return [regex]::Replace($s, '(\bask from ).+?( \([^()\r\n]*\):)', '$1<device>$2')
+}
+
 # The receiver tries these IPv6 TCP ports in order (scripts/patch-engine.py).
 function Get-AirDropPortWarning([string[]]$ranges) {
   $ports = 8771..8779 + 18771..18779 + 28771..28779
@@ -490,6 +512,27 @@ if ($SelfTest) {
   if (Format-VendorInf ($mtkInf -replace 'DEV_7922', 'DEV_79221') 'oem12.inf' 'PCI\VEN_14C3&DEV_7922') { $fail += '5-digit device ID listed as the card' }
   if (Format-VendorInf ($mtkInf + '; winawdl_regproxy') 'oem88.inf' 'PCI\VEN_14C3&DEV_7922') { $fail += "nekodrop's own INF listed as the vendor's" }
   if (Format-VendorInf ($mtkInf -replace 'Class=Net', 'Class=Bluetooth') 'oem15.inf' 'PCI\VEN_14C3&DEV_7922') { $fail += 'a Bluetooth INF listed as the Wi-Fi driver' }
+  # #205: a profile folder with a space, JSON-escaped paths, an 8.3 short name and device names.
+  $names = @('first', 'Ann Lee')
+  $userCases = @(
+    @('INFO receiving as <pc> on port 8771 into C:\Users\Ann Lee\Desktop\AirDrop', 'INFO receiving as <pc> on port 8771 into C:\Users\<user>\Desktop\AirDrop'),
+    @('{"event":"ready","folder":"C:\\Users\\Ann Lee\\Desktop\\AirDrop","ask":true}', '{"event":"ready","folder":"C:\\Users\\<user>\\Desktop\\AirDrop","ask":true}'),
+    @('"icon":"C:\\Users\\ANNLEE~1\\AppData\\Local\\Temp\\x.jp2"', '"icon":"C:\\Users\\<user>\\AppData\\Local\\Temp\\x.jp2"'),
+    @('profile Ann Lee, account first', 'profile <user>, account <user>')
+  )
+  foreach ($c in $userCases) {
+    $got = Hide-UserPaths $c[0] $names
+    if ($got -ne $c[1]) { $fail += "user path: '$($c[0])' -> '$got'" }
+  }
+  $deviceCases = @(
+    @('{"event":"peer","id":"<IPv6>","name":"Ann''s iPad Pro","model":null}', '{"event":"peer","id":"<IPv6>","name":"<device>","model":null}'),
+    @('{"event":"asked","id":"r1","sender":"Ann 18Pro","model":"iPhone","files":[{"name":"A001.MOV"}]}', '{"event":"asked","id":"r1","sender":"<device>","model":"iPhone","files":[{"name":"A001.MOV"}]}'),
+    @('INFO ask from Ann 18Pro (iPhone): type files, 1 item(s)', 'INFO ask from <device> (iPhone): type files, 1 item(s)')
+  )
+  foreach ($c in $deviceCases) {
+    $got = Hide-DeviceNames $c[0]
+    if ($got -ne $c[1]) { $fail += "device name: '$($c[0])' -> '$got'" }
+  }
   if ($fail) { $fail | ForEach-Object { Write-Host "FAIL $_" }; exit 1 }
   Write-Host "report.ps1 self-test: $($cases.Count) cases, ID tables, discovery timing and power transitions passed"
   exit 0
@@ -512,6 +555,10 @@ if (-not $isAdmin) {
 if (-not $OutDir) { $OutDir = [Environment]::GetFolderPath('Desktop') }
 if (-not $UserData) { $UserData = $env:LOCALAPPDATA }
 if (-not $UserName) { $UserName = $env:USERNAME }
+# The profile folder's name can differ from the account name ("First Last" for
+# an account called "first"): C:\Users\<profile>\AppData\Local is $UserData.
+$profileName = ''
+try { $profileName = Split-Path (Split-Path (Split-Path $UserData -Parent) -Parent) -Leaf } catch { }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 
 $state = Join-Path $env:ProgramData 'nekodrop'
@@ -589,8 +636,8 @@ function Redact([string]$s) {
     $ipMap[$m.Value] })
   $s = [regex]::Replace($s, '(?i)\b(?:fe80|f[cd][0-9a-f]{2}|2[0-9a-f]{3}):[0-9a-f:%]{2,}[0-9a-f]', '<IPv6>')
   $s = [regex]::Replace($s, '\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b', '<email>')
-  $s = [regex]::Replace($s, '(?i)([A-Z]:\\Users\\)[^\\\s"]+', '$1<user>')
-  if ($UserName -and $UserName.Length -ge 2) { $s = $s.Replace($UserName, '<user>') }
+  $s = Hide-UserPaths $s @($UserName, $profileName)
+  $s = Hide-DeviceNames $s
   if ($env:COMPUTERNAME) { $s = $s.Replace($env:COMPUTERNAME, '<pc>') }
   return $s
 }
