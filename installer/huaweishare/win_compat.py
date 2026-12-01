@@ -303,6 +303,26 @@ def mismatch_detail(data, host):
             f"capabilityBitmap={value.get('capabilityBitmap')!r}")
 
 
+def source_detail(host, local):
+    """Why a sender's address was refused, without the address (#146): anDrop
+    only takes private IPv4 senders on the selected LAN, so a network on
+    100.64.0.0/10 or public addresses is refused every 2 s."""
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return 'source=unreadable'
+    kind = ('private' if ip.version == 4 and ip.is_private
+            else 'shared-100.64/10' if ip.version == 4 and ip in ipaddress.ip_network('100.64.0.0/10')
+            else 'public' if ip.is_global else 'other')
+    try:
+        inside = ip in local.network
+    except (AttributeError, TypeError):
+        inside = None
+    own = host == getattr(local, 'address', None)
+    return f'source={kind} on-selected-lan={inside} own-address={own}'
+
+
 def explained(decode):
     """anDrop's discovery parser, telling once a minute per sender why a record
     was refused: the runtime logs only "discovery_address ValueError", which
@@ -315,11 +335,13 @@ def explained(decode):
         try:
             return decode(data, host, local)
         except ValueError as error:
-            if 'mismatch' in str(error):
+            text = str(error)
+            detail = (mismatch_detail(data, host) if 'mismatch' in text
+                      else source_detail(host, local) if text.startswith('discovery source') else None)
+            if detail:
                 now = time.monotonic()
                 if now - told.get(host, -1e9) >= 60:
                     told[host] = now
-                    print('huawei: discovery record refused: ' + mismatch_detail(data, host),
-                          file=sys.stderr, flush=True)
+                    print('huawei: discovery record refused: ' + detail, file=sys.stderr, flush=True)
             raise
     return decode_advertisement
