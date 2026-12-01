@@ -164,6 +164,54 @@ function Parse-DriverVersion([string]$VersionText) {
   return ([version]'0.0.0.0')
 }
 
+# One INF's [Version] fields under the names pnputil's XML uses (DriverName,
+# OriginalName, ProviderName, ClassName, DriverVersion), plus its text for a
+# hardware-ID match. Our own INF is named by content, since the published
+# oemNN.inf does not keep the original name.
+function ConvertFrom-InfText([string]$Text, [string]$PublishedName) {
+  if (-not $Text -or -not $PublishedName) { return $null }
+  $section = ''; $ver = @{}; $strings = @{}
+  foreach ($raw in ($Text -split "`r?`n")) {
+    $line = ($raw -replace ';.*$', '').Trim()
+    if (-not $line) { continue }
+    if ($line -match '^\[(.+)\]$') { $section = $Matches[1].Trim().ToLower(); continue }
+    if ($line -notmatch '^([^=]+?)\s*=\s*(.*)$') { continue }
+    $k = $Matches[1].Trim().ToLower(); $v = $Matches[2].Trim()
+    if ($section -eq 'version' -and -not $ver.ContainsKey($k)) { $ver[$k] = $v }
+    elseif ($section -eq 'strings' -and -not $strings.ContainsKey($k)) { $strings[$k] = $v.Trim('"') }
+  }
+  $resolve = { param($v) if ("$v" -match '^%(.+)%$' -and $strings.ContainsKey($Matches[1].ToLower())) { $strings[$Matches[1].ToLower()] } else { "$v".Trim('"') } }
+  $orig = ''
+  if (Test-NekodropInfContent $Text) { $orig = if ($Text -match '(?i)nekodrop-wlan') { 'nekodrop-wlan.inf' } else { 'winawdl_regproxy.inf' } }
+  $dv = "$($ver['driverver'])" -split ','
+  [pscustomobject]@{
+    DriverName    = $PublishedName
+    OriginalName  = $orig
+    ProviderName  = (& $resolve $ver['provider'])
+    ClassName     = (& $resolve $ver['class'])
+    DriverVersion = $(if ($dv.Count -ge 2) { "$($dv[0].Trim()) $($dv[1].Trim())" } else { '' })
+    InfText       = $Text
+  }
+}
+
+# The driver store. pnputil's /format xml exists only on newer Windows 11
+# (24H2 and later); on Windows 10 it fails, the store looked empty, and
+# restore neither found the vendor's driver nor removed nekodrop's own
+# packages. Then the INFs in %windir%\INF are read directly.
+function Get-DriverStore([string]$Windir = $env:windir) {
+  try {
+    $x = [xml](pnputil /enum-drivers /format xml 2>$null | Out-String)
+    if ($x -and $x.PnpUtil -and $x.PnpUtil.Driver) { return @($x.PnpUtil.Driver) }
+  } catch { }
+  $out = @()
+  foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $Windir 'INF') -Filter 'oem*.inf' -File -ErrorAction SilentlyContinue)) {
+    if ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+    $d = ConvertFrom-InfText (Get-Content -LiteralPath $f.FullName -Raw -ErrorAction SilentlyContinue) $f.Name
+    if ($d) { $out += $d }
+  }
+  return @($out)
+}
+
 # Picks the vendor INF to bind back:
 #   1. recorded path (vendor-inf.txt, then service.json's VendorInf), provided
 #      it is under %windir%\INF, exists, and is not nekodrop's own INF (#12);
@@ -175,7 +223,8 @@ function Select-VendorInfPackage(
   [string]$VendorId,
   [string]$Windir = $env:windir,
   [scriptblock]$PathExists = $null,
-  [scriptblock]$ReadInfText = $null
+  [scriptblock]$ReadInfText = $null,
+  [string]$HardwareId = ''
 ) {
   if (-not $PathExists) {
     $PathExists = {
@@ -218,6 +267,10 @@ function Select-VendorInfPackage(
     $prov = "$($_.ProviderName)".Trim()
     if (($ProxyInfNames -contains $orig) -or ($nekodropInfs -contains $pub)) { return $false }
     if ($prov -eq $ProxyProvider) { return $false }
+    # Read from the INF itself (Windows 10): it must name this card, so a
+    # vendor package for another chip is never bound.
+    if ($HardwareId -and $_.PSObject.Properties['InfText'] -and
+        "$($_.InfText)" -notmatch ('(?i)' + [regex]::Escape($HardwareId) + '(?![0-9a-f])')) { return $false }
     return ($prov -match $pattern)
   }) | Sort-Object { Parse-DriverVersion $_.DriverVersion } -Descending | Select-Object -First 1
   if ($pkg -and $pkg.DriverName -and $winRoot) {
@@ -364,6 +417,19 @@ if ($SelfTest) {
   $p7 = Select-VendorInfPackage @('oem42.inf', 'oem79.inf') $store '8086' 'C:\Windows' $existsFn $readFn
   if ($p7 -ne 'C:\Windows\INF\oem11.inf') { $fail += "bare leaf poisoned proxy INF was not rejected: got '$p7'" }
 
+  # 7. Windows 10: the store read from INF files (no pnputil /format xml).
+  $mtk = ConvertFrom-InfText ("[Version]`r`nSignature=`"`$Windows NT`$`"`r`nClass=Net ; network`r`nProvider=%MTK%`r`nDriverVer=07/12/2024,5.4.0.3049`r`n[MTK.NTamd64]`r`n%Desc%=Install,PCI\VEN_14C3&DEV_7922&SUBSYS_59111A3B`r`n[Strings]`r`nMTK=`"MediaTek, Inc.`"") 'oem12.inf'
+  if (-not $mtk -or $mtk.ProviderName -ne 'MediaTek, Inc.' -or $mtk.ClassName -ne 'Net' -or $mtk.OriginalName -ne '' -or
+      (Parse-DriverVersion $mtk.DriverVersion) -ne [version]'5.4.0.3049') { $fail += "MediaTek INF fields: $($mtk | Out-String)" }
+  $mt02 = ConvertFrom-InfText "[Version]`nClass=Net`nProvider=`"MediaTek, Inc.`"`nDriverVer=01/01/2026,9.0.0.0`n[M]`n%D%=I,PCI\VEN_14C3&DEV_7902" 'oem13.inf'
+  $ours = ConvertFrom-InfText "[Version]`nClass=WinAwdlRadio`nProvider=%Provider%`n[Strings]`nProvider=`"winairdrop project`"`n; winawdl_regproxy" 'oem88.inf'
+  if ($ours.OriginalName -ne 'winawdl_regproxy.inf' -or $ours.ProviderName -ne 'winairdrop project') { $fail += 'our proxy INF not recognized from its text' }
+  $infStore = @($mtk, $mt02, $ours)
+  if (@(Get-NekodropPublishedInfs $infStore) -join ',' -ne 'oem88.inf') { $fail += 'our published proxy INF not found in an INF-file store' }
+  $pick = Select-VendorInfPackage @() $infStore '14C3' 'C:\Windows' { param($p) $false } { param($p) '' } -HardwareId 'PCI\VEN_14C3&DEV_7922'
+  if ($pick -ne 'C:\Windows\INF\oem12.inf') { $fail += "MT7922 package from INF files not picked (a newer MT7902 one must not win): got '$pick'" }
+  if ($null -ne (Select-VendorInfPackage @() @($mt02, $ours) '14C3' 'C:\Windows' { param($p) $false } { param($p) '' } -HardwareId 'PCI\VEN_14C3&DEV_7922')) { $fail += 'a package for another chip was picked' }
+
   if ($fail) { $fail | ForEach-Object { Write-Host "FAIL $_" }; exit 1 }
   Write-Host 'restore.ps1 self-test: target resolution, multi-vendor driver selection and poisoned-INF guards passed'
   exit 0
@@ -395,13 +461,7 @@ Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
 '2. Giving the Wi-Fi card back to its vendor driver'
-$storeDrivers = @()
-try {
-  $storeXml = [xml](pnputil /enum-drivers /format xml | Out-String)
-  if ($storeXml -and $storeXml.PnpUtil -and $storeXml.PnpUtil.Driver) {
-    $storeDrivers = @($storeXml.PnpUtil.Driver)
-  }
-} catch { }
+$storeDrivers = @(Get-DriverStore)
 $nekodropInfs = @(Get-NekodropPublishedInfs $storeDrivers)
 
 $presentPci = @(Get-PnpDevice -PresentOnly | Where-Object { $_ -and (Get-PciVendorDevice $_.InstanceId) })
@@ -428,12 +488,9 @@ $pciCandidates = foreach ($p in $presentPci) {
 $removePackages = {
   '3. Removing nekodrop''s driver packages'
   try {
-    $store = [xml](pnputil /enum-drivers /format xml | Out-String)
-    if ($store -and $store.PnpUtil -and $store.PnpUtil.Driver) {
-      $store.PnpUtil.Driver |
-        Where-Object { [IO.Path]::GetFileName("$($_.OriginalName)".Trim()) -in $ProxyInfNames } |
-        ForEach-Object { pnputil /delete-driver $_.DriverName /uninstall /force | Out-Null; "   removed $($_.OriginalName) ($($_.DriverName))" }
-    }
+    @(Get-DriverStore) |
+      Where-Object { [IO.Path]::GetFileName("$($_.OriginalName)".Trim()) -in $ProxyInfNames } |
+      ForEach-Object { pnputil /delete-driver $_.DriverName /uninstall /force | Out-Null; "   removed $($_.OriginalName) ($($_.DriverName))" }
   } catch { }
 }
 $dev = Resolve-RestoreTargetDevice $pciCandidates $nekodropInfs
@@ -454,7 +511,7 @@ if (-not $dev) {
     if ($f -like '*.json') { try { $text = ($text | ConvertFrom-Json).VendorInf } catch { $text = $null } }
     if ($text) { $recorded += $text.Trim() }
   }
-  $vendor = Select-VendorInfPackage $recorded $storeDrivers $pci.VendorId $env:windir
+  $vendor = Select-VendorInfPackage $recorded $storeDrivers $pci.VendorId $env:windir -HardwareId $pci.HardwareId
   $bound = $false
   if ($vendor) {
     "   binding $vendor"

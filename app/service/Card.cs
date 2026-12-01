@@ -32,6 +32,56 @@ public static class Card
                               AdapterProfile Profile, string Provider = "", uint Problem = 0, Guid? NetworkInterfaceId = null,
                               bool Started = false);
 
+    /// <summary>
+    /// The vendor's INF for a card in %windir%\INF, when none was recorded: the
+    /// card was already on the proxy when the service first saw it (it had no
+    /// driver, and Windows put the proxy on as soon as setup added it to the
+    /// driver store), or service.json was lost. Read from the published INFs,
+    /// not pnputil, whose XML output Windows 10 lacks. "" when there is none.
+    /// </summary>
+    public static string FindVendorInfInStore(AdapterProfile profile)
+    {
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF");
+        var infs = new List<(string, string, DateTime)>();
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(dir, "oem*.inf"))
+            {
+                try
+                {
+                    if ((File.GetAttributes(f) & FileAttributes.ReparsePoint) != 0) continue;
+                    infs.Add((f, File.ReadAllText(f), File.GetLastWriteTimeUtc(f)));
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return PickVendorInf(infs, profile);
+    }
+
+    /// <summary>
+    /// Of these INFs, the newest network (Class=Net) one that names the card's
+    /// hardware ID and is not nekodrop's own; "" when none does.
+    /// </summary>
+    public static string PickVendorInf(IEnumerable<(string Path, string Text, DateTime Written)> infs, AdapterProfile profile)
+    {
+        var id = new System.Text.RegularExpressions.Regex(
+            System.Text.RegularExpressions.Regex.Escape(profile.HardwareId) + "(?![0-9A-Fa-f])",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var net = new System.Text.RegularExpressions.Regex(@"^\s*Class\s*=\s*""?Net""?\s*(;.*)?$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline);
+        return infs
+            .Where(i => i.Text is { Length: > 0 } t && id.IsMatch(t) && net.IsMatch(t) &&
+                        !t.Contains(profile.ProxyInfStem, StringComparison.OrdinalIgnoreCase) &&
+                        !t.Contains(profile.ProxyProvider, StringComparison.OrdinalIgnoreCase) &&
+                        !t.Contains("nekodrop-wlan", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(i => i.Written)
+            .Select(i => i.Path)
+            .FirstOrDefault() ?? "";
+    }
+
     /// <summary>The user's manual choice (Settings, "Wi-Fi card"): a PCI hardware ID and a CardCatalog.ManualModels key.</summary>
     public static (string HardwareId, string Model) Manual { get; set; } = ("", "");
 

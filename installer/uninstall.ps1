@@ -251,12 +251,26 @@ Try-Step 'Service' {
 }
 
 Try-Step 'Driver package and certificate' {
-  $store = [xml](pnputil /enum-drivers /format xml | Out-String)
-  $store.PnpUtil.Driver | Where-Object { $_.OriginalName -eq 'winawdl_regproxy.inf' -and $_.ProviderName -eq 'winairdrop project' } |
-    ForEach-Object {
-      pnputil /delete-driver $_.DriverName /uninstall /force | Out-Null
-      if ($LASTEXITCODE -ne 0) { throw "pnputil /delete-driver $($_.DriverName) exited $LASTEXITCODE" }
-    }
+  # pnputil's /format xml exists only on newer Windows 11 (24H2 and later): on
+  # Windows 10 the cast failed and our packages stayed in the driver store. Then
+  # the published INFs are read directly (as restore.ps1's Get-DriverStore).
+  $ours = @()
+  $store = $null
+  try { $store = [xml](pnputil /enum-drivers /format xml 2>$null | Out-String) } catch { }
+  if ($store -and $store.PnpUtil -and $store.PnpUtil.Driver) {
+    $ours = @($store.PnpUtil.Driver | Where-Object { $_.OriginalName -eq 'winawdl_regproxy.inf' -and $_.ProviderName -eq 'winairdrop project' } |
+              ForEach-Object { $_.DriverName })
+  } else {
+    $ours = @(Get-ChildItem -LiteralPath (Join-Path $env:windir 'INF') -Filter 'oem*.inf' -File -ErrorAction SilentlyContinue |
+              Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
+              Where-Object { $t = Get-Content -LiteralPath $_.FullName -Raw -ErrorAction SilentlyContinue
+                             $t -match '(?i)winawdl_regproxy' -and $t -match '(?i)winairdrop project' } |
+              ForEach-Object { $_.Name })
+  }
+  foreach ($name in $ours) {
+    pnputil /delete-driver $name /uninstall /force | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "pnputil /delete-driver $name exited $LASTEXITCODE" }
+  }
   foreach ($s in 'Root', 'TrustedPublisher') {
     Get-ChildItem "Cert:\LocalMachine\$s" | Where-Object { $_.Subject -eq $CertSubject } | Remove-Item -ErrorAction Stop
   }

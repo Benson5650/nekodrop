@@ -152,6 +152,23 @@ function Classify-WifiCard([string]$InstanceId, [string]$FriendlyName = '') {
   }
 }
 # A known Wi-Fi chip by its PCI ID (supported or not).
+# A vendor package in the driver store that names this card: "oemNN.inf (version x)",
+# or $null for nekodrop's own INF, another chip's, or a non-network INF.
+function Format-VendorInf([string]$Text, [string]$Name, [string]$HardwareId) {
+  if (-not $Text -or -not $HardwareId -or $Text -notmatch ('(?i)' + [regex]::Escape($HardwareId) + '(?![0-9a-f])')) { return $null }
+  if ($Text -match '(?i)winawdl_regproxy|nekodrop-wlan|winairdrop project') { return $null }
+  if ($Text -notmatch '(?im)^\s*Class\s*=\s*"?Net"?\s*(;.*)?$') { return $null }
+  $ver = if ($Text -match '(?im)^\s*DriverVer\s*=\s*[^,\r\n]*,\s*([0-9.]+)') { $Matches[1] } else { '?' }
+  return "$Name (version $ver)"
+}
+# Read from the published INFs, not pnputil: its XML output is missing on Windows 10.
+function Get-VendorInfsForCard([string]$HardwareId) {
+  foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $env:windir 'INF') -Filter 'oem*.inf' -File -ErrorAction SilentlyContinue)) {
+    $d = Format-VendorInf (Get-Content -LiteralPath $f.FullName -Raw -ErrorAction SilentlyContinue) $f.Name $HardwareId
+    if ($d) { $d }
+  }
+}
+
 function Test-KnownWifiId([string]$InstanceId) {
   $c = Classify-WifiCard $InstanceId
   if ($c.Bus -ne 'PCI') { return $false }
@@ -431,6 +448,13 @@ if ($SelfTest) {
   if (@(Get-PowerTransitionRows @()).Count) { $fail += 'power timeline: rows without events' }
   $many = @(1..25 | ForEach-Object { [pscustomobject]@{ ProviderName = $provider; Id = 42; TimeCreated = $baseTime.AddSeconds($_) } })
   if (@(Get-PowerTransitionRows $many).Count -ne 20) { $fail += 'power timeline: more than 20 rows' }
+  # Vendor packages for the card, read from INF text.
+  $mtkInf = "[Version]`r`nClass=Net`r`nProvider=%MTK%`r`nDriverVer=07/12/2024,5.4.0.3049`r`n[M]`r`n%D%=I,PCI\VEN_14C3&DEV_7922&SUBSYS_59111A3B`r`n"
+  if ((Format-VendorInf $mtkInf 'oem12.inf' 'PCI\VEN_14C3&DEV_7922') -ne 'oem12.inf (version 5.4.0.3049)') { $fail += 'vendor INF for the card not listed' }
+  if (Format-VendorInf $mtkInf 'oem12.inf' 'PCI\VEN_14C3&DEV_7902') { $fail += "another chip's vendor INF listed" }
+  if (Format-VendorInf ($mtkInf -replace 'DEV_7922', 'DEV_79221') 'oem12.inf' 'PCI\VEN_14C3&DEV_7922') { $fail += '5-digit device ID listed as the card' }
+  if (Format-VendorInf ($mtkInf + '; winawdl_regproxy') 'oem88.inf' 'PCI\VEN_14C3&DEV_7922') { $fail += "nekodrop's own INF listed as the vendor's" }
+  if (Format-VendorInf ($mtkInf -replace 'Class=Net', 'Class=Bluetooth') 'oem15.inf' 'PCI\VEN_14C3&DEV_7922') { $fail += 'a Bluetooth INF listed as the Wi-Fi driver' }
   if ($fail) { $fail | ForEach-Object { Write-Host "FAIL $_" }; exit 1 }
   Write-Host "report.ps1 self-test: $($cases.Count) cases, ID tables, discovery timing and power transitions passed"
   exit 0
@@ -749,6 +773,9 @@ if ($card) {
   $problemStatus = Card-Prop 'DEVPKEY_Device_ProblemStatus'
   if ($problemStatus) { W ("- Problem status: 0x{0:X8}" -f ([int64]$problemStatus -band 0xFFFFFFFF)) }
   W "- Vendor driver to give it back to: $(if ($config -and $config.VendorInf) { Split-Path $config.VendorInf -Leaf } else { 'not recorded' })"
+  # None here means Windows has no driver to take the card back when nekodrop lets go of it.
+  $vendorPkgs = @(Try-Get { Get-VendorInfsForCard ('PCI\' + ((($card.InstanceId -split '\\')[1]) -replace '&SUBSYS.*$', '')) } | Where-Object { $_ })
+  W "- Vendor driver packages for this card in the driver store: $(if ($vendorPkgs.Count) { $vendorPkgs -join '; ' } else { 'none (Windows has no Wi-Fi driver for this card: install it from the PC maker or Windows Update)' })"
   # Windows' own record of the card's driver installs and start failures.
   $devId = ($card.InstanceId -split '\\')[1] -replace '&SUBSYS.*$', ''
   $pnp = @(Try-Get { Get-WinEvent -LogName 'Microsoft-Windows-Kernel-PnP/Configuration' -MaxEvents 400 -ErrorAction Stop |

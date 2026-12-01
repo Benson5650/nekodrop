@@ -468,6 +468,25 @@ public static class CardCatalog
                   $"MtkRadio 14C3:{dev} high-throughput launch args");
         }
 
+        // Driver-store fallback when no vendor INF was recorded: the newest Net INF naming the card, never ours.
+        {
+            var p7922 = Classify(@"PCI\VEN_14C3&DEV_7922")!;
+            var t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var mtk = "[Version]\r\nClass=Net\r\nProvider=%MTK%\r\n[MTK.NTamd64]\r\n%D%=I,PCI\\VEN_14C3&DEV_7922&SUBSYS_59111A3B\r\n";
+            var other = "[Version]\nClass=Net\n[M]\n%D%=I,PCI\\VEN_14C3&DEV_7902\n";
+            var five = "[Version]\nClass=Net\n[M]\n%D%=I,PCI\\VEN_14C3&DEV_79221\n";
+            var bt = "[Version]\nClass=Bluetooth\n[M]\n%D%=I,PCI\\VEN_14C3&DEV_7922\n";
+            var ours = "[Version]\nClass=Net\nProvider=\"winairdrop project\"\n; winawdl_regproxy\n%D%=I,PCI\\VEN_14C3&DEV_7922\n";
+            Check(Card.PickVendorInf([(@"C:\Windows\INF\oem12.inf", mtk, t0), (@"C:\Windows\INF\oem13.inf", other, t0.AddDays(9)),
+                                      (@"C:\Windows\INF\oem14.inf", five, t0.AddDays(9)), (@"C:\Windows\INF\oem15.inf", bt, t0.AddDays(9)),
+                                      (@"C:\Windows\INF\oem88.inf", ours, t0.AddDays(9))], p7922) == @"C:\Windows\INF\oem12.inf",
+                  "driver-store fallback did not pick the card's vendor INF");
+            Check(Card.PickVendorInf([(@"C:\Windows\INF\oem88.inf", ours, t0), (@"C:\Windows\INF\oem13.inf", other, t0)], p7922) == "",
+                  "driver-store fallback picked nekodrop's own or another chip's INF");
+            Check(Card.PickVendorInf([(@"C:\Windows\INF\oem12.inf", mtk, t0), (@"C:\Windows\INF\oem16.inf", mtk, t0.AddDays(1))], p7922) ==
+                  @"C:\Windows\INF\oem16.inf", "driver-store fallback did not prefer the newest INF");
+        }
+
         // Every backend kind, profile and manual model has a registered radio backend.
         foreach (var k in Enum.GetValues<RadioBackendKind>())
             Check(RadioBackends.Registered.Any(b => b.Kind == k), $"no radio backend registered for {k}");

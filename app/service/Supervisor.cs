@@ -55,6 +55,8 @@ public sealed class Supervisor : IDisposable
     long _awdlPipeVersion;
     bool _stationRetained, _awdlAttached, _awdlHe80;
     bool _vendorDriverReturned, _modeNeedsSave, _windowsOwnsStation;
+    /// <summary>The card already told that its vendor has no driver in the store (said once).</summary>
+    string? _noVendorDriverSaid;
     Card.Info? _takenCard;
     /// <summary>The give-back task restores Windows' profiles and may retry through PnP.</summary>
     Task? _wifiReconnect;
@@ -2398,8 +2400,26 @@ public sealed class Supervisor : IDisposable
         var vendor = card.Profile.VendorName;
         if (_cfg.VendorInf == "" || !File.Exists(_cfg.VendorInf))
         {
-            Say($"cannot give the card back: {vendor}'s INF is not known; run give-card.ps1");
-            return false;
+            // Nothing recorded: the card may never have been on the vendor's
+            // driver here (it had none, and Windows put the proxy on as soon as
+            // setup added it), or service.json was lost. Look in the driver store.
+            var found = Card.FindVendorInfInStore(card.Profile);
+            if (found != "")
+            {
+                Say($"no {vendor} INF on record; giving the card to {Path.GetFileName(found)} from the driver store");
+                lock (_lock) { _cfg.VendorInf = found; _cfg.Save(); }
+                _noVendorDriverSaid = null;
+            }
+            else
+            {
+                // Said once per card, not on every mode change.
+                if (_noVendorDriverSaid != card.InstanceId)
+                    Say($"cannot give the card back: {vendor}'s Wi-Fi driver is not installed on this PC (none in the driver store), " +
+                        $"so Windows has no driver to take the card. Install the Wi-Fi driver from your PC maker or Windows Update; " +
+                        $"until then the card stays with nekodrop");
+                _noVendorDriverSaid = card.InstanceId;
+                return false;
+            }
         }
         var fullInf = Path.GetFullPath(_cfg.VendorInf);
         var infDir = Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF"));
