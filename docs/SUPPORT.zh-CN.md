@@ -32,6 +32,28 @@ Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Format-Table I
 
 手动指定的出站网卡优先于 `tun.auto-detect-interface`。打开 TUN，再次访问刚才的网站。以后改用其他网卡上网时，恢复原来的出站网卡设置（如果是新加的 YAML 配置行，删除该行），然后重新加载客户端配置。
 
+#### 自动跟随 nekodrop 的联网方式
+
+启用 TUN 后，如果 nekodrop 接管 Wi-Fi 时代理上不了网，在 Windows 安装器中勾选 **TUN 模式下自动选择 Clash 出站网卡（需要时启用）**。也可以从开始菜单的 nekodrop 快捷方式一键启用或关闭。联动程序随 Windows 登录启动，并自动查找支持的代理内核。
+
+联动根据服务报告的 TAP 标识、有效 IPv4 地址和默认网关选择出站网卡，各型号使用同一套判断。
+
+| nekodrop 模式 | 代理出站网卡 |
+|---|---|
+| 同时上网和传文件 | 有已连接的 station TAP 时，绑定该 TAP。 |
+| 传文件时临时接管网卡 | Wi-Fi 交还给 Windows 后，恢复先前的设置。 |
+| 暂停 AirDrop | TAP 保持在线时沿用该出口。TAP 下线后恢复先前的设置。 |
+
+不提供 station TAP 的网卡会沿用代理原来的设置。出站调整作用于新连接。涉及驱动交接时，Windows 原生 Wi-Fi 仍需重新联网。
+
+| 客户端 | 可自动发现的控制接口 |
+|---|---|
+| Windows 版 FlClash | 从现有偏好读取带密钥的本机控制器。如果尚未开启，可在 FlClash 里开启一次，并将地址设为 `127.0.0.1`。 |
+| Clash Verge Rev | 使用客户端已有的 mihomo 本机命名管道，可保持外部 HTTP 控制器关闭。 |
+| 使用兼容内核的 Clash 客户端或独立 mihomo | 读取内核配置里已有的本机命名管道或带密钥的本机控制器，支持绝对路径的 `-f`、`-d`、程序目录及常见配置目录。 |
+
+内核需能通过 `/configs` 读取和更新 `interface-name`。原版 Dreamacro Clash v1.18.0 缺少这一能力。各客户端的联动状态保存在 `%LOCALAPPDATA%\nekodrop\flclash-link`。
+
 ## 出问题了？一键回退
 
 开始菜单 → **nekodrop - restore Windows Wi-Fi**（或双击 `C:\Program Files\nekodrop` 里的 `restore.cmd`）。它是独立脚本（即使安装目录损坏也能运行），会停掉 nekodrop，解除 Intel 硬编码、按网卡厂商归还原厂驱动（Intel 网卡行为保持不变），删除 nekodrop 的驱动包并恢复 Windows 自带的 Wi-Fi，不管 nekodrop 把网卡留在什么状态。nekodrop 本身不会被卸载。想再用时，先重新运行安装程序，再在 Windows「服务」中把 **nekodrop AirDrop** 的启动类型改为「自动」并启动。日志见 `C:\ProgramData\nekodrop\restore.log`。

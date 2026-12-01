@@ -48,29 +48,37 @@ zh.StartNow=启动 nekodrop
 en.StartNow=Start nekodrop
 zh.Desktop=创建桌面快捷方式
 en.Desktop=Create a desktop shortcut
+zh.ClashEgress=TUN 模式下自动选择 Clash 出站网卡（需要时启用）
+en.ClashEgress=Follow nekodrop Wi-Fi in Clash clients (optional for TUN)
 zht.Installing=正在安裝驅動程式、TAP 網路介面、防火牆規則及 nekodrop 服務（約需 1 分鐘）…
 zht.Failed=無法安裝 nekodrop 的系統元件：%n%n%1%n%n完整記錄：%2
 zht.StartNow=啟動 nekodrop
 zht.Desktop=建立桌面捷徑
+zht.ClashEgress=TUN 模式下自動選擇 Clash 出站網路介面（需要時啟用）
 fr.Installing=Installation du pilote, de l’adaptateur TAP, des règles du pare-feu et du service nekodrop (environ une minute)…
 fr.Failed=Impossible d’installer les composants système de nekodrop :%n%n%1%n%nJournal complet : %2
 fr.StartNow=Lancer nekodrop
 fr.Desktop=Créer un raccourci sur le bureau
+fr.ClashEgress=Suivre le Wi-Fi de nekodrop dans Clash (option pour TUN)
 es.Installing=Instalando el controlador, el adaptador TAP, las reglas del firewall y el servicio de nekodrop (aprox. un minuto)…
 es.Failed=No se pudieron instalar los componentes del sistema de nekodrop:%n%n%1%n%nRegistro completo: %2
 es.StartNow=Iniciar nekodrop
 es.Desktop=Crear un acceso directo en el escritorio
+es.ClashEgress=Seguir el Wi-Fi de nekodrop en Clash (opcional para TUN)
 ko.Installing=드라이버, TAP 어댑터, 방화벽 규칙 및 nekodrop 서비스를 설치하는 중입니다(약 1분 소요)…
 ko.Failed=nekodrop 시스템 구성 요소를 설치하지 못했습니다.%n%n%1%n%n전체 로그: %2
 ko.StartNow=nekodrop 실행
 ko.Desktop=바탕 화면 바로 가기 만들기
+ko.ClashEgress=Clash에서 nekodrop Wi-Fi 자동 선택 (TUN 사용 시 선택 사항)
 ja.Installing=ドライバー、TAP アダプター、ファイアウォール規則、nekodrop サービスをインストールしています（約 1 分）…
 ja.Failed=nekodrop のシステムコンポーネントをインストールできませんでした。%n%n%1%n%n完全なログ：%2
 ja.StartNow=nekodrop を起動
 ja.Desktop=デスクトップにショートカットを作成
+ja.ClashEgress=Clash で nekodrop の Wi-Fi に追従（TUN 利用時のオプション）
 
 [Tasks]
 Name: "desktop"; Description: "{cm:Desktop}"; Flags: unchecked
+Name: "clashegress"; Description: "{cm:ClashEgress}"; Flags: unchecked
 
 [Files]
 Source: "..\build\stage\*"; DestDir: "{tmp}\nekodrop-stage"; Flags: recursesubdirs ignoreversion deleteafterinstall
@@ -83,6 +91,8 @@ Name: "{autodesktop}\nekodrop"; Filename: "{app}\nekodrop.exe"; AppUserModelID: 
 Name: "{autoprograms}\nekodrop - restore Windows Wi-Fi"; Filename: "{app}\restore.cmd"; IconFilename: "{sys}\netshell.dll"; IconIndex: 0
 ; Diagnostic report for bug reports: logs and system details, redacted (report.ps1).
 Name: "{autoprograms}\nekodrop - diagnostic report"; Filename: "{app}\report.cmd"; IconFilename: "{sys}\imageres.dll"; IconIndex: 76
+Name: "{autoprograms}\nekodrop - enable Clash TUN switching"; Filename: "{app}\nekodrop-flclash-link.exe"; Parameters: "--enable"
+Name: "{autoprograms}\nekodrop - disable Clash TUN switching"; Filename: "{app}\nekodrop-flclash-link.exe"; Parameters: "--disable"
 
 [Run]
 ; Started as the signed-in user: the first start registers the Explorer
@@ -90,6 +100,7 @@ Name: "{autoprograms}\nekodrop - diagnostic report"; Filename: "{app}\report.cmd
 Filename: "{app}\nekodrop.exe"; Description: "{cm:StartNow}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: ShouldLaunchClient
 
 [UninstallRun]
+Filename: "{app}\nekodrop-flclash-link.exe"; Parameters: "--disable"; Flags: waituntilterminated skipifdoesntexist runhidden; RunOnceId: "nekodrop-clashegress"
 Filename: "{app}\nekodrop.exe"; Parameters: "--unregister"; Flags: waituntilterminated skipifdoesntexist runhidden; RunOnceId: "nekodrop-unregister"
 ; -Inno keeps the running uninstaller alive and lets Setup remove the shortcuts,
 ; the Add/Remove Programs entry and its own files after uninstall.ps1 returns.
@@ -132,9 +143,16 @@ var
   LogPath: String;
   LaunchArgs: String;
   StartType: Cardinal;
+  Watcher: String;
+  WatcherCode: Integer;
   I: Integer;
 begin
   if CurStep <> ssPostInstall then Exit;
+  Watcher := ExpandConstant('{app}\nekodrop-flclash-link.exe');
+  if FileExists(Watcher) then
+    if (not ExecAsOriginalUser(Watcher, '--stop', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, WatcherCode)) or
+        (WatcherCode <> 0) then
+      Log('Could not signal the previous Clash TUN watcher.');
   WizardForm.StatusLabel.Caption := CustomMessage('Installing');
   LogPath := ExpandConstant('{commonappdata}\nekodrop\install.log');
   // The files are copied by now, so the bar stood full and still for the half
@@ -164,21 +182,29 @@ begin
       Err := 'install.ps1 exit code ' + IntToStr(Code);
     SuppressibleMsgBox(FmtMessage(CustomMessage('Failed'), [Err, LogPath]), mbError, MB_OK, IDOK);
   end
-  else if RegQueryDWordValue(HKLM, 'SYSTEM\CurrentControlSet\Services\NekoDropService', 'Start', StartType) and
-          (StartType = 4) then
+  else
   begin
-    ServiceDisabled := True;
-    Log('NekoDropService is disabled. Skipping client launch.');
-    if not WizardSilent then
-      SuppressibleMsgBox(CustomMessage('ServiceDisabled'), mbInformation, MB_OK, IDOK);
-  end
-  else if WizardSilent then
-  begin
-    // Non-postinstall [Run] entries execute before this hook copies the new client.
-    LaunchArgs := '--background';
-    if CommandLineHas('/SHOWAPP') then LaunchArgs := '';
-    if not ExecAsOriginalUser(ExpandConstant('{app}\nekodrop.exe'), LaunchArgs,
-        ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, Code) then
-      Log(Format('Could not start the installed client (error %d).', [Code]));
+    if WizardIsTaskSelected('clashegress') then LaunchArgs := '--enable'
+    else LaunchArgs := '--disable';
+    if not ExecAsOriginalUser(Watcher, LaunchArgs, ExpandConstant('{app}'), SW_HIDE, ewNoWait, Code) then
+      Log(Format('Could not apply the Clash TUN task (error %d).', [Code]));
+    // The Wi-Fi recovery script disables the service; keep it that way (#199).
+    if RegQueryDWordValue(HKLM, 'SYSTEM\CurrentControlSet\Services\NekoDropService', 'Start', StartType) and
+        (StartType = 4) then
+    begin
+      ServiceDisabled := True;
+      Log('NekoDropService is disabled. Skipping client launch.');
+      if not WizardSilent then
+        SuppressibleMsgBox(CustomMessage('ServiceDisabled'), mbInformation, MB_OK, IDOK);
+    end
+    else if WizardSilent then
+    begin
+      // Non-postinstall [Run] entries execute before this hook copies the new client.
+      LaunchArgs := '--background';
+      if CommandLineHas('/SHOWAPP') then LaunchArgs := '';
+      if not ExecAsOriginalUser(ExpandConstant('{app}\nekodrop.exe'), LaunchArgs,
+          ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, Code) then
+        Log(Format('Could not start the installed client (error %d).', [Code]));
+    end;
   end;
 end;

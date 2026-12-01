@@ -129,7 +129,8 @@ Copy-Item "$PSScriptRoot\kdriver-install.ps1", "$PSScriptRoot\kdriver-restore.ps
 $publishArgs = '--self-contained', 'true', '-p:PublishSingleFile=false', '-p:DebugType=none'
 $pubSvc = "$repo\build\publish-service"
 $pubCli = "$repo\build\publish-client"
-foreach ($d in $pubSvc, $pubCli) {
+$pubLink = "$repo\build\publish-flclash-link"
+foreach ($d in $pubSvc, $pubCli, $pubLink) {
   if (Test-Path $d) { Remove-Item $d -Recurse -Force }
   New-Item -ItemType Directory -Force $d | Out-Null
 }
@@ -137,26 +138,26 @@ dotnet publish "$repo\app\service\NekoDrop.Service.csproj" -c Release -o $pubSvc
 if ($LASTEXITCODE -ne 0) { throw 'service publish failed' }
 dotnet publish "$repo\app\client\NekoDrop.csproj" -c Release -o $pubCli --nologo -v q @publishArgs
 if ($LASTEXITCODE -ne 0) { throw 'client publish failed' }
+# The optional Clash TUN watcher (#196) shares the same runtime folder.
+dotnet publish "$repo\app\flclash-link\FlClashLink.csproj" -c Release -r win-x64 -o $pubLink --nologo -v q @publishArgs
+if ($LASTEXITCODE -ne 0) { throw 'Clash egress watcher publish failed' }
 
-$svcFiles = @{}
-foreach ($f in Get-ChildItem $pubSvc -Recurse -File) {
-  $rel = $f.FullName.Substring($pubSvc.Length + 1).ToLowerInvariant()
-  $svcFiles[$rel] = $f.FullName
-}
+$seen = @{}
 $conflicts = @()
-foreach ($f in Get-ChildItem $pubCli -Recurse -File) {
-  $rel = $f.FullName.Substring($pubCli.Length + 1).ToLowerInvariant()
-  if ($svcFiles.ContainsKey($rel)) {
-    $h1 = (Get-FileHash -LiteralPath $svcFiles[$rel] -Algorithm SHA256).Hash
-    $h2 = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
-    if ($h1 -ne $h2) { $conflicts += $rel }
+foreach ($dir in $pubSvc, $pubCli, $pubLink) {
+  foreach ($f in Get-ChildItem $dir -Recurse -File) {
+    $rel = $f.FullName.Substring($dir.Length + 1).ToLowerInvariant()
+    $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
+    if (-not $seen.ContainsKey($rel)) { $seen[$rel] = $hash }
+    elseif ($seen[$rel] -ne $hash) { $conflicts += $rel }
   }
 }
 if ($conflicts.Count -gt 0) {
-  throw "Shared .NET runtime conflict between service and client (keep package versions aligned): $($conflicts -join ', ')"
+  throw "Shared .NET runtime conflict between service, client and Clash watcher (keep package versions aligned): $(($conflicts | Sort-Object -Unique) -join ', ')"
 }
 Copy-Item "$pubSvc\*" $stage -Recurse -Force
 Copy-Item "$pubCli\*" $stage -Recurse -Force
+Copy-Item "$pubLink\*" $stage -Recurse -Force
 # The card catalog's offline checks (app/service/CardCatalog.cs): no card or admin rights needed.
 & "$stage\NekoDropService.exe" --selftest
 if ($LASTEXITCODE -ne 0) { throw 'service self-test failed' }
