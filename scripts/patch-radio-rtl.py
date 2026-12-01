@@ -193,6 +193,35 @@ else:
     pcie.write_text(ptext.replace(PCIE_OLD, PCIE_NEW), encoding='utf-8')
     print('PcieTransportWin.cpp: low DMA pages found on PCs with much RAM (#148)')
 
+# #205: an RTL8852CE PC heard the iPhone's AWDL frames but listed nothing;
+# its awdld counted almost only unicast data (325 of 334) where an MT7922 PC
+# counts mostly group-addressed data (mDNS, 119 of 128). Count the
+# group-addressed data frames the card hands over, and say it when the client
+# goes, so a report tells whether the card drops them or the phone sent none.
+GROUP_MARKER = 'nekodrop (#205)'
+GROUP_FIELD_OLD = '  std::atomic<uint64_t> for_us_retried{0};' + NL + '};' + NL
+GROUP_FIELD_NEW = ('  std::atomic<uint64_t> for_us_retried{0};' + NL +
+                   '  std::atomic<uint64_t> group_data{0}; /* nekodrop (#205) */' + NL + '};' + NL)
+GROUP_RX_OLD = '    if (frame[1] & kRetryFlag) session.for_us_retried++;' + NL + '  }' + NL
+GROUP_RX_NEW = ('    if (frame[1] & kRetryFlag) session.for_us_retried++;' + NL + '  }' + NL +
+                '  if ((frame[0] & kFrameTypeMask) == kFrameTypeData &&' + NL +
+                '      (frame[kReceiverOffset] & kGroupAddressBit))' + NL +
+                '    session.group_data++;' + NL)
+GROUP_LOG_OLD = '                 session.reorder.waited());' + NL
+GROUP_LOG_NEW = ('                 session.reorder.waited());' + NL +
+                 '    logger->warn("radio: received {} group-addressed data frames (mDNS and the like)",' + NL +
+                 '                 session.group_data.load());' + NL)
+if GROUP_MARKER in text:
+    print('winawdl_radio.cpp: group data already counted')
+else:
+    for what, old in (('the session counters', GROUP_FIELD_OLD), ('the data frame count', GROUP_RX_OLD),
+                      ('the client-gone summary', GROUP_LOG_OLD)):
+        if text.count(old) != 1:
+            sys.exit(f'winawdl_radio.cpp: {what} moved; update patch-radio-rtl.py (#205)')
+    text = text.replace(GROUP_FIELD_OLD, GROUP_FIELD_NEW).replace(GROUP_RX_OLD, GROUP_RX_NEW).replace(GROUP_LOG_OLD, GROUP_LOG_NEW)
+    radio.write_text(text, encoding='utf-8')
+    print('winawdl_radio.cpp: counts group-addressed data frames (#205)')
+
 if MARKER in text:
     print('winawdl_radio.cpp: already patched')
     sys.exit(0)
