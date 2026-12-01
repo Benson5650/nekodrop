@@ -304,10 +304,22 @@ def selftest():
     import select
     assert select.select([listener.stdout], [], [], 2)[0]
     assert listener.peer_address() == '127.0.0.1'
-    os.write(client.stdin.fileno(), b'ping')
+    # anDrop's outgoing DFile batch switches both streams of nc into nonblocking
+    # mode before writing the first header and polling for acknowledgements.
+    os.set_blocking(client.stdin.fileno(), False)
+    os.set_blocking(client.stdout.fileno(), False)
+    assert not client._sock.getblocking()
+    try:
+        os.read(client.stdout.fileno(), 4)
+    except BlockingIOError:
+        pass
+    else:
+        raise AssertionError('empty nonblocking socket should report would-block')
+    assert os.write(client.stdin.fileno(), b'ping') == 4
     assert select.select([listener.stdout], [], [], 2)[0]
     assert os.read(listener.stdout.fileno(), 4) == b'ping'
     listener.write(b'pong')
+    assert select.select([client.stdout], [], [], 2)[0]
     assert os.read(client.stdout.fileno(), 4) == b'pong'
     client.close(); listener.close()
     # #172: the connect-failure note names the kind of address, never the address.
@@ -315,6 +327,13 @@ def selftest():
     assert win_compat.address_kind('fe80::1%12') == 'link-local-ipv6'
     assert win_compat.address_kind('100.70.1.2') == 'shared-100.64/10'
     assert win_compat.address_kind('nope') == 'unreadable'
+    import contextlib
+    import io
+    note = 'huawei: connect failed: ConnectionRefusedError errno=10061 target=private-ipv4 port=38790'
+    with contextlib.redirect_stderr(io.StringIO()) as logged:
+        win_compat._forward_connect_diagnostics(io.BytesIO(
+            (note + '\r\n' + note + ' at 192.168.3.7\nTraceback: private filename\n').encode('ascii')))
+    assert logged.getvalue().splitlines() == [note]
     print(json.dumps({'huaweishare_selftest': 'passed'}), flush=True)
 
 

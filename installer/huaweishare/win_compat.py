@@ -10,10 +10,12 @@ the Windows equivalent; the protocol code itself stays byte for byte upstream.
 import errno
 import os
 import platform
+import re
 import signal
 import socket
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 # Receive listeners use this port range so the firewall opens a range, not
@@ -25,6 +27,18 @@ _applied = False
 def identity_path():
     base = os.environ.get('LOCALAPPDATA') or str(Path.home())
     return Path(base) / 'nekodrop' / 'huawei' / 'identity.pem'
+
+
+class SocketHandle(int):
+    """Selectable Winsock handle with its owning socket for anDrop's fd calls.
+
+    Windows sockets and C runtime file descriptors use separate number spaces.
+    An ordinary file descriptor can have the same number as a live socket.
+    """
+    def __new__(cls, sock):
+        handle = super().__new__(cls, sock.fileno())
+        handle.socket = sock
+        return handle
 
 
 class NcSocket:
@@ -50,7 +64,7 @@ class NcSocket:
             self.returncode = 1
 
     def fileno(self):
-        return self._sock.fileno()
+        return SocketHandle(self._sock)
 
     def write(self, data):
         if self.returncode is not None:
@@ -118,20 +132,17 @@ def _nc_target(args):
     return (positional[0], positional[1]) if len(positional) == 2 else None
 
 
-def _socket_read(fd, size):
-    s = socket.socket(fileno=fd)
-    try:
-        return s.recv(size)
-    finally:
-        s.detach()
-
-
-def _socket_write(fd, data):
-    s = socket.socket(fileno=fd)
-    try:
-        return s.send(data)
-    finally:
-        s.detach()
+def _forward_connect_diagnostics(stream):
+    # The send helper can also write tracebacks with filenames. Forward only
+    # the bounded, address-free NcSocket diagnostic to the client's log.
+    pattern = re.compile(rb'huawei: connect failed: [A-Za-z]{1,32} errno=(?:-?[0-9]{1,10}|None) '
+                         rb'target=(?:(?:link-local|private|public|other)-ipv[46]|shared-100\.64/10|unreadable) '
+                         rb'port=[0-9]{1,5}')
+    with stream:
+        for line in stream:
+            line = line.rstrip(b'\r\n')
+            if pattern.fullmatch(line):
+                print(line.decode('ascii'), file=sys.stderr, flush=True)
 
 
 def apply():
@@ -148,28 +159,26 @@ def apply():
     if not hasattr(os, 'killpg'):
         os.killpg = lambda pid, sig: os.kill(pid, signal.SIGTERM)
 
-    # Socket descriptors: anDrop uses os.read/os.write on them (fine on macOS).
-    # A socket handle is not a C runtime descriptor, so the original call fails
-    # with EBADF and the socket is used instead.
-    read, write = os.read, os.write
+    # anDrop uses POSIX fd operations on nc streams, including set_blocking
+    # before its first outgoing DFile batch header. Keep file and pipe calls native.
+    read, write, set_blocking = os.read, os.write, os.set_blocking
 
     def os_read(fd, size):
-        try:
-            return read(fd, size)
-        except OSError as error:
-            if error.errno != errno.EBADF:
-                raise
-            return _socket_read(fd, size)
+        if isinstance(fd, SocketHandle):
+            return fd.socket.recv(size)
+        return read(fd, size)
 
     def os_write(fd, data):
-        try:
-            return write(fd, data)
-        except OSError as error:
-            if error.errno != errno.EBADF:
-                raise
-            return _socket_write(fd, data)
+        if isinstance(fd, SocketHandle):
+            return fd.socket.send(data)
+        return write(fd, data)
 
-    os.read, os.write = os_read, os_write
+    def os_set_blocking(fd, blocking):
+        if isinstance(fd, SocketHandle):
+            return fd.socket.setblocking(blocking)
+        return set_blocking(fd, blocking)
+
+    os.read, os.write, os.set_blocking = os_read, os_write, os_set_blocking
 
     # anDrop fsyncs a received file through a read-only handle before hashing
     # it. Windows flushes only handles opened for writing (EBADF otherwise);
@@ -200,7 +209,14 @@ def apply():
         def __init__(self, args, *rest, **kw):
             if os.name == 'nt' and not kw.get('creationflags'):
                 kw['creationflags'] = no_window  # the worker has no console to share
+            send_worker = (isinstance(args, (list, tuple)) and len(args) >= 3 and args[2] == '--huawei-send'
+                           and args[0] == sys.executable and Path(args[1]).name == 'engine.py'
+                           and kw.get('stderr') == subprocess.DEVNULL)
+            if send_worker:
+                kw['stderr'] = subprocess.PIPE
             super().__init__(args, *rest, **kw)
+            if send_worker:
+                threading.Thread(target=_forward_connect_diagnostics, args=(self.stderr,), daemon=True).start()
 
     def Run(args, *rest, **kw):
         if args and str(args[0]) == '/sbin/route':
@@ -275,6 +291,9 @@ def patch_runtime(runtime_module):
     upstream = huawei_tcp.TCPListener
 
     class TCPListener(upstream):
+        def fileno(self):
+            return SocketHandle(self._connection or self._listener)
+
         def __init__(self, source):
             self._lock = upstream.__init__.__globals__['threading'].Lock()
             self._connection = None
