@@ -13,7 +13,12 @@ import time
 import uuid
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+_HERE = Path(__file__).resolve().parent
+_PYDEPS = _HERE.parent / "pydeps"
+# Own folder first, then shared crypto wheels; never expose sibling worker folders.
+for _p in (str(_PYDEPS), str(_HERE)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 import ifaddr
 from quickshare import discover, framing, mdns, receive, send, server
 

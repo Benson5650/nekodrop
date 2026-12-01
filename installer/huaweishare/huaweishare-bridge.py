@@ -22,7 +22,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 SOURCES = ROOT / 'androp' / 'Sources'
-for p in (str(ROOT), str(SOURCES)):
+PYDEPS = ROOT.parent / 'pydeps'
+# Shared crypto wheels after own folders; never expose sibling worker folders.
+for p in (str(PYDEPS), str(ROOT), str(SOURCES)):
     if p not in sys.path:
         sys.path.insert(0, p)
 

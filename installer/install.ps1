@@ -645,6 +645,18 @@ public static extern bool MoveFileEx(string from, string to, int flags);
       Where-Object { $_.Name -ine 'nekodrop-shell.msix' } |
       Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
   }
+  # Upgrades from earlier versions: remove duplicate crypto wheels moved to pydeps\.
+  if (Test-Path -LiteralPath (Join-Path $Target 'pydeps\cryptography')) {
+    foreach ($worker in 'quickshare', 'huaweishare') {
+      $wdir = Join-Path $Target $worker
+      if (-not (Test-Path -LiteralPath $wdir)) { continue }
+      foreach ($pat in 'cryptography', 'cryptography-*.dist-info', 'cffi', 'cffi-*.dist-info',
+                       'pycparser', 'pycparser-*.dist-info', '_cffi_backend*.pyd') {
+        Get-ChildItem -LiteralPath $wdir -Filter $pat -Force -ErrorAction SilentlyContinue |
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+      }
+    }
+  }
 }
 
 'Driver'
