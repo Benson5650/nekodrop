@@ -38,4 +38,11 @@ if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == '--huawei-sen
     win_compat.apply()
     import huawei_runtime
     win_compat.patch_runtime(huawei_runtime)
-    huawei_runtime.send_worker()
+    # The probe saves its state even on failure. Read it before the parent
+    # removes the per-transfer directory when this child exits.
+    output = next((value for opt, value in zip(sys.argv, sys.argv[1:]) if opt == '--output'), None)
+    try:
+        huawei_runtime.send_worker()
+    finally:
+        if output:
+            win_compat.log_send_result(Path(output))

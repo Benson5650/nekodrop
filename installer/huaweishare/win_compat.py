@@ -8,6 +8,7 @@ renamex_np. Each of those is replaced here, before its modules are loaded, by
 the Windows equivalent; the protocol code itself stays byte for byte upstream.
 """
 import errno
+import json
 import os
 import platform
 import re
@@ -49,8 +50,12 @@ class NcSocket:
     def __init__(self, host, port, connect_timeout=3.0):
         self.returncode = None
         self.stdin = self.stdout = self
+        # The sender advertises its selected LAN address in the channel handshakes.
+        # An automatic Windows route can choose a different source on a multihomed PC.
+        local = os.environ.get('NEKODROP_HUAWEI_ADDRESS')
+        source = (local, 0) if local is not None else None
         try:
-            self._sock = socket.create_connection((host, int(port)), timeout=connect_timeout)
+            self._sock = socket.create_connection((host, int(port)), timeout=connect_timeout, source_address=source)
             self._sock.settimeout(None)
         except OSError as e:
             # Like nc that could not connect: it has exited, its stdout is at
@@ -132,16 +137,59 @@ def _nc_target(args):
     return (positional[0], positional[1]) if len(positional) == 2 else None
 
 
-def _forward_connect_diagnostics(stream):
-    # The send helper can also write tracebacks with filenames. Forward only
-    # the bounded, address-free NcSocket diagnostic to the client's log.
+# The pinned sender records these milestones even when its parent reports only
+# BrokenPipeError. Only the milestone and a fixed error category go in the log.
+SEND_STEPS = (
+    'offer_sent', 'receiver_accepted', 'network_request_sent', 'network_response_received',
+    'logical_lan_sent', 'logical_peer_matches_test_phone', 'pc_metadata_sent', 'metadata_ack_sent',
+    'lan_port_request_sent', 'lan_port_verified', 'byte_handshake_sent', 'byte_channel_acknowledged',
+    'file_channel_request_sent', 'file_channel_acknowledged', 'dfile_settings_sent', 'dfile_settings_verified',
+    'file_preview_sent', 'file_preview_ack_verified', 'batch_header_sent', 'file_data_queued',
+)
+SEND_CAUSES = ('BrokenPipeError', 'ConnectionResetError', 'ConnectionAbortedError', 'TimeoutError',
+               'ValueError', 'OSError', 'incomplete_frame_or_timeout', 'receiver_cancelled', 'other')
+
+
+def send_failure_note(state):
+    if not isinstance(state, dict) or state.get('offer_sent') is not True or state.get('dfile_transfer_done_received'):
+        return None
+    last = next(step for step in reversed(SEND_STEPS) if state.get(step) is True)
+    queued = state.get('data_bytes_queued')
+    if type(queued) is int and queued > 0:
+        last = 'file_data_queued'
+    error = state.get('error_type')
+    if state.get('status') == 'receiver_declined_or_cancelled':
+        if state.get('receiver_accepted') is not True:
+            return None
+        error = 'receiver_cancelled'
+    elif error == 'ValueError' and state.get('error_reason') == 'incomplete frame or response deadline':
+        error = 'incomplete_frame_or_timeout'
+    if error not in SEND_CAUSES:
+        error = 'other'
+    return f'huawei: send stopped: last={last} cause={error}'
+
+
+def log_send_result(path):
+    try:
+        note = send_failure_note(json.loads(path.read_text(encoding='utf-8')))
+        if note:
+            print(note, file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        pass
+
+
+def _forward_send_diagnostics(stream):
+    # The send helper can also write tracebacks with filenames. Only forward
+    # the address-free connect diagnostic and known milestone/cause pairs.
     pattern = re.compile(rb'huawei: connect failed: [A-Za-z]{1,32} errno=(?:-?[0-9]{1,10}|None) '
                          rb'target=(?:(?:link-local|private|public|other)-ipv[46]|shared-100\.64/10|unreadable) '
                          rb'port=[0-9]{1,5}')
     with stream:
         for line in stream:
             line = line.rstrip(b'\r\n')
-            if pattern.fullmatch(line):
+            match = re.fullmatch(rb'huawei: send stopped: last=([a-z_]+) cause=([A-Za-z_]+)', line)
+            if (pattern.fullmatch(line) or
+                    (match and match[1].decode('ascii') in SEND_STEPS and match[2].decode('ascii') in SEND_CAUSES)):
                 print(line.decode('ascii'), file=sys.stderr, flush=True)
 
 
@@ -216,7 +264,7 @@ def apply():
                 kw['stderr'] = subprocess.PIPE
             super().__init__(args, *rest, **kw)
             if send_worker:
-                threading.Thread(target=_forward_connect_diagnostics, args=(self.stderr,), daemon=True).start()
+                threading.Thread(target=_forward_send_diagnostics, args=(self.stderr,), daemon=True).start()
 
     def Run(args, *rest, **kw):
         if args and str(args[0]) == '/sbin/route':

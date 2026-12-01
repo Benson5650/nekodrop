@@ -300,12 +300,14 @@ def selftest():
     packet = huawei_runtime.advertisement('192.168.50.20', 38790, 'A' * 12, 'nekodrop selftest')
     peer, _, _ = huawei_runtime.decode_advertisement(packet, '192.168.50.20', local)
     assert peer['host'] == '192.168.50.20' and peer['port'] == 38790, peer
+    # Simulate two local addresses: the peer must see the one in our LAN handshake.
+    os.environ['NEKODROP_HUAWEI_ADDRESS'] = '127.0.0.2'
     listener = huawei_runtime.TCPListener('127.0.0.1')
     assert listener.port in win_compat.LISTEN_PORTS
     client = win_compat.NcSocket('127.0.0.1', listener.port)
     import select
     assert select.select([listener.stdout], [], [], 2)[0]
-    assert listener.peer_address() == '127.0.0.1'
+    assert listener.peer_address() == '127.0.0.2'
     # anDrop's outgoing DFile batch switches both streams of nc into nonblocking
     # mode before writing the first header and polling for acknowledgements.
     os.set_blocking(client.stdin.fileno(), False)
@@ -332,10 +334,21 @@ def selftest():
     import contextlib
     import io
     note = 'huawei: connect failed: ConnectionRefusedError errno=10061 target=private-ipv4 port=38790'
+    state = dict(offer_sent=True, receiver_accepted=True, network_request_sent=True,
+                 error_type='ValueError', error_reason='incomplete frame or response deadline')
+    stopped = win_compat.send_failure_note(state)
+    assert stopped == 'huawei: send stopped: last=network_request_sent cause=incomplete_frame_or_timeout'
+    assert win_compat.send_failure_note(dict(state, dfile_transfer_done_received=True)) is None
+    cancelled = dict(state, status='receiver_declined_or_cancelled')
+    assert win_compat.send_failure_note(dict(cancelled, receiver_accepted=False)) is None
+    assert win_compat.send_failure_note(cancelled).endswith('cause=receiver_cancelled')
+    assert 'last=file_data_queued' in win_compat.send_failure_note(dict(state, data_bytes_queued=1024))
+    assert win_compat.send_failure_note(dict(state, error_type='private name')).endswith('cause=other')
     with contextlib.redirect_stderr(io.StringIO()) as logged:
-        win_compat._forward_connect_diagnostics(io.BytesIO(
-            (note + '\r\n' + note + ' at 192.168.3.7\nTraceback: private filename\n').encode('ascii')))
-    assert logged.getvalue().splitlines() == [note]
+        lines = [note, stopped, note + ' at 192.168.3.7', stopped + ' private filename',
+                 'huawei: send stopped: last=private cause=ValueError', 'Traceback: private filename']
+        win_compat._forward_send_diagnostics(io.BytesIO('\r\n'.join(lines).encode('ascii')))
+    assert logged.getvalue().splitlines() == [note, stopped]
     print(json.dumps({'huaweishare_selftest': 'passed'}), flush=True)
 
 
