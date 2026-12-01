@@ -1292,7 +1292,7 @@ patch_once(
     main_c,
     '[-a mac]',
     '\t\t\t\t"usage: %s [-c 6|44|149] [-n] [-r] [-s 1|2] [-l] [-j us] [-v] "\n',
-    '\t\t\t\t"usage: %s [-c 6|44|149] [-a mac] [-n] [-r] [-s 1|2] [-l] "\n'
-    '\t\t\t\t"[-j us] [-v] "\n',
+    '\t\t\t\t"usage: %s [-c 6|44|149] [-a mac] [-H] [-M mtu] [-n] [-r] "\n'
+    '\t\t\t\t"[-s 1|2] [-l] [-j us] [-v] "\n',
     'main.c usage -a',
 )
