@@ -158,13 +158,6 @@ begin
     if Err = '' then
       Err := 'install.ps1 exit code ' + IntToStr(Code);
     SuppressibleMsgBox(FmtMessage(CustomMessage('Failed'), [Err, LogPath]), mbError, MB_OK, IDOK);
-    // An in-app update closed the running client first. When install.ps1 refuses
-    // before touching the install folder (MT7922 turned off in 2.4.12, #162), the
-    // earlier version is still there: start it again so the user keeps it.
-    if WizardSilent and FileExists(ExpandConstant('{app}\nekodrop.exe')) then
-      if not ExecAsOriginalUser(ExpandConstant('{app}\nekodrop.exe'), '--background',
-          ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, Code) then
-        Log(Format('Could not start the earlier client again (error %d).', [Code]));
   end
   else if WizardSilent then
   begin
