@@ -19,6 +19,7 @@ public sealed class App : Application
         if (args.Contains("--localization-selftest")) return L.SelfTest();
         if (args.Contains("--wifi-portal-selftest")) return WifiPortalSelfTest.Run();
         if (args.Contains("--quick-mode-selftest")) return QuickModeSelectionSelfTest.Run();
+        if (args.Length > 0 && args[0] == "--tray-glyph-selftest") return TrayGlyph.SelfTest(args.Length > 1 ? args[1] : null);
         if (args.Contains("--mta-receive-selftest")) return MtaReceiveSelfTest.RunAsync().GetAwaiter().GetResult();
         if (args.Contains("--unregister")) { Shell.Unregister(); try { AppleId.SignOut(); } catch (Exception) { } return 0; }
         // Chosen in the Share sheet: send what was shared, like Explorer's verb.
@@ -395,9 +396,22 @@ public sealed class App : Application
         _tray = new Forms.NotifyIcon
         {
             Text = "nekodrop",
-            Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application,
+            Icon = TrayIcon(),
             Visible = true,
         };
+        // Windows 11's glyph follows the taskbar's light or dark theme (#207).
+        if (TrayGlyph.Wanted)
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, e) =>
+            {
+                if (e.Category is not (Microsoft.Win32.UserPreferenceCategory.General or Microsoft.Win32.UserPreferenceCategory.Color)) return;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (_tray is null || _quitting) return;
+                    var old = _tray.Icon;
+                    _tray.Icon = TrayIcon();
+                    old?.Dispose();
+                });
+            };
         // Left: the main window. Right: the design's menu at the pointer.
         _tray.MouseClick += (_, a) =>
         {
@@ -407,6 +421,17 @@ public sealed class App : Application
             else if (_window is { IsVisible: true } w && DateTime.UtcNow - w.ShownAt > NekoDrop.MainWindow.Grace) w.Shut();
             else ShowWindow();
         };
+    }
+
+    /// <summary>The cat glyph on Windows 11, the coloured app icon elsewhere or if drawing fails.</summary>
+    static System.Drawing.Icon TrayIcon()
+    {
+        if (TrayGlyph.Wanted)
+        {
+            try { return TrayGlyph.Create(); }
+            catch (Exception e) { EngineLog($"tray: glyph not drawn ({e.GetType().Name}); using the app icon"); }
+        }
+        return System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application;
     }
 
     void ShowTrayMenu()
