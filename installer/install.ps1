@@ -595,7 +595,7 @@ public static extern bool MoveFileEx(string from, string to, int flags);
   # have been started again meanwhile): retry, and say who holds it.
   for ($try = 1; ; $try++) {
     try {
-      Copy-Item "$Source\*" $Target -Recurse -Force -Exclude 'install.ps1', 'tap-windows.exe'
+      Copy-Item "$Source\*" $Target -Recurse -Force -Exclude 'install.ps1', 'tap-windows.exe', 'shell'
       break
     } catch {
       $held = Stop-FromTarget
@@ -607,6 +607,21 @@ public static extern bool MoveFileEx(string from, string to, int flags);
       }
       Start-Sleep -Seconds 2
     }
+  }
+  # shell\ in the stage holds signtool.exe and its side-by-side SDK DLLs (~5.6 MB)
+  # used only while installing below; the client only needs nekodrop-shell.msix.
+  $srcMsix = Join-Path $Source 'shell\nekodrop-shell.msix'
+  $dstShell = Join-Path $Target 'shell'
+  $sameRoot = [IO.Path]::GetFullPath($Source).TrimEnd('\') -ieq [IO.Path]::GetFullPath($Target).TrimEnd('\')
+  if (Test-Path -LiteralPath $srcMsix) {
+    New-Item -ItemType Directory -Force $dstShell | Out-Null
+    if (-not $sameRoot) { Copy-Item -LiteralPath $srcMsix -Destination $dstShell -Force }
+  }
+  if (-not $sameRoot -and (Test-Path -LiteralPath $dstShell)) {
+    # Upgrades from earlier versions: remove signtool.exe and its SDK DLLs left in $Target\shell\.
+    Get-ChildItem -LiteralPath $dstShell -Force -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -ine 'nekodrop-shell.msix' } |
+      Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
   }
 }
 
@@ -632,7 +647,8 @@ Step 'sign the register-proxy driver with a certificate made and trusted on this
     $public = Join-Path $driver 'nekodrop-signing.cer'
     Export-Certificate -Cert $cert -FilePath $public | Out-Null
     foreach ($store in $TrustStores) { Import-Certificate -FilePath $public -CertStoreLocation "Cert:\LocalMachine\$store" | Out-Null }
-    $signtool = Join-Path $Target 'shell\signtool.exe'
+    # Run signtool from the stage folder so its SDK DLLs do not stay in $Target.
+    $signtool = Join-Path $Source 'shell\signtool.exe'
     foreach ($file in 'winawdl_regproxy.cat', 'winawdl_regproxy.dll') {
       $full = Join-Path $driver $file
       # Windows 11 25H2 (build 26200.9974+) makes Set-AuthenticodeSignature fail in
