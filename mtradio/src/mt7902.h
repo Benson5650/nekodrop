@@ -177,6 +177,8 @@ public:
   void poll_events();
 
 private:
+  friend struct Mt7925RxTest;
+
   struct TxRing {
     unsigned hw = 0;
     unsigned n = 0;
@@ -191,6 +193,9 @@ private:
     uint32_t buf_len = 0;
     DmaBuf desc;
     std::vector<DmaBuf> bufs; /* one per descriptor */
+    std::vector<uint8_t> partial;
+    bool discard_partial = false;
+    bool refill_pending = false;
   };
 
   uint32_t reg_addr(uint32_t addr);

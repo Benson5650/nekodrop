@@ -663,13 +663,13 @@ unsigned Mt7902::poll() {
     handle_rx(_rx_scratch);
     data_n++;
   }
-  if (data_n) flush_rx(_rx_data);
+  flush_rx(_rx_data);
   unsigned mcu_n = 0;
   while (rx_take(_rx_mcu, _rx_scratch, true)) {
     handle_rx(_rx_scratch);
     mcu_n++;
   }
-  if (mcu_n) flush_rx(_rx_mcu);
+  flush_rx(_rx_mcu);
   return data_n + mcu_n;
 }
 

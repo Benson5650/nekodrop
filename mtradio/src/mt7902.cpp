@@ -321,6 +321,9 @@ void Mt7902::reset_rx(RxRing &r) { /* queue reset + mt76_dma_rx_fill */
   r.tail = 0;
   /* The card owns [dma_idx, cpu_idx): all but one descriptor. */
   wr(ring_reg(false, r.hw, kRingCpuIdx), r.n - 1);
+  r.partial.clear();
+  r.discard_partial = false;
+  r.refill_pending = false;
 }
 
 bool Mt7902::reset_wfsys() {
@@ -419,13 +422,30 @@ bool Mt7902::tx_raw(TxRing &r, const void *data, size_t len, unsigned timeout_ms
   return !_proxy.failed();
 }
 
+// RX writeback flags follow mt76_dma_should_drop_buf().
+static bool mt7925_rx_should_drop(uint32_t ctrl, uint32_t buf1, uint32_t info) {
+  if (!(ctrl & bit(7))) return (ctrl & (bit(12) | bit(14))) != 0;
+  switch ((buf1 >> 12) & 0xfu) {
+  case 1: return true;                 // Repeat.
+  case 2: return !(info & bit(9));     // Old packet, except a valid DMA fragment.
+  default: return (ctrl & bit(13)) != 0;
+  }
+}
+
 bool Mt7902::rx_take(RxRing &r, std::vector<uint8_t> &out, bool defer_refill) {
   out.clear();
+  const bool split_rx = is_mt7925();
+  if (split_rx && !r.partial.empty()) out.swap(r.partial);
   unsigned waits = 0;
+  unsigned segments = 0;
   for (;;) {
     volatile Desc *d = desc_at(r.desc, r.tail);
     const uint32_t ctrl = d->ctrl;
     if (!(ctrl & kDescDmaDone)) {
+      if (split_rx) {
+        out.swap(r.partial);
+        return false;
+      }
       if (out.empty()) return false;
       /* The rest of a frame in several segments is on its way. */
       if (++waits > 100000) {
@@ -438,7 +458,12 @@ bool Mt7902::rx_take(RxRing &r, std::vector<uint8_t> &out, bool defer_refill) {
     MemoryBarrier();
     const uint32_t len = (ctrl >> kDescSdLen0Shift) & kDescSdLen0Mask;
     const DmaBuf &b = r.bufs[r.tail];
-    out.insert(out.end(), b.va, b.va + std::min<uint32_t>(len, r.buf_len));
+    if (split_rx && (mt7925_rx_should_drop(ctrl, d->buf1, d->info) ||
+                     len > r.buf_len || out.size() + len > 0xffffu)) {
+      r.discard_partial = true;
+      out.clear();
+    }
+    if (!r.discard_partial) out.insert(out.end(), b.va, b.va + std::min<uint32_t>(len, r.buf_len));
     const bool last = (ctrl & kDescLastSec0) != 0;
     d->buf0 = static_cast<uint32_t>(b.pa);
     d->buf1 = 0;
@@ -447,17 +472,27 @@ bool Mt7902::rx_take(RxRing &r, std::vector<uint8_t> &out, bool defer_refill) {
     d->ctrl = r.buf_len << kDescSdLen0Shift;
     const unsigned refilled = r.tail;
     r.tail = (r.tail + 1) % r.n;
+    r.refill_pending = defer_refill;
     if (!defer_refill) {
       MemoryBarrier();
       wr(ring_reg(false, r.hw, kRingCpuIdx), refilled);
     }
-    if (last) return true;
+    if (last) {
+      if (!r.discard_partial) return true;
+      r.discard_partial = false;
+    }
+    if (split_rx && ++segments == r.n) {
+      out.swap(r.partial);
+      return false;
+    }
   }
 }
 
 void Mt7902::flush_rx(RxRing &r) {
+  if (!r.refill_pending) return;
   MemoryBarrier();
   wr(ring_reg(false, r.hw, kRingCpuIdx), (r.tail + r.n - 1) % r.n);
+  r.refill_pending = false;
 }
 
 /* ---- MCU ---- */
@@ -511,6 +546,11 @@ bool Mt7902::mcu_send(const Command &cmd, const void *data, size_t len, bool wai
   if (!cmd.uni) {
     std::memcpy(msg.data(), &t, sizeof(t));
     if (len) std::memcpy(msg.data() + sizeof(t), data, len);
+  }
+  if (wait && _probe_mt7925) {
+    // An RX callback can enter here before poll() posts the consumed buffers.
+    flush_rx(_rx_data);
+    flush_rx(_rx_mcu);
   }
   if (!tx_raw(_tx_mcu, msg.data(), msg.size())) return false;
   if (!wait) return true;
