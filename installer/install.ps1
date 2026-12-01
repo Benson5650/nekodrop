@@ -645,6 +645,14 @@ public static extern bool MoveFileEx(string from, string to, int flags);
       Where-Object { $_.Name -ine 'nekodrop-shell.msix' } |
       Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
   }
+  # Upgrades from earlier versions: the kernel-driver route is gone and the package
+  # no longer ships kdriver\; drop the copy an older install left behind.
+  if (-not $sameRoot) {
+    $kd = Join-Path $Target 'kdriver'
+    if (Test-Path -LiteralPath $kd) {
+      Remove-Item -LiteralPath $kd -Recurse -Force -ErrorAction SilentlyContinue
+    }
+  }
   # Upgrades from earlier versions: remove duplicate crypto wheels moved to pydeps\.
   if (Test-Path -LiteralPath (Join-Path $Target 'pydeps\cryptography')) {
     foreach ($worker in 'quickshare', 'huaweishare') {
