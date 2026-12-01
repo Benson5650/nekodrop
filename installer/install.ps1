@@ -657,6 +657,16 @@ public static extern bool MoveFileEx(string from, string to, int flags);
       }
     }
   }
+  # Upgrades from earlier versions: remove trimmed Python extensions no longer shipped.
+  $dstPy = Join-Path $Target 'python'
+  if (Test-Path -LiteralPath $dstPy) {
+    foreach ($unused in 'sqlite3.dll', '_sqlite3.pyd', 'python.cat', 'pythonw.exe',
+                        '_zoneinfo.pyd', '_msi.pyd', 'winsound.pyd') {
+      if (-not (Test-Path -LiteralPath (Join-Path $Source "python\$unused"))) {
+        Remove-Item (Join-Path $dstPy $unused) -Force -ErrorAction SilentlyContinue
+      }
+    }
+  }
 }
 
 'Driver'
