@@ -1845,27 +1845,52 @@ _hook('engine.py', [
         "                    watch.state('failed', reason='gone')" + NL +
         '                    return' + NL +
         '            # iOS sharingd closes TCP port 8770 right after a transfer finishes' + NL +
-        '            # until a fresh BLE rising edge wakes it (6-8 s). If a back-to-back' + NL +
-        '            # send hits ConnectionRefusedError (10061) before /Ask, trigger BLE' + NL +
-        '            # re-pulse and retry for up to 12 s (checking for a new port too).' + NL +
+        '            # until a fresh BLE rising edge wakes it (6-8 s), and for ~1-2 s' + NL +
+        '            # right after waking it may accept TLS then close before answering' + NL +
+        '            # /Ask (RemoteDisconnected / ConnectionResetError). Retry pre-/Ask' + NL +
+        '            # failures for up to 12 s (checking for a new port too).' + NL +
         '            retry_deadline = time.monotonic() + 12.0' + NL +
+        '            ask_drops = 0' + NL +
         '            while True:' + NL +
         '                try:' + NL +
         '                    outcome = sender.deliver(peer.address, peer.port, scope, self.context,' + NL +
         '                                             self.settings.name, files, watch)' + NL +
         '                    break' + NL +
-        '                except (ConnectionRefusedError, TimeoutError) as error:' + NL +
-        '                    if watch.reached or watch.cancelled:' + NL +
+        '                except (ConnectionRefusedError, TimeoutError,' + NL +
+        '                        http.client.RemoteDisconnected, ConnectionResetError) as error:' + NL +
+        '                    if watch.cancelled or watch.was_accepted:' + NL +
         '                        raise' + NL +
+        '                    is_ask_drop = isinstance(error, (http.client.RemoteDisconnected,' + NL +
+        '                                                     ConnectionResetError))' + NL +
+        '                    if not is_ask_drop and watch.reached:' + NL +
+        '                        raise' + NL +
+        '                    if is_ask_drop and ask_drops < 3 and time.monotonic() < retry_deadline:' + NL +
+        '                        ask_drops += 1' + NL +
+        "                        logging.info('receiver closed connection before /Ask response (%s); '" + NL +
+        "                                     'retrying (%d/3)', error or type(error).__name__, ask_drops)" + NL +
+        "                        self.looking.repulse_beacon('send_refused')" + NL +
+        '                        self.looking.keep_alive(watch.peer_key, 6.0)' + NL +
+        '                        watch._connection = None' + NL +
+        '                        time.sleep(1.5)' + NL +
+        '                        if watch.cancelled:' + NL +
+        '                            raise' + NL +
+        '                        fresh = self.looking.peer(watch.peer_key)' + NL +
+        '                        if fresh is not None:' + NL +
+        '                            peer = fresh' + NL +
+        '                        continue' + NL +
         '                    is_refused = isinstance(error, ConnectionRefusedError)' + NL +
         '                    if is_refused and time.monotonic() < retry_deadline:' + NL +
         "                        self.looking.repulse_beacon('send_refused')" + NL +
         '                        self.looking.keep_alive(watch.peer_key, 6.0)' + NL +
         '                        time.sleep(1.5)' + NL +
+        '                        if watch.cancelled:' + NL +
+        '                            raise' + NL +
         '                        fresh = self.looking.peer(watch.peer_key)' + NL +
         '                        if fresh is not None:' + NL +
         '                            peer = fresh' + NL +
         '                        continue' + NL +
+        '                    if is_ask_drop:' + NL +
+        '                        raise' + NL +
         '                    fresh = self.looking.find(watch.peer_key, FOLLOW_SECONDS)' + NL +
         '                    if fresh is None or (fresh.address, fresh.port) == (peer.address, peer.port):' + NL +
         '                        raise' + NL +

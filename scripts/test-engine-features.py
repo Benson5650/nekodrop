@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Unit tests for nekodrop's patched AirDrop engine."""
 import gzip
+import http.client
 import io
 import json
 import os
@@ -18,6 +19,7 @@ if len(sys.argv) < 2:
 sys.path.insert(0, sys.argv[1])
 del sys.argv[1]
 
+import engine  # noqa: E402
 import receiver  # noqa: E402
 import sender  # noqa: E402
 import transfer  # noqa: E402
@@ -227,6 +229,111 @@ class BeaconCoordinationTests(unittest.TestCase):
         self.assertNotIn('standby_pulse=60', src)
         self.assertIn("repulse_beacon('post_send')", src)
         self.assertIn("repulse_beacon('send_refused')", src)
+
+
+class SendAskRetryTests(unittest.TestCase):
+    def _make_sending(self, peer):
+        events = mock.Mock()
+        settings = SimpleNamespace(name='TestPC')
+        looking = mock.Mock()
+        looking.peer.return_value = peer
+        looking.find.return_value = None
+        sending = engine.Sending(events, settings, looking, context=None)
+        watch = engine.SendWatch(events, 's1', 100)
+        watch.peer_key = 'peer1'
+        sending._watches['s1'] = watch
+        return sending, watch, events, looking
+
+    def test_retries_remote_disconnected_before_ask_accepted(self):
+        peer = SimpleNamespace(address='fe80::1', port=8770, name='iPhone')
+        sending, watch, events, looking = self._make_sending(peer)
+        calls = []
+
+        def fake_deliver(addr, port, scope, ctx, name, files, w):
+            calls.append(port)
+            if len(calls) == 1:
+                raise ConnectionRefusedError('refused')
+            if len(calls) == 2:
+                w.connected(SimpleNamespace(sock=None))
+                raise http.client.RemoteDisconnected('Remote end closed connection without response')
+            w.connected(SimpleNamespace(sock=None))
+            w.accepted(100)
+            return engine.sender.SENT
+
+        with mock.patch.object(engine.sender, 'deliver', side_effect=fake_deliver), \
+                mock.patch.object(engine.time, 'sleep'):
+            sending._run(watch, peer, [], 1)
+
+        self.assertEqual(len(calls), 3)
+        looking.repulse_beacon.assert_any_call('send_refused')
+        looking.repulse_beacon.assert_any_call('post_send')
+        events.say.assert_any_call('send', id='s1', state=engine.sender.SENT, total=100, done=100)
+
+    def test_does_not_retry_remote_disconnected_after_accepted(self):
+        peer = SimpleNamespace(address='fe80::1', port=8770, name='iPhone')
+        sending, watch, events, _ = self._make_sending(peer)
+        calls = []
+
+        def fake_deliver(addr, port, scope, ctx, name, files, w):
+            calls.append(port)
+            w.connected(SimpleNamespace(sock=None))
+            w.accepted(100)
+            raise http.client.RemoteDisconnected('Remote end closed connection without response')
+
+        with mock.patch.object(engine.sender, 'deliver', side_effect=fake_deliver), \
+                mock.patch.object(engine.time, 'sleep'):
+            sending._run(watch, peer, [], 1)
+
+        self.assertEqual(len(calls), 1)
+        events.say.assert_any_call(
+            'send', id='s1', state='failed', total=100, reason='broken',
+            detail='Remote end closed connection without response',
+        )
+
+    def test_caps_ask_drop_retries_and_reports_broken(self):
+        peer = SimpleNamespace(address='fe80::1', port=8770, name='iPhone')
+        sending, watch, events, _ = self._make_sending(peer)
+        calls = []
+
+        def fake_deliver(addr, port, scope, ctx, name, files, w):
+            calls.append(port)
+            w.connected(SimpleNamespace(sock=None))
+            raise http.client.RemoteDisconnected('Remote end closed connection without response')
+
+        with mock.patch.object(engine.sender, 'deliver', side_effect=fake_deliver), \
+                mock.patch.object(engine.time, 'sleep'):
+            sending._run(watch, peer, [], 1)
+
+        self.assertEqual(len(calls), 4)
+        events.say.assert_any_call(
+            'send', id='s1', state='failed', total=100, reason='broken',
+            detail='Remote end closed connection without response',
+        )
+
+    def test_clears_reached_so_refused_after_ask_drop_still_retries(self):
+        peer1 = SimpleNamespace(address='fe80::1', port=8770, name='iPhone')
+        peer2 = SimpleNamespace(address='fe80::1', port=51234, name='iPhone')
+        sending, watch, events, looking = self._make_sending(peer1)
+        looking.peer.side_effect = [peer1, peer2]
+        calls = []
+
+        def fake_deliver(addr, port, scope, ctx, name, files, w):
+            calls.append(port)
+            if len(calls) == 1:
+                w.connected(SimpleNamespace(sock=None))
+                raise http.client.RemoteDisconnected('Remote end closed connection without response')
+            if len(calls) == 2:
+                raise ConnectionRefusedError('refused')
+            w.connected(SimpleNamespace(sock=None))
+            w.accepted(100)
+            return engine.sender.SENT
+
+        with mock.patch.object(engine.sender, 'deliver', side_effect=fake_deliver), \
+                mock.patch.object(engine.time, 'sleep'):
+            sending._run(watch, peer1, [], 1)
+
+        self.assertEqual(calls, [8770, 8770, 51234])
+        events.say.assert_any_call('send', id='s1', state=engine.sender.SENT, total=100, done=100)
 
 
 if __name__ == '__main__':
