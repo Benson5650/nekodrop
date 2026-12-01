@@ -84,7 +84,11 @@ public abstract class BridgeEngine : IDisposable
                 StandardInputEncoding = new UTF8Encoding(false),
                 StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             };
-            foreach (var arg in new[] { "-I", "-u", script, "--address", here.Address, "--name", settings.DeviceName, "--folder", settings.SaveFolder }
+            // -X utf8: the pipes are UTF-8 on both ends. Without it Python used the
+            // ANSI code page, so a Chinese device name reached the radar as GBK
+            // read as UTF-8 (#208), and a non-ASCII path sent in was misread.
+            // PYTHONIOENCODING would not do: -I ignores PYTHON* variables.
+            foreach (var arg in new[] { "-I", "-X", "utf8", "-u", script, "--address", here.Address, "--name", settings.DeviceName, "--folder", settings.SaveFolder }
                                 .Concat(ExtraArgs(here.Prefix)))
                 start.ArgumentList.Add(arg);
             Configure(start);
