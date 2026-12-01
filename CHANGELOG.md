@@ -6,6 +6,18 @@
 
 ---
 
+## v2.4.12 (Preview / 预览版)
+
+### 中文
+
+- 暂时关闭 MediaTek MT7922 / AMD RZ616 支持（[#162](https://github.com/zheznanohana/nekodrop/issues/162)、[#192](https://github.com/zheznanohana/nekodrop/issues/192)）
+
+### English
+
+- Turn off MediaTek MT7922 / AMD RZ616 support for now ([#162](https://github.com/zheznanohana/nekodrop/issues/162), [#192](https://github.com/zheznanohana/nekodrop/issues/192))
+
+---
+
 ## v2.4.11 (Preview / 预览版)
 
 ### 中文

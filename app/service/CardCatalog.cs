@@ -154,10 +154,14 @@ public static class CardCatalog
         // MediaTek MT7922 / MT7921 (nekodrop-radio-mtk.exe, mtkradio/):
         // Concurrent with a 5 GHz network (experimental, host-side station shares
         // the card's one channel with AWDL) & On-Demand; 1 MiB BAR0.
+        // MT7922 (0616 / 7922) is turned off in 2.4.12: taking it can leave
+        // Windows' WLAN interface dead after the card is given back (#162), and
+        // bring-up fails under Memory Integrity (#192). Listed so diagnostics
+        // still name it; never taken, and not offered by hand (ManualProfile).
         new AdapterProfile("14C3", "0616", "MediaTek", "MT7922 (RZ616)", RadioBackendKind.MtkRadio, MtkRadioCaps,
-            ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
+            ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: false),
         new AdapterProfile("14C3", "7922", "MediaTek", "MT7922", RadioBackendKind.MtkRadio, MtkRadioCaps,
-            ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
+            ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: false),
         new AdapterProfile("14C3", "7961", "MediaTek", "MT7921", RadioBackendKind.MtkRadio, MtkRadioOnDemandCaps,
             ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
         new AdapterProfile("14C3", "0608", "MediaTek", "MT7921 (RZ608)", RadioBackendKind.MtkRadio, MtkRadioOnDemandCaps,
@@ -247,7 +251,8 @@ public static class CardCatalog
         new("rtl8852ce", "Realtek RTL8852CE", "10EC", RadioBackendKind.Devourer, RealtekCaps, ["Realtek"]),
         new("mt7902", "MediaTek MT7902", "14C3", RadioBackendKind.Mt76, MediaTekCaps, MediaTekProviders),
         new("mt7925", "MediaTek MT7925", "14C3", RadioBackendKind.Mt76, Mt7925Caps, MediaTekProviders),
-        new("mt7922", "MediaTek MT7922 / MT7921 (RZ616 / RZ608)", "14C3", RadioBackendKind.MtkRadio, MtkRadioCaps, MtkRadioProviders),
+        // Key kept as "mt7922" so existing service.json choices still parse; MT7922 itself is refused (#162).
+        new("mt7922", "MediaTek MT7921 (RZ608)", "14C3", RadioBackendKind.MtkRadio, MtkRadioCaps, MtkRadioProviders),
     ];
 
     /// <summary>
@@ -259,6 +264,8 @@ public static class CardCatalog
         if (!TryParsePciId(instanceOrHardwareId, out var v, out var d)) return null;
         var m = ManualModels.FirstOrDefault(x => x.Key == modelKey);
         if (m is null || m.VendorId != v || (m.Key == "mt7925" && d != "7925")) return null;
+        // MT7922 is turned off (#162, #192): no MediaTek model may take it by hand either.
+        if (v == "14C3" && d is "7922" or "0616") return null;
         return new AdapterProfile(v, d, v switch { "8086" => "Intel", "14C3" => "MediaTek", _ => "Realtek" }, m.Name + " (chosen in settings)", m.Backend,
                                   m.Capabilities, ProxyInf, ProxyService, ProxyProvider, m.VendorProviderPatterns,
                                   Active: true, RadioFamily: m.Backend == RadioBackendKind.Iwx ? m.Key : null);
@@ -282,11 +289,11 @@ public static class CardCatalog
         void Check(bool ok, string what) { if (!ok) fail.Add(what); }
 
         // The Intel IDs checked below, plus BE200, RTL8852CE, MT7902, MT7925,
-        // and four MT7922/MT7921 IDs: 25 active profiles.
+        // and two MT7921 IDs: 23 active profiles. MT7922's two IDs are listed, not active (#162).
         string[] intel = ["43F0", "A0F0", "02F0", "06F0", "34F0", "3DF0", "4DF0",
                           "2723", "2725", "7A70", "7AF0", "51F0", "51F1", "54F0", "7F70", "7740", "A840"];
-        Check(ActiveProfiles.Count == intel.Length + 8, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 8}");
-        Check(AllProfiles.Count == ActiveProfiles.Count, $"{AllProfiles.Count} total profiles, expected {ActiveProfiles.Count}");
+        Check(ActiveProfiles.Count == intel.Length + 6, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 6}");
+        Check(AllProfiles.Count == ActiveProfiles.Count + 2, $"{AllProfiles.Count} total profiles, expected {ActiveProfiles.Count + 2}");
         foreach (var dev in intel)
         {
             var id = $"PCI\\VEN_8086&DEV_{dev}&SUBSYS_00748086&REV_00\\3&11583659&0&A3";
@@ -426,10 +433,19 @@ public static class CardCatalog
                   "event: wifi connected",
               "Supervisor radio line normalization");
 
-        // Built-in MediaTek MT7922 / MT7921: active, MtkRadio backend, 1 MiB BAR.
-        // MT7922 keeps Concurrent (5 GHz only); MT7921 (7961/0608) is forced to OnDemand (#72).
-        foreach (var (dev, family, concurrent) in new[] { ("0616", "MT7922 (RZ616)", true), ("7922", "MT7922", true),
-                                                          ("7961", "MT7921", false), ("0608", "MT7921 (RZ608)", false) })
+        // MT7922 (0616 / 7922): listed for diagnostics, never taken, not by hand either (#162, #192).
+        foreach (var (dev, family) in new[] { ("0616", "MT7922 (RZ616)"), ("7922", "MT7922") })
+        {
+            var id = $"PCI\\VEN_14C3&DEV_{dev}&SUBSYS_E0CD1A3B&REV_00\\4&1";
+            Check(MatchActive(id) is null, $"14C3:{dev} is taken, MT7922 should be off");
+            Check(Classify(id) is { Active: false, Backend: RadioBackendKind.MtkRadio } off7922 && off7922.FamilyName == family,
+                  $"14C3:{dev} not listed as inactive {family}");
+            foreach (var manual7922 in ManualModels)
+                Check(ManualProfile(id, manual7922.Key) is null, $"14C3:{dev} accepted by hand as {manual7922.Key}");
+        }
+
+        // Built-in MediaTek MT7921: active, MtkRadio backend, 1 MiB BAR, forced to OnDemand (#72).
+        foreach (var (dev, family, concurrent) in new[] { ("7961", "MT7921", false), ("0608", "MT7921 (RZ608)", false) })
         {
             var id = $"PCI\\VEN_14C3&DEV_{dev}&SUBSYS_E0CD1A3B&REV_00\\4&1";
             var mtk = MatchActive(id);
@@ -487,7 +503,7 @@ public static class CardCatalog
         }
         var mr = ManualProfile("PCI\\VEN_10EC&DEV_C852", "rtl8852ce");
         Check(mr is { Backend: RadioBackendKind.Devourer, RadioFamily: null }, "manual rtl8852ce profile");
-        var mm = ManualProfile("PCI\\VEN_14C3&DEV_7922", "mt7922");
+        var mm = ManualProfile("PCI\\VEN_14C3&DEV_7961", "mt7922");
         Check(mm is { Backend: RadioBackendKind.MtkRadio, RadioFamily: null }, "manual mt7922 profile");
         Check(ManualProfile("PCI\\VEN_10EC&DEV_C852", "qu") is null, "an Intel model accepted for a Realtek card");
         Check(ManualProfile("PCI\\VEN_10EC&DEV_C852", "be200") is null, "be200 model accepted for a Realtek card");
