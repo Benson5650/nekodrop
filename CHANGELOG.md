@@ -6,6 +6,32 @@
 
 ---
 
+## v2.5.4 (Preview / 预览版)
+
+### 中文
+
+- **MT7925 向 iPhone 发大文件时卡住、越传越慢或中途失败**（[#193](https://github.com/zheznanohana/nekodrop/issues/193)，感谢 @XKaiZzzz 提供日志）：iPhone 回来的某种 Block Ack 会让网卡冻结这台手机的发送队列。以前只有积压很多帧时才会去清理，少量重传就一直卡着，直到 TLS 断开；清掉的帧还被当成已经送达。现在积压不多时也会及时清理、并按原顺序把没送达的帧重新发出去，不用重启网卡（[#210](https://github.com/zheznanohana/nekodrop/pull/210)，感谢 @Benson5650）。另外修正了 MT7925 接收时把硬件标记为丢弃的帧当正常帧处理、以及发命令前没及时归还接收缓冲区的问题（[#211](https://github.com/zheznanohana/nekodrop/pull/211)，感谢 @CaoLiang114）。
+- **2.5.3 华为分享发送一点就失败、平板没有任何提示**（[#172](https://github.com/zheznanohana/nekodrop/issues/172)，感谢 @XKaiZzzz 复测）：2.5.2 把加密库挪到了共用目录，但每次发送启动的子进程没去那里找，一启动就因为缺少 cryptography 退出。现在子进程和主进程用同样的查找顺序，打包时也会单独检查发送子进程能不能启动（[#219](https://github.com/zheznanohana/nekodrop/pull/219)，感谢 @Futaoj）。
+- **华为分享 / 快速分享里中文设备名显示成乱码**（[#208](https://github.com/zheznanohana/nekodrop/issues/208)，感谢 @zskingzhaosheng 反馈）：现在设备名和含中文的文件路径都按 UTF-8 传递。
+- **电脑跟着 iPhone 切到 44 信道后，就再也发现不了它（重启后也一样）**（[#186](https://github.com/zheznanohana/nekodrop/issues/186)，感谢 @lukaschan 提供日志）：电脑只有听到对方说"换信道"才会换，iPhone 离开 44 后电脑就一直等在那儿。现在在 44 上连续 5 分钟听不到任何 AirDrop 信号、也没有传输时，会回到每台 iPhone 都会经过的 149，在那里还能再跟着它换回 44。只在之前确实见过 iPhone 使用 149 的环境里才会这样做。
+- **升级时偶尔多出一个 nekodrop-tap 网卡**（[#213](https://github.com/zheznanohana/nekodrop/pull/213)，感谢 @LiGonghao3）：升级时会多等几秒让已有的 nekodrop 网卡出现，不再急着新建一个。
+- **安装包再瘦身约 8.5 MB 以上**（感谢 @sh17632）：不再附带已放弃的内核驱动 `kdriver\`，升级时删掉旧版本留下的那份（[#214](https://github.com/zheznanohana/nekodrop/pull/214)）；去掉客户端不支持的 7 种语言的 WPF 资源（[#222](https://github.com/zheznanohana/nekodrop/pull/222)）。
+- 文档和自测（感谢 @sh17632）：FAQ 新增「电脑只在 iPhone 发送的那一刻看到它」（[#218](https://github.com/zheznanohana/nekodrop/pull/218)）；补充 awdld 的 `-a` 参数说明和 usage（[#215](https://github.com/zheznanohana/nekodrop/pull/215)、[#216](https://github.com/zheznanohana/nekodrop/pull/216)）；新增 ADDBA 请求的自测（[#217](https://github.com/zheznanohana/nekodrop/pull/217)）。RTL8852CE 的日志现在会记下收到多少组播数据帧，方便排查（[#205](https://github.com/zheznanohana/nekodrop/issues/205)）。
+
+### English
+
+- **MT7925: big files to an iPhone stalled, slowed down or failed halfway** ([#193](https://github.com/zheznanohana/nekodrop/issues/193), thanks @XKaiZzzz for the logs): a kind of Block Ack from the iPhone freezes the card's send queue for that phone. It was only cleared when many frames were waiting, so a few retransmissions stayed stuck until TLS gave up, and the cleared frames were counted as delivered. Stalls are now cleared even with few frames waiting, and the undelivered frames are sent again in order, without restarting the card ([#210](https://github.com/zheznanohana/nekodrop/pull/210), thanks @Benson5650). Received frames the hardware marked as dropped are no longer handed on, and receive buffers are returned before a command is sent ([#211](https://github.com/zheznanohana/nekodrop/pull/211), thanks @CaoLiang114).
+- **2.5.3: sending with Huawei Share failed at once and the tablet showed nothing** ([#172](https://github.com/zheznanohana/nekodrop/issues/172), thanks @XKaiZzzz for retesting): 2.5.2 moved the crypto libraries to a shared folder, but the process started for each send did not look there and exited without `cryptography`. It now looks in the same places as the main worker, and the build checks that the send process starts ([#219](https://github.com/zheznanohana/nekodrop/pull/219), thanks @Futaoj).
+- **Chinese device names were garbled in Huawei Share and Quick Share** ([#208](https://github.com/zheznanohana/nekodrop/issues/208), thanks @zskingzhaosheng): names and non-ASCII file paths now pass as UTF-8.
+- **After following an iPhone to channel 44, the PC never found it again, even after a reboot** ([#186](https://github.com/zheznanohana/nekodrop/issues/186), thanks @lukaschan for the logs): the PC only moves when it hears the phone name another channel, so once the phone left 44 the PC waited there for good. After five minutes on 44 with no AirDrop frame and no transfer, it now goes back to 149, which every iPhone visits, and can follow the phone to 44 again from there. Only where a phone has been seen using 149.
+- **Upgrades sometimes added a second nekodrop-tap adapter** ([#213](https://github.com/zheznanohana/nekodrop/pull/213), thanks @LiGonghao3): the installer now waits a few seconds for the existing adapter before creating a new one.
+- **A smaller install, by more than 8.5 MB** (thanks @sh17632): the abandoned kernel driver `kdriver\` is no longer shipped and an old copy is removed on upgrade ([#214](https://github.com/zheznanohana/nekodrop/pull/214)); WPF resources for 7 languages the client does not support are dropped ([#222](https://github.com/zheznanohana/nekodrop/pull/222)).
+- Docs and self-tests (thanks @sh17632): a FAQ entry for "the PC only sees the iPhone while it is sending" ([#218](https://github.com/zheznanohana/nekodrop/pull/218)); awdld's `-a` documented and in its usage line ([#215](https://github.com/zheznanohana/nekodrop/pull/215), [#216](https://github.com/zheznanohana/nekodrop/pull/216)); a self-test for the ADDBA request ([#217](https://github.com/zheznanohana/nekodrop/pull/217)). The RTL8852CE log now counts group-addressed data frames, to tell where they are lost ([#205](https://github.com/zheznanohana/nekodrop/issues/205)).
+
+这些改动只在 CI、本地自测和贡献者的离线测试中验证过，没有在真机上完整测试 / These changes have been checked in CI, local self-tests and the contributors' offline tests only, not fully on real hardware.
+
+---
+
 ## v2.5.3 (Preview / 预览版)
 
 ### 中文
