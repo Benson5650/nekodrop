@@ -1417,7 +1417,13 @@ public sealed class App : Application
                  * again (#9: the send window stayed empty after a move to 149). */
                 foreach (var stale in Model.Devices.Where(x => !x.Busy && x.Protocol == "airdrop").ToList()) Model.Devices.Remove(stale);
                 Model.DiscoveryBeaconUnavailable = false;
+                Model.ContactsOnly = 0;
                 if (_send is not null || _window is { IsVisible: true }) Engine.Look(true);
+                break;
+            case "unwilling":
+                // Found, but it keeps its name to itself or refuses this PC's
+                // certificate: Contacts Only. The engine never lists it (#205).
+                Model.ContactsOnly = Math.Max(0, (int?)o["count"] ?? 0);
                 break;
             case "receiving":
                 /* Not receiving (ports or mDNS held, a socket error): the watchdog starts over after a while. */
@@ -1721,6 +1727,7 @@ public sealed class App : Application
             case "looking":
                 Model.Looking = (bool?)o["on"] ?? false;
                 Model.DiscoveryBeaconUnavailable = Model.Looking && (bool?)o["beacon"] == false;
+                if (!Model.Looking) Model.ContactsOnly = 0;
                 break;
             case "link":
                 if ((bool?)o["up"] == true) Model.Detail = Model.Detail.Replace(L.T("err.engine"), "");

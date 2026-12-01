@@ -196,6 +196,8 @@ public static class L
         ["radar.lookingHint"] = ("请确保对方已开启 AirDrop 并亮屏", "Make sure AirDrop is on and the screen is awake"),
         ["radar.noBeacon"] = ("Windows 未能启动蓝牙广播。检查蓝牙是否开启，或在对方打开 AirDrop 分享面板。",
                              "Windows did not start Bluetooth advertising. Check Bluetooth, or open AirDrop on the other device."),
+        ["radar.contactsOnly"] = ("附近有 Apple 设备只接收联系人的文件，所以不会出现在这里。请在它的「隔空投送」里选「所有人（10 分钟）」。",
+                                 "An Apple device nearby takes files from contacts only, so it is not listed. Set its AirDrop to Everyone for 10 Minutes."),
         ["radar.standby"] = ("按需待命中，发送时会短暂接管无线网卡", "On standby: the card is taken briefly when you send"),
         ["radar.wake"] = ("立即开始寻找", "Start looking"),
         ["radar.offHint"] = ("开启后可与附近的 iPhone / Mac 互传文件。", "Turn it on to share files with iPhones and Macs nearby."),

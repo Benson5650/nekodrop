@@ -101,6 +101,13 @@ public sealed class AppModel : Observable
         get => _discoveryBeaconUnavailable;
         set => Set(ref _discoveryBeaconUnavailable, value);
     }
+    int _contactsOnly;
+    /// <summary>
+    /// Apple devices nearby that answered without their name or refused this PC's
+    /// certificate (the engine's "unwilling"): AirDrop set to Contacts Only. They
+    /// are never listed, so the radar says why instead (#205).
+    /// </summary>
+    public int ContactsOnly { get => _contactsOnly; set => Set(ref _contactsOnly, value); }
     /// <summary>The radio is on and AirDrop listens (the radar's ripples run).</summary>
     public bool RadioOn { get => _radioOn; set => Set(ref _radioOn, value); }
     /// <summary>

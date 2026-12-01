@@ -97,6 +97,7 @@
   "radar.looking": "正在尋找附近的 Apple 裝置…",
   "radar.lookingHint": "請確保對方已開啟 AirDrop 並亮屏",
   "radar.noBeacon": "Windows 未能啟動藍芽廣播。檢查藍芽是否開啟，或在對方開啟 AirDrop 分享面板。",
+  "radar.contactsOnly": "附近有 Apple 裝置只接收聯絡人的檔案，所以不會出現在這裡。請在它的「AirDrop」裡選「所有人（10 分鐘）」。",
   "radar.standby": "按需待命中，傳送時會短暫接管無線網絡卡",
   "radar.wake": "立即開始尋找",
   "radar.offHint": "開啟後可與附近的 iPhone / Mac 互傳檔案。",

@@ -97,6 +97,7 @@
   "radar.looking": "近くのAppleデバイスを検索中…",
   "radar.lookingHint": "AirDrop が動き、スクリーンが目覚めていることを確認してください。",
   "radar.noBeacon": "Windows は Bluetooth 広告を開始していません. Bluetooth をチェックしたり、他のデバイスで AirDrop を開いたりします。",
+  "radar.contactsOnly": "近くの Apple デバイスは連絡先からのみ受信する設定のため、ここには表示されません。そのデバイスの AirDrop を「すべての人（10分間）」にしてください。",
   "radar.standby": "スタンビー:カードは送信時に短く取られます。",
   "radar.wake": "検索を開始",
   "radar.offHint": "近くのiPhoneやMacでファイルを共有するためにそれを起動します。",
