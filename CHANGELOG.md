@@ -6,6 +6,28 @@
 
 ---
 
+## v2.5.1 (Preview / 预览版)
+
+### 中文
+
+- **修复电脑往华为平板/手机发送时，对方一点「接收」电脑就显示失败**（[#172](https://github.com/zheznanohana/nekodrop/issues/172)，[#201](https://github.com/zheznanohana/nekodrop/pull/201)，感谢 @Futaoj 修复、@XKaiZzzz 反复提供日志）：发送前要把连接切到非阻塞模式，Windows 上这一步一直失败，连接随即断开，日志里只剩 `BrokenPipeError`。连不上对方时的原因（错误类型、地址类型，不含地址本身）现在也会写进日志。
+- **修复安卓互传（MTA）接收中断后，下载目录里留下不完整的文件**（[#200](https://github.com/zheznanohana/nekodrop/pull/200)，感谢 @Futaoj）：文件先写到临时文件，收完并核对长度后再改成正式文件名。传输中断或取消时不再留下看起来完整、其实只收了一半的文件，也不会占用原文件名。
+- **诊断：不再误报 AirDrop 接收端口全被占用**（[#197](https://github.com/zheznanohana/nekodrop/pull/197)，感谢 @Futaoj）：接收端会在 27 个端口里依次尝试，只有一部分被 Hyper-V/WinNAT 保留时，服务日志和诊断报告不再说「手机无法发送」，只说明占用了几个。
+- **诊断：更准确地识别网卡**（[#198](https://github.com/zheznanohana/nekodrop/pull/198)，感谢 @Futaoj）：能认出 PCI ID 为 `14C3:6639` 的 MT7927（目前不支持），不再把 5G 蜂窝模块当成 Wi-Fi 网卡，诊断报告和安装器使用同一份支持列表（包括实验性支持的 BE200）。
+- AMD RZ717（MT7925）经用户实测双向 AirDrop 正常（[#195](https://github.com/zheznanohana/nekodrop/issues/195)，感谢 @habadake）。
+
+### English
+
+- **Fix sending to a Huawei tablet or phone failing the moment it accepts** ([#172](https://github.com/zheznanohana/nekodrop/issues/172), [#201](https://github.com/zheznanohana/nekodrop/pull/201), thanks @Futaoj for the fix and @XKaiZzzz for the logs): the connection is switched to non-blocking mode before sending, and on Windows that step always failed, so the connection dropped and the log only showed `BrokenPipeError`. When the receiver can't be reached, the reason (error type and kind of address, never the address) is now logged.
+- **Fix an interrupted Android Share (MTA) receive leaving a partial file in Downloads** ([#200](https://github.com/zheznanohana/nekodrop/pull/200), thanks @Futaoj): each file is written to a temporary file and renamed once its length checks out. A cancelled or broken transfer no longer leaves a half-received file that looks complete or takes the file's name.
+- **Diagnostics: no more false "all AirDrop ports are taken" warning** ([#197](https://github.com/zheznanohana/nekodrop/pull/197), thanks @Futaoj): the receiver tries 27 ports in turn. When Hyper-V/WinNAT reserves only some of them, the service log and the report say how many, instead of saying phones can't send.
+- **Diagnostics: better card detection** ([#198](https://github.com/zheznanohana/nekodrop/pull/198), thanks @Futaoj): the MT7927 with PCI ID `14C3:6639` is recognized (not supported yet), 5G cellular modems are no longer listed as Wi-Fi cards, and the report uses the installer's support list (including the experimental BE200).
+- AMD RZ717 (MT7925) is confirmed working both ways by a user ([#195](https://github.com/zheznanohana/nekodrop/issues/195), thanks @habadake).
+
+华为分享和 MTA 的修复只在本地回环和自测中验证过，没有在华为/安卓真机上测试 / The Huawei Share and MTA fixes have only been checked with loopback tests and self-tests, not on Huawei or Android devices.
+
+---
+
 ## v2.5.0 (Stable / 稳定版)
 
 ### 中文
