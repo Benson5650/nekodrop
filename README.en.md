@@ -71,6 +71,7 @@ Uses your laptop or desktop's built-in PCIe / CNVi Wi-Fi card — no external US
 |---|---|---|---|---|
 | **Intel** | `iwxradio` | AX201 · AX200 · AX210 · AX211 (not the Meteor Lake built-in `8086:7E40` yet, [#194](../../issues/194)) · AX203 (Arrow Lake) · AX411 / Killer AX1690 · 9560 · 9462 | Concurrent Wi-Fi / On demand | ✅ **Tested** (AX201 by the author; AX200 / AX210 / AX211 / AX203, etc. by community) |
 | **Intel** | `iwxradio` | BE200 (Wi-Fi 7, MLD) | On demand (Concurrent disabled for now) | 🧪 Experimental |
+| **Intel** | `iwxradio` | AX201 SoF/HR2 (`7AF0`, `SUBSYS_00748086`) | [Two uploads completed with Wi-Fi connected; one earlier stall remains unexplained. On-demand sending and idle release worked, but quick release did not](docs/AX201-SOF.md#mode-tests) | One large transfer each way with an iPhone with no Wi-Fi station, the PC on Ethernet, and [20 MHz enabled manually on channel 149](docs/AX201-SOF.md#channel-149-20-mhz). TX stalled at the default 80 MHz on 149. |
 | **Intel** | `iwxradio` | BE201 (Wi-Fi 7, CNVi, `8086:A840`) | On demand | 🧪 Experimental; AirDrop with an iPhone and a Mac tested both ways on hardware (sending about 2–4 MB/s, receiving up to about 8 MB/s) |
 | **MediaTek / AMD** | `mtradio` | MT7902 · MT7925 / AMD RZ717 | 5 GHz Concurrent Wi-Fi / On demand | ✅ Tested both ways |
 | **MediaTek / AMD** | `mtkradio` | MT7922 / AMD RZ616 | 5 GHz Concurrent Wi-Fi (exp.) / On demand | ✅ Tested both ways |
@@ -124,6 +125,8 @@ Join the nekodrop QQ group to chat and share hardware test logs: **1137780084**
 Community link: [LINUX DO](https://linux.do/).
 
 ## Contributors
+
+[@ZyphrZero](https://github.com/ZyphrZero) tested AirDrop in both directions, channel widths, and Wi-Fi modes on the [AX201 SoF/HR2 variant](docs/AX201-SOF.md).
 
 Thanks to [@BaiBaiAi](https://github.com/BaiBaiAi), [@XXD051030](https://github.com/XXD051030), [@GGBond-cer](https://github.com/GGBond-cer), [@DaiJiequn](https://github.com/DaiJiequn), [@sh17632](https://github.com/sh17632), [@YiHoooong](https://github.com/YiHoooong), [@Yanlyn](https://github.com/Yanlyn), [@lincoo2019](https://github.com/lincoo2019), [@CarzyBilly](https://github.com/CarzyBilly), [@Aobing-code](https://github.com/Aobing-code), [@Futaoj](https://github.com/Futaoj), [@Benson5650](https://github.com/Benson5650), [@FaithAluten](https://github.com/FaithAluten), and everyone who sent logs and hardware feedback. See [Credits](docs/CREDITS.md#contributors).
 

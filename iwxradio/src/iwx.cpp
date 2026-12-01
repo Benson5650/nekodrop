@@ -19,6 +19,7 @@
 
 #include "iwxreg.h"
 #include "iwx_channel.h"
+#include "iwx_soc.h"
 
 namespace {
 
@@ -283,8 +284,10 @@ bool IwxDevice::identify(std::string &error) {
   _hw_rf_id = rd(IWX_CSR_HW_RF_ID);
   /* The card's family, transport parameters and firmware (iwx_attach's
    * iwx_devices / iwl_dev_info_table walk, cards.h). */
-  const uint16_t device = _opt.family_device ? _opt.family_device : static_cast<uint16_t>(_proxy.device());
-  _card = cards::select(device, _hw_rev, _hw_rf_id);
+  const uint16_t physical_device = _proxy.device();
+  const uint16_t device = _opt.family_device ? _opt.family_device : physical_device;
+  const uint32_t subsystem_id = device == physical_device ? _proxy.subsystem_id() : 0;
+  _card = cards::select(device, _hw_rev, _hw_rf_id, subsystem_id);
   _log("card " + hex(_proxy.vendor()) + ":" + hex(_proxy.device()) + " subsystem " +
        hex(_proxy.subsystem()) + ", hw_rev " + hex(_hw_rev_raw) + " rf_id " + hex(_hw_rf_id) +
        (_opt.family_device ? ", run as " + hex(_opt.family_device) + " (model chosen in settings)" : ""));
@@ -1270,7 +1273,9 @@ bool IwxDevice::run_init_sequence(std::string &error) {
       flags = IWX_SOC_CONFIG_CMD_FLAGS_DISCRETE;
       if (bz() && _card.low_latency_xtal) flags |= IWX_SOC_CONFIG_CMD_FLAGS_LOW_LATENCY;
     } else {
-      flags = _card.ltr_delay & IWX_SOC_FLAGS_LTR_APPLY_DELAY_MASK;
+      const uint8_t soc_ver = _card.ax201_sof_hr2 ? cmd_version(IWX_SYSTEM_GROUP, IWX_SOC_CONFIGURATION_CMD) : IWX_FW_CMD_VER_UNKNOWN;
+      flags = iwx_soc_ltr_flags(_card.ltr_delay, _card.ax201_sof_hr2, soc_ver);
+      if (_card.ax201_sof_hr2) _log("SoF/HR2: SOC_CONFIGURATION v" + std::to_string(soc_ver) + ", LTR flags " + hex(flags));
       const uint8_t scan_ver = cmd_version(IWX_LONG_GROUP, IWX_SCAN_REQ_UMAC);
       if (scan_ver != IWX_FW_CMD_VER_UNKNOWN && scan_ver >= 2 && _card.low_latency_xtal)
         flags |= IWX_SOC_CONFIG_CMD_FLAGS_LOW_LATENCY;
@@ -2856,8 +2861,14 @@ int IwxDevice::transmit_on(TxRing &ring, const uint8_t *frame, size_t len, const
   const size_t hdrlen = hdrlen_80211(frame, len);
   if (!hdrlen || len - hdrlen > kTxPayloadSlot || hdrlen > 64) return -1;
   if (ring.queued >= ring.count - 2) {
-    if (&ring == &_dataq) _tx_stats.dropped_full++;
-    else if (&ring == &_staq) _sta_ring_full++;
+    if (&ring == &_dataq) {
+      if (++_tx_stats.dropped_full == 1 && _card.ax201_sof_hr2) {
+        _log("SoF/HR2: AWDL TX ring full on channel " + std::to_string(_channel) + " at " + std::to_string(_width) +
+             " MHz; queue " + std::to_string(ring.qid) + ", queued " + std::to_string(ring.queued) + "/" +
+             std::to_string(ring.count) + ", write " + std::to_string(ring.cur) + ", tail " + std::to_string(ring.tail) +
+             ", reclaimed " + std::to_string(_tx_stats.completed));
+      }
+    } else if (&ring == &_staq) _sta_ring_full++;
     return -1;
   }
   const unsigned idx = ring.cur & (ring.count - 1);

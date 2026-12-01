@@ -18,7 +18,7 @@ public sealed record RadioStart(AdapterProfile Profile, int Channel, bool Kernel
                                 bool HighThroughput = false)
 {
     /// <summary>20 MHz on 2.4 GHz, 80 MHz on 5 GHz.</summary>
-    public int Width => Channel <= 14 ? 20 : 80;
+    public int Width { get; init; } = Channel <= 14 ? 20 : 80;
 }
 
 /// <summary>

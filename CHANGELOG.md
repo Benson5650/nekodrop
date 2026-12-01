@@ -6,6 +6,13 @@
 
 ---
 
+## Unreleased / 未发布
+
+- Intel AX201 SoF/HR2（`7AF0:00748086`）：按完整子系统 ID 识别用户态网卡，修正固件 v2 的 LTR 延迟字段并新增发送队列诊断。电脑走有线、[手动启用 149 / 20 MHz](docs/AX201-SOF.md#channel-149-20-mhz) 后，双向各完成一次大文件传输；默认 149 / 80 MHz 停发。
+- Intel AX201 SoF/HR2: match the full subsystem ID in user mode, correct the v2 LTR delay field, and add TX ring diagnostics. With the PC on Ethernet and [20 MHz enabled manually on channel 149](docs/AX201-SOF.md#channel-149-20-mhz), one large transfer each way succeeded; TX stalled at the default 80 MHz on 149.
+
+---
+
 ## v2.5.4 (Preview / 预览版)
 
 ### 中文

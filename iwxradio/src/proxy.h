@@ -28,6 +28,7 @@ public:
   uint16_t vendor() const { return _vendor; }
   uint16_t device() const { return _device; }
   uint16_t subsystem() const { return _subsystem; }
+  uint32_t subsystem_id() const { return (static_cast<uint32_t>(_subsystem) << 16) | _subsystem_vendor; }
   uint32_t bar_len() const { return _bar_len; }
 
   uint32_t read32(uint32_t off);
@@ -46,7 +47,7 @@ public:
 
 private:
   void *_handle = nullptr;
-  uint16_t _vendor = 0, _device = 0, _subsystem = 0;
+  uint16_t _vendor = 0, _device = 0, _subsystem = 0, _subsystem_vendor = 0;
   uint32_t _bar_len = 0;
   bool _failed = false;
 };

@@ -21,6 +21,7 @@ struct CardInfo {
   uint32_t ltr_delay = 0; /* IWX_SOC_FLAGS_LTR_APPLY_DELAY_* */
   bool low_latency_xtal = false;
   bool imr = false;       /* IWX_PRPH_SCRATCH_IMR_DEBUG_EN (Linux's *_imr_trans_cfg) */
+  bool ax201_sof_hr2 = false;
   bool tested = false;    /* run on real hardware by the project */
 };
 
@@ -33,6 +34,11 @@ constexpr uint32_t mac_type(uint32_t hw_rev) { return (hw_rev & 0x000FFF0) >> 4;
 constexpr uint32_t mac_step(uint32_t hw_rev) { return (hw_rev & 0x000000C) >> 2; }
 constexpr uint32_t rf_type(uint32_t rf_id) { return (rf_id & 0x0FFF000) >> 12; }
 constexpr bool rf_cdb(uint32_t rf_id) { return (rf_id >> 28) & 1; }
+
+constexpr bool is_ax201_sof_hr2(uint16_t device, uint32_t subsystem_id, uint32_t hw_rev, uint32_t rf_id) {
+  return device == 0x7AF0 && subsystem_id == 0x00748086 && mac_type(hw_rev) == 0x43 &&
+         rf_type(rf_id) == 0x10A && !rf_cdb(rf_id);
+}
 
 /* The PCI device IDs nekodrop binds to (the register proxy's INF lists the same). */
 constexpr uint16_t kDeviceIds[] = {0x02F0, 0x06F0, 0x34F0, 0x3DF0, 0x4DF0, 0x43F0, 0xA0F0, 0x2723,
@@ -52,7 +58,7 @@ inline uint16_t family_device(const std::string &name) {
 }
 
 /* `hw_rev` as iwx keeps it: CSR_HW_REV with the step moved to bits 2-3. */
-inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id) {
+inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_t subsystem_id = 0) {
   CardInfo c;
   /* Transport parameters (itlwm's iwl_*_trans_cfg, by PCI device ID). */
   switch (device) {
@@ -116,7 +122,9 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id) {
       c.name = device == 0x2725 ? "Intel(R) Wi-Fi 6E AX210 160MHz" : "Intel(R) Wi-Fi 6E AX211 160MHz";
     } else if (hr) {
       c.firmware = "iwlwifi-so-a0-hr-b0-68.ucode";
-      c.name = "Intel(R) Wi-Fi 6 AX203/AX201 (So)";
+      c.ax201_sof_hr2 = is_ax201_sof_hr2(device, subsystem_id, hw_rev, rf_id);
+      c.tested = c.ax201_sof_hr2;
+      c.name = c.ax201_sof_hr2 ? "Intel(R) Wi-Fi 6 AX201 (SoF/HR2)" : "Intel(R) Wi-Fi 6 AX203/AX201 (So)";
     } else if (jf) {
       c.firmware = "iwlwifi-so-a0-jf-b0-68.ucode";
       c.name = "Intel(R) Wireless-AC 9560 (So)";

@@ -9,6 +9,8 @@
 
 #include "../src/iwxreg.h"
 #include "../src/iwx_channel.h"
+#include "../src/iwx_pci.h"
+#include "../src/iwx_soc.h"
 #include "../src/dma_runs.h"
 #include "../src/cards.h"
 #include "../src/fw.h"
@@ -43,6 +45,29 @@ int main(int argc, char **argv) {
   static_assert(iwx_primary80_position(144) == IWX_PHY_VHT_CTRL_POS_2_ABOVE);
   static_assert(iwx_primary80_position(149) == IWX_PHY_VHT_CTRL_POS_2_BELOW);
   static_assert(iwx_primary80_position(14) == -1 && iwx_primary80_position(146) == -1);
+  static_assert(cards::is_ax201_sof_hr2(0x7AF0, 0x00748086, 0x430, 0x0010a100));
+  static_assert(!cards::is_ax201_sof_hr2(0x7AF0, 0x00741028, 0x430, 0x0010a100));
+  static_assert(!cards::is_ax201_sof_hr2(0x7AF0, 0x00740000, 0x430, 0x0010a100));
+  static_assert(!cards::is_ax201_sof_hr2(0x7AF0, 0x00748086, 0x370, 0x0010a100));
+  static_assert(!cards::is_ax201_sof_hr2(0x7AF0, 0x00748086, 0x430, 0x0010d000));
+  static_assert(!cards::is_ax201_sof_hr2(0x7AF0, 0x00748086, 0x430, 0x1010a100));
+  static_assert(!cards::is_ax201_sof_hr2(0x7AF0, 0x00908086, 0x430, 0x0010a100));
+  static_assert(!cards::is_ax201_sof_hr2(0x43F0, 0x00748086, 0x354, 0x0010a100));
+  static_assert(iwx_soc_ltr_flags(cards::kLtr200, true, 2) == 0x04);
+  static_assert(iwx_soc_ltr_flags(cards::kLtr200, true, 1) == 0);
+  static_assert(iwx_soc_ltr_flags(cards::kLtr200, true, IWX_FW_CMD_VER_UNKNOWN) == 0);
+  static_assert(iwx_soc_ltr_flags(cards::kLtr200, false, 2) == 0);
+  static_assert(iwx_soc_ltr_flags(IWX_SOC_FLAGS_LTR_APPLY_DELAY_2500, false, 2) == 0);
+  if (iwx_pci_subsystem_id(L"PCI\\VEN_8086&DEV_7AF0&SUBSYS_00748086&REV_11\\3&1") != 0x00748086 ||
+      iwx_pci_subsystem_id(L"PCI\\VEN_8086&DEV_7AF0&SUBSYS_00741028") != 0x00741028 ||
+      iwx_pci_subsystem_id(L"PCI\\VEN_8086&DEV_7AF0&SUBSYS_00748086\\3&1") != 0x00748086 ||
+      iwx_pci_subsystem_id(L"PCI\\VEN_8086&DEV_7AF0\\SUBSYS_00748086") ||
+      iwx_pci_subsystem_id(L"PCI\\VEN_8086&DEV_7AF0&SUBSYS_007480860") ||
+      iwx_pci_subsystem_id(L"PCI\\VEN_8086&DEV_7AF0&SUBSYS_0074808") ||
+      iwx_pci_subsystem_id(L"PCI\\VEN_8086&DEV_7AF0&SUBSYS_00748086X")) {
+    std::printf("FAIL PCI subsystem field or boundary\n");
+    failures++;
+  }
   {
     /* An early 4-page ring must not consume the only 8-page firmware span,
      * and RX's individual pages cannot take either reservation. */
@@ -110,6 +135,7 @@ int main(int argc, char **argv) {
       {0x2723, 0x340, 0x0010a100, "iwlwifi-cc-a0-68.ucode", false, false, false},        /* AX200 */
       {0x2725, 0x420, 0x0010d000, "iwlwifi-ty-a0-gf-a0-68.ucode", true, false, false},   /* AX210: discrete */
       {0x7AF0, 0x370, 0x0010d000, "iwlwifi-so-a0-gf-a0-68.ucode", true, false, true},    /* AX211 */
+      {0x7AF0, 0x430, 0x0010a100, "iwlwifi-so-a0-hr-b0-68.ucode", true, false, true},
       {0x51F0, 0x370, 0x1010d000, "iwlwifi-so-a0-gf4-a0-68.ucode", true, false, true},   /* AX411 */
       {0x272B, 0x470, 0x00112000, "iwlwifi-gl-c0-fm-c0-100.ucode", true, true, false},   /* BE200: discrete Gl/Fm */
       {0x272B, 0x470, 0x0010d000, nullptr, true, true, false},                           /* Gl with non-FM radio */
@@ -161,6 +187,17 @@ int main(int argc, char **argv) {
     const CardInfo c = cards::select(0x43F0, 0x354, 0x0010a100);
     if (c.xtal_latency != 12000 || c.ltr_delay != IWX_SOC_FLAGS_LTR_APPLY_DELAY_2500 || !c.low_latency_xtal || !c.tested) {
       std::printf("FAIL the tested AX201 lost its transport parameters\n");
+      failures++;
+    }
+  }
+  {
+    const CardInfo sof_hr2 = cards::select(0x7AF0, 0x430, 0x0010a100, 0x00748086);
+    const CardInfo other_vendor = cards::select(0x7AF0, 0x430, 0x0010a100, 0x00741028);
+    if (!sof_hr2.ax201_sof_hr2 || !sof_hr2.tested || sof_hr2.name != "Intel(R) Wi-Fi 6 AX201 (SoF/HR2)" ||
+        !other_vendor.known || other_vendor.ax201_sof_hr2 || other_vendor.tested || other_vendor.firmware != sof_hr2.firmware ||
+        cards::select(0x7AF0, 0x430, 0x0010a100, 0x00908086).tested ||
+        cards::select(0x7AF0, 0x430, 0x0010d000, 0x00748086).tested) {
+      std::printf("FAIL SoF/HR2 tested status or subsystem match\n");
       failures++;
     }
   }
@@ -217,6 +254,15 @@ int main(int argc, char **argv) {
                   fw.has_capa(IWX_UCODE_TLV_CAPA_ULTRA_HB_CHANNELS),
                   fw.has_api(IWX_UCODE_TLV_API_REGULATORY_NVM_INFO));
       const bool ax210 = std::strncmp(name, "iwlwifi-so-", 11) == 0 || std::strncmp(name, "iwlwifi-ty-", 11) == 0;
+      if (std::strcmp(name, "iwlwifi-so-a0-hr-b0-68.ucode") == 0) {
+        const auto card = cards::select(0x7AF0, 0x430, 0x0010a100, 0x00748086);
+        const auto version = fw.cmd_version(IWX_SYSTEM_GROUP, IWX_SOC_CONFIGURATION_CMD);
+        if (card.xtal_latency != 500 || !card.pnvm.empty() || version != 2 ||
+            iwx_soc_ltr_flags(card.ltr_delay, card.ax201_sof_hr2, version) != 0x04) {
+          std::printf("FAIL SoF/HR2 firmware and SoC latency configuration\n");
+          failures++;
+        }
+      }
       if (ax210 && !fw.iml_len) {
         std::printf("FAIL %s: an AX210-family firmware without an image loader\n", name);
         failures++;

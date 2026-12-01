@@ -70,6 +70,7 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 | 厂商 | 后端 | 型号 | 联网模式 | 状态 |
 |---|---|---|---|---|
 | **Intel** | `iwxradio` | AX201 · AX200 · AX210 · AX211（Meteor Lake 内置的 `8086:7E40` 暂不支持，[#194](../../issues/194)）· AX203 (Arrow Lake) · AX411 / Killer AX1690 · 9560 · 9462 | 同时连 Wi-Fi / 按需 | ✅ **实测可用**（AX201 作者实测，AX200 / AX210 / AX211 / AX203 等为社区实测） |
+| **Intel** | `iwxradio` | AX201 SoF/HR2（`7AF0`，`SUBSYS_00748086`） | [连 Wi-Fi 时两次发送成功，另一次停滞原因未定；按需发送和空闲归还成功，快速归还失败](docs/AX201-SOF.md#mode-tests) | [手动启用 149 / 20 MHz](docs/AX201-SOF.md#channel-149-20-mhz)、电脑走有线且未连 Wi-Fi 时，与 iPhone 双向各传成一次大文件；默认 149 / 80 MHz 实测停发 |
 | **Intel** | `iwxradio` | BE200（Wi-Fi 7，MLD） | 按需（暂不支持同时连 Wi-Fi） | 🧪 实验性 |
 | **Intel** | `iwxradio` | BE201（Wi-Fi 7，CNVi，`8086:A840`） | 按需接管 | 🧪 实验性；真机实测与 iPhone、Mac 双向 AirDrop 可用（发送约 2–4 MB/s，接收最高约 8 MB/s） |
 | **MediaTek / AMD** | `mtradio` | MT7902 · MT7925 / AMD RZ717 | 5 GHz 同时连 Wi-Fi / 按需 | ✅ 双向实测可用 |
@@ -124,6 +125,8 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 社区友链：[LINUX DO](https://linux.do/)。
 
 ## 贡献者
+
+[@ZyphrZero](https://github.com/ZyphrZero) 在 AX201 SoF/HR2 实机上验证了双向 AirDrop、不同带宽和联网模式，见[测试记录](docs/AX201-SOF.md)。
 
 感谢 [@BaiBaiAi](https://github.com/BaiBaiAi)、[@XXD051030](https://github.com/XXD051030)、[@GGBond-cer](https://github.com/GGBond-cer)、[@DaiJiequn](https://github.com/DaiJiequn)、[@sh17632](https://github.com/sh17632)、[@YiHoooong](https://github.com/YiHoooong)、[@Yanlyn](https://github.com/Yanlyn)、[@lincoo2019](https://github.com/lincoo2019)、[@CarzyBilly](https://github.com/CarzyBilly)、[@Aobing-code](https://github.com/Aobing-code)、[@Futaoj](https://github.com/Futaoj)、[@Benson5650](https://github.com/Benson5650)、[@FaithAluten](https://github.com/FaithAluten)，以及所有提交真机日志和测试反馈的朋友。详细贡献见 [致谢](docs/CREDITS.zh-CN.md#贡献者)。
 
