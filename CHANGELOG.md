@@ -11,10 +11,12 @@
 ### 中文
 
 - 暂时关闭 MediaTek MT7922 / AMD RZ616 支持（[#162](https://github.com/zheznanohana/nekodrop/issues/162)、[#192](https://github.com/zheznanohana/nekodrop/issues/192)）
+- MT7922 电脑暂停更新：安装包不再覆盖已装的旧版
 
 ### English
 
 - Turn off MediaTek MT7922 / AMD RZ616 support for now ([#162](https://github.com/zheznanohana/nekodrop/issues/162), [#192](https://github.com/zheznanohana/nekodrop/issues/192))
+- Pause updates on MT7922 PCs: the installer leaves an installed earlier version as it is
 
 ---
 
