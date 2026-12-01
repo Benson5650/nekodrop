@@ -941,8 +941,7 @@ public sealed class MtaEngine : IDisposable
 
                 await SendWs($"ack:{sendReqIdx}:sendRequest");
 
-                // Download & unpack: stream-extract ZIP_STORED directly to saveDir (zero temp file, 50% less disk IO),
-                // falling back to a temporary .zip only if entries are compressed or use data descriptors.
+                // Stream ZIP_STORED entries to the save folder. Only the fallback needs a temporary archive.
                 string saveDir;
                 lock (_lock) saveDir = _saveFolder;
                 Directory.CreateDirectory(saveDir);
@@ -1005,12 +1004,9 @@ public sealed class MtaEngine : IDisposable
                         foreach (var entry in za.Entries)
                         {
                             if (string.IsNullOrEmpty(entry.Name)) continue;
-                            var safe = SanitizeFileName(entry.Name);
-                            var dst = UniqueFilePath(saveDir, safe);
                             await using var es = entry.Open();
-                            await using var outFs = new FileStream(dst, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 1024, FileOptions.Asynchronous);
-                            await es.CopyToAsync(outFs, 1024 * 1024, ct);
-                            savedNames.Add(Path.GetFileName(dst));
+                            savedNames.Add(await SaveZipEntryAsync(saveDir, entry.Name, entry.Length,
+                                dst => es.CopyToAsync(dst, 1024 * 1024, ct), ct));
                         }
                     }
                 }
@@ -1708,18 +1704,51 @@ public sealed class MtaEngine : IDisposable
         return string.IsNullOrWhiteSpace(leaf) || leaf is "." or ".." ? "file" : leaf;
     }
 
-    static string UniqueFilePath(string dir, string name)
+    static string PublishZipEntry(string part, string dir, string name, CancellationToken ct)
     {
-        var path = Path.Combine(dir, name);
-        if (!File.Exists(path)) return path;
         var stem = Path.GetFileNameWithoutExtension(name);
         var ext = Path.GetExtension(name);
-        for (int i = 1; i < 10000; i++)
+        var candidate = name;
+        for (int suffix = 1; ; suffix++)
         {
-            var candidate = Path.Combine(dir, $"{stem} ({i}){ext}");
-            if (!File.Exists(candidate)) return candidate;
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                File.Move(part, Path.Combine(dir, candidate), overwrite: false);
+                return candidate;
+            }
+            // ERROR_FILE_EXISTS / ERROR_ALREADY_EXISTS. Another transfer can
+            // acquire the name between attempts. Other errors fail this entry.
+            catch (IOException e) when (e.HResult is unchecked((int)0x80070050) or unchecked((int)0x800700B7))
+            {
+                candidate = suffix < 10000 ? $"{stem} ({suffix}){ext}" : $"{stem}_{Guid.NewGuid():N}{ext}";
+            }
         }
-        return Path.Combine(dir, $"{stem}_{Guid.NewGuid():N}{ext}");
+    }
+
+    // A cancelled download must not leave a partial file under its final name.
+    // Stage beside the destination so publication is a same-volume rename.
+    internal static async Task<string> SaveZipEntryAsync(string dir, string name, long size,
+        Func<Stream, Task> write, CancellationToken ct)
+    {
+        var part = Path.Combine(dir, $".nekodrop-mta-{Guid.NewGuid():N}.part");
+        var output = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+            1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        try
+        {
+            await using (output)
+            {
+                await write(output);
+                if (output.Length != size) throw new EndOfStreamException("Incomplete ZIP entry");
+            }
+            return PublishZipEntry(part, dir, SanitizeFileName(name), ct);
+        }
+        catch
+        {
+            try { File.Delete(part); }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     // Minimal pure-BCL HTTP/1.1 request parser (zero ASP.NET Core dependency)
@@ -1793,11 +1822,11 @@ public sealed class MtaEngine : IDisposable
     }
 
     /// <summary>
-    /// Fast-path zero-temp-file extractor for standard ZIP_STORED streams (method 0, no data descriptor).
+    /// Stream extractor for ZIP_STORED entries with known sizes (method 0, no data descriptor).
     /// Returns saved file names on success, or null (with any already-read bytes in prefix) if the stream
     /// uses compression/data-descriptors so the caller falls back cleanly to temp-file ZipFile extraction.
     /// </summary>
-    static async Task<(List<string>? Saved, byte[] Prefix)> TryStreamUnpackStoredZipAsync(
+    internal static async Task<(List<string>? Saved, byte[] Prefix)> TryStreamUnpackStoredZipAsync(
         Stream src, string saveDir, Action<long> onBytes, CancellationToken ct)
     {
         var hdr = new byte[30];
@@ -1812,7 +1841,6 @@ public sealed class MtaEngine : IDisposable
 
         // First entry is STORED with known size! Stream-unpack entries directly.
         var saved = new List<string>();
-        var created = new List<string>();
         var buf = ArrayPool<byte>.Shared.Rent(512 * 1024);
         try
         {
@@ -1845,36 +1873,23 @@ public sealed class MtaEngine : IDisposable
 
                 var rawName = Encoding.UTF8.GetString(nameBytes);
                 bool isDir = rawName.EndsWith('/') || rawName.EndsWith('\\');
-                if (!isDir && !string.IsNullOrEmpty(rawName))
+                async Task CopyEntryAsync(Stream output)
                 {
-                    var safe = SanitizeFileName(rawName);
-                    var dst = UniqueFilePath(saveDir, safe);
-                    created.Add(dst);
-                    await using var outFs = new FileStream(dst, FileMode.CreateNew, FileAccess.Write, FileShare.None, 2 * 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
                     long rem = entrySize;
                     while (rem > 0)
                     {
                         int want = (int)Math.Min(buf.Length, rem);
                         int n = await src.ReadAsync(buf.AsMemory(0, want), ct);
                         if (n == 0) throw new EndOfStreamException("Truncated ZIP entry body");
-                        await outFs.WriteAsync(buf.AsMemory(0, n), ct);
+                        await output.WriteAsync(buf.AsMemory(0, n), ct);
                         rem -= n;
                         onBytes(n);
                     }
-                    saved.Add(Path.GetFileName(dst));
                 }
+                if (!isDir && !string.IsNullOrEmpty(rawName))
+                    saved.Add(await SaveZipEntryAsync(saveDir, rawName, entrySize, CopyEntryAsync, ct));
                 else
-                {
-                    long rem = entrySize;
-                    while (rem > 0)
-                    {
-                        int want = (int)Math.Min(buf.Length, rem);
-                        int n = await src.ReadAsync(buf.AsMemory(0, want), ct);
-                        if (n == 0) throw new EndOfStreamException("Truncated ZIP directory entry");
-                        rem -= n;
-                        onBytes(n);
-                    }
-                }
+                    await CopyEntryAsync(Stream.Null);
 
                 // Read next signature (4 bytes)
                 int sigGot = await ReadExactOrPartialAsync(src, hdr.AsMemory(0, 4), ct);
@@ -1900,10 +1915,6 @@ public sealed class MtaEngine : IDisposable
                     throw new NotSupportedException("Mixed compressed entry in STORED stream");
             }
             return (saved, []);
-        }
-        catch (Exception) when (saved.Count == 0 && created.Count == 0)
-        {
-            return (null, hdr);
         }
         finally { ArrayPool<byte>.Shared.Return(buf); }
     }
