@@ -132,6 +132,8 @@ if ($LASTEXITCODE -ne 0) { throw 'service publish failed' }
 if ($LASTEXITCODE -ne 0) { throw 'service self-test failed' }
 dotnet publish "$repo\app\client\NekoDrop.csproj" -c Release -o "$stage" --nologo -v q @single
 if ($LASTEXITCODE -ne 0) { throw 'client publish failed' }
+dotnet publish "$repo\app\flclash-link\FlClashLink.csproj" -c Release -r win-x64 -o "$stage" --nologo -v q @single
+if ($LASTEXITCODE -ne 0) { throw 'Clash egress watcher publish failed' }
 Copy-Item "$repo\installer\install.ps1", "$repo\installer\uninstall.ps1", "$repo\installer\setup-tap.ps1",
           "$repo\installer\restore.ps1", "$repo\installer\restore.cmd",
           "$repo\installer\report.ps1", "$repo\installer\report.cmd" $stage

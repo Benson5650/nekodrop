@@ -34,32 +34,25 @@ Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Format-Table I
 
 #### 自动跟随 nekodrop 的联网方式
 
-可选的 Windows 联动程序会在 nekodrop 确认 Wi-Fi 已连接、station TAP 同时具有有效 IPv4 地址和默认网关后，把代理出站切到该网卡。暂停 AirDrop 而 TAP 仍在线时会继续使用它。TAP 不再可用时，会恢复此前保存的出站设置。修改的是内核运行时的 `interface-name`，供新连接使用。切回原生 Wi-Fi 如果涉及驱动交接，仍需等 Windows 重新联网。
+启用 TUN 后，如果 nekodrop 接管 Wi-Fi 时代理上不了网，在 Windows 安装器中勾选 **TUN 模式下自动选择 Clash 出站网卡（需要时启用）**。也可以从开始菜单的 nekodrop 快捷方式一键启用或关闭。联动程序随 Windows 登录启动，并自动查找支持的代理内核。
 
-为联动程序选择一个带密钥的本机外部控制器。
+联动根据服务报告的 TAP 标识、有效 IPv4 地址和默认网关选择出站网卡，各型号使用同一套判断。
 
-| 客户端 | 控制器设置 |
+| nekodrop 模式 | 代理出站网卡 |
 |---|---|
-| 带 `FlClashCore.exe` 和辅助服务的 Windows 版 FlClash | 开启 `127.0.0.1:9090` 外部控制器并设置密钥。程序会读取现有 FlClash 设置。 |
-| Clash Verge Rev | 在 Clash 设置中开启「外部控制」，地址使用 `127.0.0.1` 并设置密钥。默认控制端口是 9097。配置联动时选择安装目录下正在使用的 `verge-mihomo.exe` 或 `verge-mihomo-alpha.exe`。 |
-| 使用兼容内核的 Clash 客户端或独立 mihomo | 在内核配置中启用 `external-controller: 127.0.0.1:<端口>` 和 `secret`，指定内核 EXE 的完整路径。内核需支持通过 `GET /configs` 读取、通过 `PATCH /configs` 修改 `interface-name`。原版 Dreamacro Clash v1.18.0 的接口缺少该项。 |
+| 同时上网和传文件 | 有已连接的 station TAP 时，绑定该 TAP。 |
+| 传文件时临时接管网卡 | Wi-Fi 交还给 Windows 后，恢复先前的设置。 |
+| 暂停 AirDrop | TAP 保持在线时沿用该出口。TAP 下线后恢复先前的设置。 |
 
-用 .NET 8 SDK 在仓库根目录构建。
+不提供 station TAP 的网卡会沿用代理原来的设置。出站调整作用于新连接。涉及驱动交接时，Windows 原生 Wi-Fi 仍需重新联网。
 
-```powershell
-$bin = Join-Path $env:LOCALAPPDATA 'nekodrop\flclash-link\bin'
-dotnet publish app/flclash-link/FlClashLink.csproj -c Release -o $bin
-$watcher = Join-Path $bin 'nekodrop-flclash-link.exe'
-```
+| 客户端 | 可自动发现的控制接口 |
+|---|---|
+| Windows 版 FlClash | 从现有偏好读取带密钥的本机控制器。如果尚未开启，可在 FlClash 里开启一次，并将地址设为 `127.0.0.1`。 |
+| Clash Verge Rev | 使用客户端已有的 mihomo 本机命名管道，可保持外部 HTTP 控制器关闭。 |
+| 使用兼容内核的 Clash 客户端或独立 mihomo | 读取内核配置里已有的本机命名管道或带密钥的本机控制器，支持绝对路径的 `-f`、`-d`、程序目录及常见配置目录。 |
 
-FlClash 可以直接运行 `Start-Process $watcher`。使用 Clash Verge Rev 或其他兼容内核时，先运行下面两行，按提示输入控制器密钥。端口和路径以本机为准。
-
-```powershell
-.\app\flclash-link\Configure-Controller.ps1 -Port 9097 -CorePath 'C:\Program Files\Clash Verge\verge-mihomo.exe'
-Start-Process $watcher
-```
-
-手动输入的密钥由 Windows 按当前用户加密。要在登录时启动，可将程序的快捷方式放入当前用户的启动文件夹（`shell:startup`）。用 `Start-Process $watcher -ArgumentList '--stop' -Wait` 请求恢复出站设置并退出。换用另一控制器前，请在当前控制器仍在线时等待联动程序退出。要恢复读取 FlClash 设置，可使用 `Configure-Controller.ps1 -FlClash`。状态及错误类型保存到 `%LOCALAPPDATA%\nekodrop\flclash-link\status.json`。
+内核需能通过 `/configs` 读取和更新 `interface-name`。原版 Dreamacro Clash v1.18.0 缺少这一能力。各客户端的联动状态保存在 `%LOCALAPPDATA%\nekodrop\flclash-link`。
 
 ## 出问题了？一键回退
 

@@ -11,10 +11,17 @@ sealed class StationMonitor : IDisposable
 {
     readonly object _gate = new();
     readonly SemaphoreSlim _changed = new(0, 1);
+    readonly string _pipeName;
     Guid? _connected;
     bool _receivedState;
 
-    public StationMonitor() => NetworkChange.NetworkAddressChanged += AddressChanged;
+    public StationMonitor() : this("nekodrop") { }
+
+    internal StationMonitor(string pipeName)
+    {
+        _pipeName = pipeName;
+        NetworkChange.NetworkAddressChanged += AddressChanged;
+    }
 
     void AddressChanged(object? sender, EventArgs args)
     {
@@ -27,7 +34,7 @@ sealed class StationMonitor : IDisposable
         {
             try
             {
-                using var pipe = new NamedPipeClientStream(".", "nekodrop", PipeDirection.In,
+                using var pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.In,
                     PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
                 await pipe.ConnectAsync(1500, stop);
                 using var reader = new StreamReader(pipe);

@@ -3,10 +3,10 @@ using System.Text.Json;
 
 namespace NekoDrop.FlClashLink;
 
-sealed record Lease(string Previous, string Applied);
+sealed record Lease(string Previous, string Applied, string? CorePath = null);
 sealed record LinkStatus(string Phase, string? InterfaceName, Guid? StationId, string? Detail);
 
-sealed class LinkStore(string directory, string leaseFileName = "lease.json")
+sealed class LinkStore(string directory, string leaseFileName = "lease.json", string statusFileName = "status.json")
 {
     internal static string DefaultDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "nekodrop", "flclash-link");
@@ -31,7 +31,7 @@ sealed class LinkStore(string directory, string leaseFileName = "lease.json")
     {
         var next = new LinkStatus(phase, name, id, detail);
         if (_last == next) return;
-        Write(Path.Combine(directory, "status.json"), new { next.Phase, next.InterfaceName, next.StationId,
+        Write(Path.Combine(directory, statusFileName), new { next.Phase, next.InterfaceName, next.StationId,
             next.Detail, utc = DateTimeOffset.UtcNow });
         _last = next;
     }

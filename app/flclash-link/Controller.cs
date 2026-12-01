@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
@@ -17,23 +18,29 @@ namespace NekoDrop.FlClashLink;
 internal sealed class Controller : IDisposable
 {
     readonly int _port;
+    readonly string? _pipeName;
     readonly string _corePath;
     readonly string? _helper;
     readonly string? _helperImage;
     readonly HttpClient client;
 
-    public static Controller ForFlClash(string secret)
+    public static Controller ForFlClash(string secret, int port = 9090)
     {
         const string helper = "FlClashHelperService";
         string image = HelperImage(helper) ?? throw new IOException("Cannot locate the FlClash helper.");
-        return new Controller(9090, Path.Combine(Path.GetDirectoryName(image)!, "FlClashCore.exe"), secret);
+        return new Controller(port, Path.Combine(Path.GetDirectoryName(image)!, "FlClashCore.exe"), secret);
     }
 
-    public Controller(int port, string corePath, string secret)
+    public Controller(int port, string corePath, string secret) : this(port, corePath, secret, null) { }
+
+    internal Controller(string pipeName, string corePath) : this(0, corePath, null, pipeName) { }
+
+    Controller(int port, string corePath, string? secret, string? pipeName)
     {
-        if (string.IsNullOrWhiteSpace(secret) || secret.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
+        if (pipeName is null && (string.IsNullOrWhiteSpace(secret) || secret.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))))
             throw new ArgumentException("A nonempty controller bearer token is required.");
         _port = port;
+        _pipeName = pipeName;
         _corePath = corePath;
         var core = Path.GetFileName(corePath);
         var install = Path.GetDirectoryName(corePath);
@@ -57,11 +64,11 @@ internal sealed class Controller : IDisposable
         var handler = new SocketsHttpHandler
         {
             UseProxy = false, AllowAutoRedirect = false, UseCookies = false,
-            ConnectCallback = Connect, PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+            ConnectCallback = pipeName is null ? Connect : ConnectPipe, PooledConnectionLifetime = TimeSpan.FromMinutes(2)
         };
-        client = new HttpClient(handler) { BaseAddress = new Uri($"http://127.0.0.1:{port}/"),
+        client = new HttpClient(handler) { BaseAddress = new Uri($"http://127.0.0.1:{(pipeName is null ? port : 80)}/"),
                                            Timeout = TimeSpan.FromSeconds(8), MaxResponseContentBufferSize = 1024 * 1024 };
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
+        if (secret is not null) client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
     }
 
     public async Task<string> GetInterface(CancellationToken cancellationToken)
@@ -99,6 +106,22 @@ internal sealed class Controller : IDisposable
             return new NetworkStream(socket, ownsSocket: true);
         }
         catch { socket.Dispose(); throw; }
+    }
+
+    async ValueTask<Stream> ConnectPipe(SocketsHttpConnectionContext context, CancellationToken token)
+    {
+        // The controller is already hosted by the proxy. Confirm its owner
+        // before sending any HTTP requests across the local pipe.
+        var pipe = new NamedPipeClientStream(".", _pipeName!, PipeDirection.InOut, PipeOptions.Asynchronous,
+                                            TokenImpersonationLevel.Identification);
+        try
+        {
+            await pipe.ConnectAsync(600, token);
+            if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out int pid) || !TrustedCore(pid))
+                throw new IOException("Cannot verify the proxy core serving this pipe.");
+            return pipe;
+        }
+        catch { pipe.Dispose(); throw; }
     }
 
     // This is the accepted server socket, not a listener which could exit and be replaced.
@@ -184,7 +207,7 @@ internal sealed class Controller : IDisposable
 
     // The registered service image anchors the installation directory; a basename supplied
     // by an arbitrary user process is insufficient. An unquoted path with spaces is ambiguous.
-    static string? HelperImage(string service)
+    internal static string? HelperImage(string service)
     {
         using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + service);
         if (key?.GetValue("ImagePath") is not string command) return null;
@@ -274,6 +297,8 @@ internal sealed class Controller : IDisposable
 
     [DllImport("iphlpapi.dll")]
     static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool sort, uint family, uint kind, uint reserved);
+    [DllImport("kernel32.dll")]
+    static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out int pid);
     [DllImport("kernel32.dll")]
     static extern SafeProcessHandle OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
