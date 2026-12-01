@@ -31,7 +31,7 @@
 **需要知道的**：
 
 - 它是独立脚本，**即使 nekodrop 的安装目录损坏了也能运行**。v2.4.5 起在 Windows 安全模式下也能用（[#72](https://github.com/zheznanohana/nekodrop/issues/72)）。
-- 它**不会卸载 nekodrop**。想再用时重新运行一次安装程序即可。
+- 它**不会卸载 nekodrop**。想再用时，先重新运行安装程序，再在 Windows「服务」中把 **nekodrop AirDrop** 的启动类型改为「自动」并启动。
 - 日志在 `C:\ProgramData\nekodrop\restore.log`。
 
 **还原后 Wi-Fi 还是没有？** 先重启一次电脑。如果仍然没有，可能是电脑上找不到厂商原来的驱动包，请从电脑厂商官网或 Windows 更新重新安装无线网卡驱动（Intel 网卡也可以从 intel.com 下载）。然后带上 `restore.log` 和 [诊断报告](Diagnostics-and-Feedback) 提 issue。
@@ -52,4 +52,4 @@
 
 **还原会不会把网卡弄坏？** 不会。nekodrop 只是更换网卡使用的驱动；还原就是把驱动换回去。
 
-**重新安装会怎样？** 重新运行安装程序会再次安装并启动服务和驱动，nekodrop 会再次接管网卡。
+**重新安装会怎样？** 安装程序会重新安装驱动。恢复脚本禁用的服务需要在 Windows「服务」中重新启用并启动。

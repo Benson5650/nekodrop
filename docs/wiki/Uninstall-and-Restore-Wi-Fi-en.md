@@ -31,7 +31,7 @@ Use it when: you've lost internet, the Wi-Fi icon won't come back, nekodrop is s
 **Good to know**:
 
 - It's a standalone script: **it works even if nekodrop's install folder is broken**. Since v2.4.5 it also works in Windows Safe Mode ([#72](https://github.com/zheznanohana/nekodrop/issues/72)).
-- It **doesn't uninstall nekodrop**. Run the installer again to use it again.
+- It **doesn't uninstall nekodrop**. To use it again, rerun the installer, then set **nekodrop AirDrop** to **Automatic** and start it in Windows Services.
 - Log: `C:\ProgramData\nekodrop\restore.log`.
 
 **Still no Wi-Fi after restoring?** Restart the PC first. If it's still missing, the vendor's original driver package may not be on the PC; reinstall the Wi-Fi driver from your PC maker's website or Windows Update (for Intel cards, intel.com too). Then open an issue with `restore.log` and a [diagnostic report](Diagnostics-and-Feedback-en).
@@ -52,4 +52,4 @@ Uninstalling **first gives the card back to the vendor driver**, then removes th
 
 **Can restoring damage the card?** No. nekodrop only changes which driver the card uses; restoring switches it back.
 
-**What happens if I reinstall?** Running the installer again reinstalls and starts the service and driver, and nekodrop takes the card again.
+**What happens if I reinstall?** The installer reinstalls the driver. If the recovery script disabled the service, enable and start it in Windows Services.
