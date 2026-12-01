@@ -327,6 +327,13 @@ def selftest():
     assert win_compat.address_kind('fe80::1%12') == 'link-local-ipv6'
     assert win_compat.address_kind('100.70.1.2') == 'shared-100.64/10'
     assert win_compat.address_kind('nope') == 'unreadable'
+    import contextlib
+    import io
+    note = 'huawei: connect failed: ConnectionRefusedError errno=10061 target=private-ipv4 port=38790'
+    with contextlib.redirect_stderr(io.StringIO()) as logged:
+        win_compat._forward_connect_diagnostics(io.BytesIO(
+            (note + '\r\n' + note + ' at 192.168.3.7\nTraceback: private filename\n').encode('ascii')))
+    assert logged.getvalue().splitlines() == [note]
     print(json.dumps({'huaweishare_selftest': 'passed'}), flush=True)
 
 

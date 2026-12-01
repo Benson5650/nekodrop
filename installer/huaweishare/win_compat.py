@@ -10,10 +10,12 @@ the Windows equivalent; the protocol code itself stays byte for byte upstream.
 import errno
 import os
 import platform
+import re
 import signal
 import socket
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 # Receive listeners use this port range so the firewall opens a range, not
@@ -130,6 +132,19 @@ def _nc_target(args):
     return (positional[0], positional[1]) if len(positional) == 2 else None
 
 
+def _forward_connect_diagnostics(stream):
+    # The send helper can also write tracebacks with filenames. Forward only
+    # the bounded, address-free NcSocket diagnostic to the client's log.
+    pattern = re.compile(rb'huawei: connect failed: [A-Za-z]{1,32} errno=(?:-?[0-9]{1,10}|None) '
+                         rb'target=(?:(?:link-local|private|public|other)-ipv[46]|shared-100\.64/10|unreadable) '
+                         rb'port=[0-9]{1,5}')
+    with stream:
+        for line in stream:
+            line = line.rstrip(b'\r\n')
+            if pattern.fullmatch(line):
+                print(line.decode('ascii'), file=sys.stderr, flush=True)
+
+
 def apply():
     """Idempotent; called by the bridge and by the send worker it starts."""
     global _applied
@@ -194,7 +209,14 @@ def apply():
         def __init__(self, args, *rest, **kw):
             if os.name == 'nt' and not kw.get('creationflags'):
                 kw['creationflags'] = no_window  # the worker has no console to share
+            send_worker = (isinstance(args, (list, tuple)) and len(args) >= 3 and args[2] == '--huawei-send'
+                           and args[0] == sys.executable and Path(args[1]).name == 'engine.py'
+                           and kw.get('stderr') == subprocess.DEVNULL)
+            if send_worker:
+                kw['stderr'] = subprocess.PIPE
             super().__init__(args, *rest, **kw)
+            if send_worker:
+                threading.Thread(target=_forward_connect_diagnostics, args=(self.stderr,), daemon=True).start()
 
     def Run(args, *rest, **kw):
         if args and str(args[0]) == '/sbin/route':
