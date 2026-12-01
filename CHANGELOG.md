@@ -6,6 +6,22 @@
 
 ---
 
+## v2.4.11 (Preview / 预览版)
+
+### 中文
+
+- **Windows 分享里的链接、文字和图片也能用 nekodrop 发送**（[#167](https://github.com/zheznanohana/nekodrop/issues/167)，感谢 @mea0080 提议、@Benson5650 提供思路）：以前分享入口只接收文件，在 Edge 里右键 →「分享」选 nekodrop 什么也不会发生。现在链接存成一个 .txt（网页标题和网址），文字存成 .txt，图片按原格式存成文件，再按原来的方式发送。分享文件的行为不变。临时文件放在 `%TEMP%
+ekodrop-share`，一天后清理。升级后首次启动会重新注册分享入口。
+- **诊断：华为分享拒绝设备时写明地址类型**（[#146](https://github.com/zheznanohana/nekodrop/issues/146)）：发送方的地址不是私有局域网地址（如 `100.64.x.x` 运营商/校园网地址或公网地址），或不在选中的局域网里时，以前日志只有 `discovery_address ValueError`。现在会写明是哪一类，不含地址本身。
+
+### English
+
+- **Links, text and pictures from Windows' Share sheet can be sent with nekodrop** ([#167](https://github.com/zheznanohana/nekodrop/issues/167), thanks @mea0080 for the idea and @Benson5650 for the approach): the share target took only files, so Edge's right-click → Share → nekodrop did nothing. A link is now written to a .txt (page title and URL), text to a .txt, and a picture to a file in its own format, then sent the usual way. Sharing files works as before. The files go to `%TEMP%
+ekodrop-share` and are cleared after a day. The share target is registered again on the first start after the update.
+- **Diagnostics: Huawei Share says what kind of address it refused** ([#146](https://github.com/zheznanohana/nekodrop/issues/146)): when a sender is not on a private LAN address (a `100.64.x.x` carrier/campus address or a public one) or not on the selected LAN, the log said only `discovery_address ValueError`. It now names the kind, without the address.
+
+---
+
 ## v2.4.10 (Preview / 预览版)
 
 ### 中文
