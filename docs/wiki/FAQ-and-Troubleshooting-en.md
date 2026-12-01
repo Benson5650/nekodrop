@@ -31,6 +31,13 @@ This is usually the iPhone's AirDrop state getting stuck: it spins forever and n
 3. Set AirDrop to Everyone for 10 Minutes and stay on the share sheet;
 4. Unlock the screen and turn off Focus.
 
+### The PC only sees the iPhone while it is sending, never otherwise
+
+Two common causes:
+
+1. **The iPhone's AirDrop is "Contacts Only" and the PC has no Apple ID signed in.** The iPhone tells its name only to devices it knows, so it is never listed; the moment you open the share sheet it broadcasts fully, which is why it shows up "only while sending". Set the iPhone's AirDrop to **Everyone for 10 Minutes**, or sign the PC in with the same Apple ID (see [Apple ID and Contacts Only](Apple-ID-Contacts-Only-en)). Since v2.5.3 the radar says so directly.
+2. **The phone and the PC are on two different access points whose 5 GHz channels differ.** AWDL is only visible on one channel: with the phone roamed to the second AP and the PC still on channel 149 of the first, the two cannot hear each other at all. A mesh with a wired backhaul does not need different channels to avoid interference: set both APs' 5 GHz to the same channel (149/80, for example), or "forget" the second AP on the phone so it stays on the main one.
+
 ### The PC is slow to find the iPhone
 
 The PC wakes iPhones with a Bluetooth beacon. Make sure Bluetooth is on; if the beacon can't be sent, the diagnostic report says why.
