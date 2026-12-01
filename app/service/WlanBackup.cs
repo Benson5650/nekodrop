@@ -157,6 +157,20 @@ public static class WlanBackup
         }
     }
 
+    internal static bool NativeInterfacePresent(string instanceId)
+    {
+        Guid? id;
+        try { id = Card.NetworkInterfaceId(instanceId); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // PnP can remove the driver's registry key while the device restarts.
+            return false;
+        }
+        if (id is not Guid guid || !Open(out var handle)) return false;
+        try { return Interfaces(handle).Contains(guid); }
+        finally { WlanCloseHandle(handle, IntPtr.Zero); }
+    }
+
     /// <summary>
     /// After the vendor driver gets the card back: restore the saved profiles,
     /// then ask Windows to join its default saved network. Returns true only
