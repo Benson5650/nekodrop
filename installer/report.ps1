@@ -1038,8 +1038,15 @@ W ''
 W 'Client (looking for devices, Bluetooth beacon, peers, transfers):'
 W ''
 W '```'
-$engineLog | Where-Object { $_ -match '"event":"(looking|peer|lost|ask|progress|done|error|engine)"|beacon|Traceback|ERROR|WARNING' } |
+# Huawei Share's own reasons (#146): a refused record's fields and a failed
+# connection's kind of address; neither line has an error word in it.
+# The runtime's own "rejected" line comes every 2 s and would push the reasons
+# out of the last 40: it is counted instead.
+$rejected = @($engineLog | Where-Object { $_ -match 'detail=huawei_discovery_rejected' }).Count
+$engineLog | Where-Object { $_ -notmatch 'detail=huawei_discovery_rejected' -and
+                            $_ -match '"event":"(looking|peer|lost|ask|progress|done|error|engine)"|beacon|Traceback|ERROR|WARNING|huawei: (discovery record refused|connect failed|discovery (on|off))' } |
   Select-Object -Last 40 | ForEach-Object { W (Redact $_) }
+if ($rejected) { W "(Huawei Share refused $rejected discovery records in this log; the reasons are the \"discovery record refused\" lines)" }
 W '```'
 W ''
 

@@ -338,8 +338,12 @@ def mismatch_detail(data, host):
         return 'payload=unreadable'
     ip = value.get('wlanIp')
     same = 'missing' if ip is None else 'same' if ip == host else 'other'
+    # The record's field names (never their values): an older Huawei Share,
+    # such as HarmonyOS 3's, may name or lay out its fields differently (#146).
+    import re
+    keys = ','.join(sorted(k for k in value if isinstance(k, str) and re.fullmatch(r'[A-Za-z0-9_]{1,32}', k))[:40])
     return (f"bType={value.get('bType')!r} wlanIp={same} type={value.get('type')!r} "
-            f"capabilityBitmap={value.get('capabilityBitmap')!r}")
+            f"capabilityBitmap={value.get('capabilityBitmap')!r} mode={value.get('mode')!r} keys={keys}")
 
 
 def source_detail(host, local):
@@ -375,8 +379,11 @@ def explained(decode):
             return decode(data, host, local)
         except ValueError as error:
             text = str(error)
+            # CoAP shape errors carry option numbers and lengths only, no addresses.
             detail = (mismatch_detail(data, host) if 'mismatch' in text
-                      else source_detail(host, local) if text.startswith('discovery source') else None)
+                      else source_detail(host, local) if text.startswith('discovery source')
+                      else text[:200] if text.startswith(('unsupported discovery', 'invalid CoAP', 'truncated discovery'))
+                      else None)
             if detail:
                 now = time.monotonic()
                 if now - told.get(host, -1e9) >= 60:
