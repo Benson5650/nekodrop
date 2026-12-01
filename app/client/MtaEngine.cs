@@ -47,10 +47,17 @@ public sealed class MtaEngine : IDisposable
     static readonly Guid UuidChr9984 = new("00009984-0000-1000-8000-00805f9b34fb");
     static readonly Guid UuidChr9998 = new("00009998-0000-1000-8000-00805f9b34fb");
     static readonly Guid UuidAdv3331 = new("00003331-0000-1000-8000-008123456789");
+    /* MTA v1 (#221): the identity is not in the advertisement, only the 3331 service.
+     * Connect over GATT and read 0x9954 ("{\"state\":N,\"mac\":\"...\"}"). */
+    static readonly Guid UuidSvcV1 = new("00009955-0000-1000-8000-00805f9b34fb");
+    static readonly Guid UuidChrV1Status = new("00009954-0000-1000-8000-00805f9b34fb");
 
     static readonly byte[] FixedIv = Encoding.ASCII.GetBytes("0102030405060708");
     static readonly int[] PreferredPorts = [38771, 38772, 38773, 38774, 38775, 38776, 38777, 38778, 38779];
     static readonly TimeSpan PeerTtl = TimeSpan.FromSeconds(14);
+    /* MTA v1 has no identity in its advertisement: one GATT read per address per
+     * this long, not per advertisement (#221). */
+    static readonly TimeSpan V1ProbeInterval = TimeSpan.FromMinutes(2);
 
     public event Action<JsonObject>? Event;
     public event Action<string>? Log;
@@ -82,6 +89,8 @@ public sealed class MtaEngine : IDisposable
     Timer? _pruneTimer;
     readonly ConcurrentDictionary<ulong, ScanPartial> _partials = new();
     readonly ConcurrentDictionary<string, MtaPeer> _peers = new();
+    /* v1 probes: one GATT read per address per couple of minutes, not per advert. */
+    readonly ConcurrentDictionary<ulong, DateTime> _v1Tried = new();
 
     sealed class ScanPartial
     {
@@ -320,6 +329,13 @@ public sealed class MtaEngine : IDisposable
             bool touched = false;
             var partial = _partials.GetOrAdd(e.BluetoothAddress, _ => new ScanPartial());
             var now = DateTime.UtcNow;
+            /* MTA v1 (#221): the advertisement only names service 3331; the identity
+             * comes from a GATT read, so probe it in the background. */
+            if (e.Advertisement.ServiceUuids.Any(u => u == UuidAdv3331))
+            {
+                TouchV1Peer(e.BluetoothAddress);
+                _ = Task.Run(() => ProbeV1Async(e.BluetoothAddress));
+            }
 
             foreach (var sec in e.Advertisement.GetSectionsByType(0x16))
             {
@@ -416,6 +432,70 @@ public sealed class MtaEngine : IDisposable
         catch (Exception) { }
     }
 
+    /// <summary>
+    /// MTA v1 (#221). Its advertisement names only service 3331; the identity lives
+    /// behind a GATT read (characteristic 0x9954, JSON with a "mac"), so a v1 phone
+    /// never shows up from advertisements alone. Probe one address at a time and add
+    /// it to the radar like a v2 peer.
+    /// </summary>
+    async Task ProbeV1Async(ulong address)
+    {
+        var now = DateTime.UtcNow;
+        if (_v1Tried.TryGetValue(address, out var at) && now - at < V1ProbeInterval) return;
+        _v1Tried[address] = now;
+        try
+        {
+            using var dev = await BluetoothLEDevice.FromBluetoothAddressAsync(address);
+            if (dev is null) return;
+            var svc = await dev.GetGattServicesForUuidAsync(UuidSvcV1, BluetoothCacheMode.Uncached);
+            if (svc.Status != GattCommunicationStatus.Success || svc.Services.Count == 0) return;
+            var chr = await svc.Services[0].GetCharacteristicsForUuidAsync(UuidChrV1Status, BluetoothCacheMode.Uncached);
+            if (chr.Status != GattCommunicationStatus.Success || chr.Characteristics.Count == 0) return;
+            var read = await chr.Characteristics[0].ReadValueAsync(BluetoothCacheMode.Uncached);
+            if (read.Status != GattCommunicationStatus.Success || read.Value is null) return;
+            if (JsonNode.Parse(Encoding.UTF8.GetString(FromBuf(read.Value))) is not JsonObject info) return;
+            string mac = info["mac"]?.GetValue<string>() ?? "";
+            string key = new string(mac.Where(Uri.IsHexDigit).ToArray()).ToLowerInvariant();
+            if (key.Length < 12) return;
+            string peerId = PeerPrefix + "v1:" + key;
+            string name = string.IsNullOrWhiteSpace(dev.Name) ? "Android" : dev.Name;
+            bool changed = false;
+            var peer = _peers.AddOrUpdate(
+                peerId,
+                _ => new MtaPeer { Id = peerId, Address = address, Name = name, Brand = "MTA v1", Kind = "phone", LastSeen = now },
+                (_, existing) =>
+                {
+                    existing.Address = address;
+                    if (existing.Name != name) { existing.Name = name; changed = true; }
+                    existing.LastSeen = now;
+                    return existing;
+                });
+            var modelTag = BuildModelLabel(peer.Brand, peer.Kind);
+            if (changed || peer.LastEmittedModel != modelTag)
+            {
+                peer.LastEmittedModel = modelTag;
+                Emit(new JsonObject
+                {
+                    ["event"] = "peer",
+                    ["id"] = peer.Id,
+                    ["name"] = peer.Name,
+                    ["model"] = modelTag,
+                    ["protocol"] = "mta1",
+                });
+            }
+            Say($"v1 peer {peer.Name} ({key})");
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>Keeps a v1 peer alive while its advertisement keeps arriving.</summary>
+    void TouchV1Peer(ulong address)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var peer in _peers.Values)
+            if (peer.Address == address) peer.LastSeen = now;
+    }
+
     void PrunePeers()
     {
         lock (_lock)
@@ -425,6 +505,11 @@ public sealed class MtaEngine : IDisposable
         var cutoff = DateTime.UtcNow - PeerTtl;
         foreach (var (addr, p) in _partials)
             if (p.LastSeen < cutoff) _partials.TryRemove(addr, out _);
+        /* The probe memory has to outlive PeerTtl, or a phone that keeps advertising
+         * would be reconnected every 14 s: keep it for two probe intervals. */
+        var probeCutoff = DateTime.UtcNow - V1ProbeInterval * 2;
+        foreach (var (addr, at) in _v1Tried)
+            if (at < probeCutoff) _v1Tried.TryRemove(addr, out _);
 
         foreach (var (id, peer) in _peers)
         {
