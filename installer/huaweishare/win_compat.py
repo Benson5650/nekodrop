@@ -27,6 +27,18 @@ def identity_path():
     return Path(base) / 'nekodrop' / 'huawei' / 'identity.pem'
 
 
+class SocketHandle(int):
+    """Selectable Winsock handle with its owning socket for anDrop's fd calls.
+
+    Windows sockets and C runtime file descriptors use separate number spaces.
+    An ordinary file descriptor can have the same number as a live socket.
+    """
+    def __new__(cls, sock):
+        handle = super().__new__(cls, sock.fileno())
+        handle.socket = sock
+        return handle
+
+
 class NcSocket:
     """What anDrop asks of `/usr/bin/nc -G 3 -w N host port`: a connected TCP
     stream whose stdin and stdout are the socket, with a Popen-like lifetime."""
@@ -50,7 +62,7 @@ class NcSocket:
             self.returncode = 1
 
     def fileno(self):
-        return self._sock.fileno()
+        return SocketHandle(self._sock)
 
     def write(self, data):
         if self.returncode is not None:
@@ -118,22 +130,6 @@ def _nc_target(args):
     return (positional[0], positional[1]) if len(positional) == 2 else None
 
 
-def _socket_read(fd, size):
-    s = socket.socket(fileno=fd)
-    try:
-        return s.recv(size)
-    finally:
-        s.detach()
-
-
-def _socket_write(fd, data):
-    s = socket.socket(fileno=fd)
-    try:
-        return s.send(data)
-    finally:
-        s.detach()
-
-
 def apply():
     """Idempotent; called by the bridge and by the send worker it starts."""
     global _applied
@@ -148,28 +144,26 @@ def apply():
     if not hasattr(os, 'killpg'):
         os.killpg = lambda pid, sig: os.kill(pid, signal.SIGTERM)
 
-    # Socket descriptors: anDrop uses os.read/os.write on them (fine on macOS).
-    # A socket handle is not a C runtime descriptor, so the original call fails
-    # with EBADF and the socket is used instead.
-    read, write = os.read, os.write
+    # anDrop uses POSIX fd operations on nc streams, including set_blocking
+    # before its first outgoing DFile batch header. Keep file and pipe calls native.
+    read, write, set_blocking = os.read, os.write, os.set_blocking
 
     def os_read(fd, size):
-        try:
-            return read(fd, size)
-        except OSError as error:
-            if error.errno != errno.EBADF:
-                raise
-            return _socket_read(fd, size)
+        if isinstance(fd, SocketHandle):
+            return fd.socket.recv(size)
+        return read(fd, size)
 
     def os_write(fd, data):
-        try:
-            return write(fd, data)
-        except OSError as error:
-            if error.errno != errno.EBADF:
-                raise
-            return _socket_write(fd, data)
+        if isinstance(fd, SocketHandle):
+            return fd.socket.send(data)
+        return write(fd, data)
 
-    os.read, os.write = os_read, os_write
+    def os_set_blocking(fd, blocking):
+        if isinstance(fd, SocketHandle):
+            return fd.socket.setblocking(blocking)
+        return set_blocking(fd, blocking)
+
+    os.read, os.write, os.set_blocking = os_read, os_write, os_set_blocking
 
     # anDrop fsyncs a received file through a read-only handle before hashing
     # it. Windows flushes only handles opened for writing (EBADF otherwise);
@@ -275,6 +269,9 @@ def patch_runtime(runtime_module):
     upstream = huawei_tcp.TCPListener
 
     class TCPListener(upstream):
+        def fileno(self):
+            return SocketHandle(self._connection or self._listener)
+
         def __init__(self, source):
             self._lock = upstream.__init__.__globals__['threading'].Lock()
             self._connection = None
