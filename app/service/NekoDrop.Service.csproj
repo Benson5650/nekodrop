@@ -19,5 +19,8 @@
     <!-- Align shared WindowsDesktop assemblies (ProtectedData, EventLog) with the client when sharing one runtime directory. -->
     <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.1" />
+    <!-- The client's CoreJ2K.Windows pulls System.Drawing.Common 10.0.12 (with
+         Microsoft.Win32.SystemEvents); the shared runtime folder needs the same copies. -->
+    <PackageReference Include="System.Drawing.Common" Version="10.0.12" />
   </ItemGroup>
 </Project>
