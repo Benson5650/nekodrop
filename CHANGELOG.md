@@ -6,6 +6,24 @@
 
 ---
 
+## v2.5.3 (Preview / 预览版)
+
+### 中文
+
+- **iPhone 设成「仅限联系人」时，电脑一直显示「正在寻找」却不说原因**（[#205](https://github.com/zheznanohana/nekodrop/issues/205)，感谢 @fxzxken 提供日志）：电脑其实找到了这台 iPhone，但它只告诉认识的设备自己的名字，所以不会出现在列表里。引擎知道原因，界面却没有显示。现在雷达下方会提示「附近有 Apple 设备只接收联系人的文件，请把它的隔空投送设为所有人（10 分钟）」。
+- **诊断报告没有完全隐藏用户名和设备名**（[#205](https://github.com/zheznanohana/nekodrop/issues/205)）：用户文件夹名带空格时只隐藏了一半，引擎日志里 JSON 格式的路径和 8.3 短文件名完全没隐藏；附近设备的名字（通常带主人名字）也照原样写进了报告。现在整个文件夹名、账户名和设备名都会替换掉。**以前贴过诊断报告的用户，如果介意，可以检查并删掉附件。**
+- **托盘图标可选彩色或单色（Windows 11 默认单色猫头）**（[#207](https://github.com/zheznanohana/nekodrop/issues/207)，感谢 @mhh996378373 建议）：和系统自带的托盘图标一样，任务栏是深色时为白色，浅色时为黑色，切换主题时自动跟着变。可以在 设置 → 常规 →「托盘图标」里选彩色或单色；默认 Windows 11 用单色、Windows 10 用彩色。
+
+### English
+
+- **With an iPhone set to Contacts Only, the PC kept "looking" and never said why** ([#205](https://github.com/zheznanohana/nekodrop/issues/205), thanks @fxzxken for the logs): the PC did find the iPhone, but it gives its name only to devices it knows, so it is never listed. The engine knew; the window did not say. The radar now asks to set that device's AirDrop to Everyone for 10 Minutes.
+- **The diagnostic report did not fully hide user and device names** ([#205](https://github.com/zheznanohana/nekodrop/issues/205)): a user folder with a space was hidden only up to the space, the JSON-escaped paths and 8.3 short names in the engine log not at all, and nearby devices' names (usually their owners') were written as they are. The whole folder name, the account name and device names are now replaced. **If you have posted a report before, you may want to check it and remove the attachment.**
+- **Tray icon in colour or one colour (Windows 11 defaults to a one-colour cat)** ([#207](https://github.com/zheznanohana/nekodrop/issues/207), thanks @mhh996378373 for the idea): like the system's own tray icons, white on a dark taskbar and black on a light one, following theme changes. Settings > General > Tray icon picks colour or one colour; by default Windows 11 gets the one-colour cat and Windows 10 the coloured icon.
+
+这些改动只在 CI 和本地自测中验证过，没有在真机上测试 / These changes have been checked in CI and local self-tests only, not on real hardware.
+
+---
+
 ## v2.5.2 (Preview / 预览版)
 
 ### 中文
