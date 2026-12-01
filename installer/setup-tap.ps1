@@ -9,12 +9,18 @@ $creatable = 'nekodrop', 'nekodrop-tap'
 function Get-TapGuids {
   $class = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}'
   $root = Get-Item -LiteralPath $class
-  foreach ($sub in $root.GetSubKeyNames() -match '^[0-9]{4}$') {
-    $key = Get-Item -LiteralPath (Join-Path $class $sub)
-    $id = [guid]::Empty
-    if ($key.GetValue('ComponentId') -eq 'tap0901' -and
-        [guid]::TryParse([string]$key.GetValue('NetCfgInstanceId'), [ref]$id)) { $id }
-  }
+  try {
+    foreach ($sub in $root.GetSubKeyNames() -match '^[0-9]{4}$') {
+      # PnP can remove a numbered entry between enumeration and lookup.
+      $key = $root.OpenSubKey($sub)
+      if (-not $key) { continue }
+      try {
+        $id = [guid]::Empty
+        if ($key.GetValue('ComponentId') -eq 'tap0901' -and
+            [guid]::TryParse([string]$key.GetValue('NetCfgInstanceId'), [ref]$id)) { $id }
+      } finally { $key.Dispose() }
+    }
+  } finally { $root.Dispose() }
 }
 
 function Test-Tap($adapter, $tapGuids) {
@@ -27,6 +33,21 @@ function Select-Tap($adapters, $tapGuids) {
     foreach ($a in $adapters) {
       if ($a.Name -eq $alias -and $a.Status -ne 'Not Present' -and (Test-Tap $a $tapGuids)) { return $a }
     }
+  }
+}
+
+function Get-TapSelection([bool]$upgrading) {
+  for ($attempt = 0; ; $attempt++) {
+    $known = @(Get-TapGuids)
+    $adapters = @(Get-NetAdapter -IncludeHidden)
+    $tap = Select-Tap $adapters $known
+    # During upgrades, PnP can expose the old alias and the driver identity at
+    # different times. Let the existing TAP settle before creating a fallback.
+    $occupied = $adapters.Name | Where-Object { $_ -in $aliases } | Select-Object -First 1
+    if ($tap -or $attempt -eq 10 -or (-not $upgrading -and -not $occupied)) {
+      return [pscustomobject]@{ Adapter = $tap; Adapters = $adapters }
+    }
+    Start-Sleep -Milliseconds 500
   }
 }
 
@@ -70,7 +91,22 @@ if ($SelfTest) {
   if ($owned.Count -ne 2 -or $owned -notcontains $canonical -or $owned -notcontains $alt) { throw 'wrong owned TAPs' }
   $legacy = @(Get-TapForRemoval $all $supported ([string]$backup.InterfaceGuid))
   if ($legacy.Count -ne 1 -or $legacy[0] -ne $canonical) { throw 'selected a reused or backup TAP for removal' }
-  'dedicated TAP selection and uninstall ownership self-test passed'
+
+  & {
+    $canonical.Status = 'Disconnected'
+    $probe = @{ DriverReady = $false }
+    function Get-TapGuids { if ($probe.DriverReady) { $supported } }
+    function Get-NetAdapter { param([switch]$IncludeHidden) $canonical }
+    function Start-Sleep {
+      param([int]$Milliseconds)
+      if ($probe.DriverReady -or $Milliseconds -ne 500) { throw 'unexpected TAP retry' }
+      $probe.DriverReady = $true
+    }
+    if ((Get-TapSelection $true).Adapter -ne $canonical -or -not $probe.DriverReady) {
+      throw 'created a fallback before the existing TAP driver was enumerated'
+    }
+  }
+  'dedicated TAP selection, upgrade retry and uninstall ownership self-test passed'
   return
 }
 
@@ -79,9 +115,9 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 
 $stateDir = Join-Path $env:ProgramData 'nekodrop'
 $marker = Join-Path $stateDir 'installer-created-tap.guid'
-$tapGuids = @(Get-TapGuids)
-$adapters = @(Get-NetAdapter -IncludeHidden)
 if ($Uninstall) {
+  $tapGuids = @(Get-TapGuids)
+  $adapters = @(Get-NetAdapter -IncludeHidden)
   $createdGuid = if (Test-Path -LiteralPath $marker -PathType Leaf) { ([string](Get-Content -Raw -LiteralPath $marker)).Trim() }
   foreach ($a in @(Get-TapForRemoval $adapters $tapGuids $createdGuid)) {
     & pnputil.exe /remove-device $a.PnPDeviceID | Out-Null
@@ -90,7 +126,9 @@ if ($Uninstall) {
   return
 }
 
-$tap = Select-Tap $adapters $tapGuids
+$selection = Get-TapSelection ([bool](Get-Service -Name NekoDropService -ErrorAction SilentlyContinue))
+$tap = $selection.Adapter
+$adapters = $selection.Adapters
 if (-not $tap) {
   $name = New-TapName $adapters
   $tapinstall = Join-Path $env:ProgramFiles 'TAP-Windows\bin\tapinstall.exe'
