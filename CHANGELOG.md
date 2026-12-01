@@ -1,22 +1,32 @@
 # Changelog / 更新日志
 
 > Release channels / 发布通道：
-> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v2.4.13`**（首个稳定基线为 `v0.1.22`）。
+> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v2.5.0`**（首个稳定基线为 `v0.1.22`）。
 > - **Hourly（每时预览版 / Pre-release）**：持续迭代的预览版（客户端默认也会收到；取消勾选「包括预览版」就只收稳定版）；GitHub Releases 仅滚动保留最新 4 个每时版 + 稳定版（最多 5 个 Release），历史 Git Tag 全部保留。
 
 ---
 
-## v2.4.13 (Stable / 稳定版)
+## v2.5.0 (Stable / 稳定版)
 
 ### 中文
 
-- 以 2.4.11 为基础的稳定版，MT7922 / AMD RZ616 支持保持不变
+- 修复电脑上没有厂商 Wi-Fi 驱动时网卡还不回 Windows、只提示「run give-card.ps1」的 bug：现在会去驱动库里找厂商驱动，真的没有就直接说明要装驱动
+- 修复 Windows 10 上「恢复 Windows Wi-Fi」和卸载找不到厂商驱动、删不掉 nekodrop 旧驱动的 bug
+- 新增 AMD RZ717（MediaTek MT7925，14C3:0717）支持（[#195](https://github.com/zheznanohana/nekodrop/issues/195)）
+- 诊断报告列出驱动库里这张网卡的厂商驱动
 - MT7922 因内存完整性启动失败时，日志里给出提示（[#192](https://github.com/zheznanohana/nekodrop/issues/192)）
+- 华为分享发送连不上对方时，日志写明原因（[#172](https://github.com/zheznanohana/nekodrop/issues/172)）
 
 ### English
 
-- Stable release based on 2.4.11; MT7922 / AMD RZ616 support unchanged
+- Fix the card not going back to Windows when the PC has no vendor Wi-Fi driver (it only said "run give-card.ps1"): the driver store is searched, and when there is no driver at all nekodrop says to install one
+- Fix "restore Windows Wi-Fi" and uninstall on Windows 10 not finding the vendor driver or removing nekodrop's old driver packages
+- Add AMD RZ717 (MediaTek MT7925, 14C3:0717) support ([#195](https://github.com/zheznanohana/nekodrop/issues/195))
+- The diagnostic report lists the card's vendor driver packages in the driver store
 - When MT7922 bring-up fails under Memory Integrity, the log says so ([#192](https://github.com/zheznanohana/nekodrop/issues/192))
+- When Huawei Share cannot connect to the receiver, the log says why ([#172](https://github.com/zheznanohana/nekodrop/issues/172))
+
+RZ717 和 Windows 10 驱动库部分没有在真机上测过 / RZ717 and the Windows 10 driver-store path are not yet run on real hardware.
 
 ---
 
