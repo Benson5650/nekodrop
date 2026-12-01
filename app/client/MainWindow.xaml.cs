@@ -44,7 +44,7 @@ public partial class MainWindow : Window
             A.Model.PropertyChanged -= OnModel;
             A.QuickModes.Changed -= RefreshQuickMode;
             Application.Current.Deactivated -= OnAppDeactivated;
-            A.WindowClosed();
+            if (!Releasing) A.WindowClosed();
         };
         FolderChanged();
         OnFiles(null, null);
@@ -262,6 +262,8 @@ public partial class MainWindow : Window
     void Close_Click(object sender, RoutedEventArgs e) => Shut();
 
     bool _dialog;
+    internal bool HasActiveDialog => _dialog;
+    internal bool Releasing;
 
     /// <summary>
     /// Another program took the focus: go away, except just after opening.
