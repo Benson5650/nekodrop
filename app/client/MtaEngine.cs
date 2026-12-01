@@ -58,6 +58,9 @@ public sealed class MtaEngine : IDisposable
     /* MTA v1 has no identity in its advertisement: one GATT read per address per
      * this long, not per advertisement (#221). */
     static readonly TimeSpan V1ProbeInterval = TimeSpan.FromMinutes(2);
+    /* A BLE connection steals time slices from advertising and AWDL, so only a phone
+     * that is close enough is worth connecting to. */
+    const short V1ProbeMinRssi = -75;
 
     public event Action<JsonObject>? Event;
     public event Action<string>? Log;
@@ -110,6 +113,8 @@ public sealed class MtaEngine : IDisposable
         public string Kind = "phone";
         public string LastEmittedModel = "";
         public DateTime LastSeen;
+        /// <summary>MTA v1 discovery only: no send path exists for these yet (#221).</summary>
+        public bool ReceiveOnly;
     }
 
     sealed class ReceiveSession
@@ -235,6 +240,12 @@ public sealed class MtaEngine : IDisposable
             Emit(new JsonObject { ["event"] = "send", ["id"] = id, ["state"] = "failed", ["reason"] = "peer_gone" });
             return;
         }
+        if (peer.ReceiveOnly)
+        {
+            Say($"send {id} refused: {peer.Name} is an MTA v1 device, which cannot receive yet");
+            Emit(new JsonObject { ["event"] = "send", ["id"] = id, ["state"] = "failed", ["reason"] = "mta_v1_receive_only" });
+            return;
+        }
         Say($"send {id} -> {peer.Name} (ble={peer.Address:x12}, files={files.Count})");
         var cts = new CancellationTokenSource();
         _activeCancels[id] = cts;
@@ -334,7 +345,7 @@ public sealed class MtaEngine : IDisposable
             if (e.Advertisement.ServiceUuids.Any(u => u == UuidAdv3331))
             {
                 TouchV1Peer(e.BluetoothAddress);
-                _ = Task.Run(() => ProbeV1Async(e.BluetoothAddress));
+                _ = Task.Run(() => ProbeV1Async(e.BluetoothAddress, e.RawSignalStrengthInDBm, e.Advertisement.LocalName));
             }
 
             foreach (var sec in e.Advertisement.GetSectionsByType(0x16))
@@ -436,41 +447,72 @@ public sealed class MtaEngine : IDisposable
     /// MTA v1 (#221). Its advertisement names only service 3331; the identity lives
     /// behind a GATT read (characteristic 0x9954, JSON with a "mac"), so a v1 phone
     /// never shows up from advertisements alone. Probe one address at a time and add
-    /// it to the radar like a v2 peer.
+    /// it to the radar like a v2 peer, marked receive-only: there is no v1 send path.
     /// </summary>
-    async Task ProbeV1Async(ulong address)
+    async Task ProbeV1Async(ulong address, short rssi, string? localName)
     {
+        if (rssi < V1ProbeMinRssi) return;
         var now = DateTime.UtcNow;
-        if (_v1Tried.TryGetValue(address, out var at) && now - at < V1ProbeInterval) return;
-        _v1Tried[address] = now;
+        // One probe per address per V1ProbeInterval, and exactly one caller wins when
+        // several advertisements of the same phone arrive at once.
+        if (!_v1Tried.TryAdd(address, now))
+        {
+            if (!_v1Tried.TryGetValue(address, out var at) || now - at < V1ProbeInterval) return;
+            if (!_v1Tried.TryUpdate(address, now, at)) return;
+        }
+        var id = address.ToString("x12");
         try
         {
             using var dev = await BluetoothLEDevice.FromBluetoothAddressAsync(address);
-            if (dev is null) return;
+            if (dev is null) { Say($"v1 probe {id}: no device"); return; }
             var svc = await dev.GetGattServicesForUuidAsync(UuidSvcV1, BluetoothCacheMode.Uncached);
-            if (svc.Status != GattCommunicationStatus.Success || svc.Services.Count == 0) return;
+            if (svc.Status != GattCommunicationStatus.Success || svc.Services.Count == 0)
+            {
+                Say($"v1 probe {id}: service 0x9955 not found ({svc.Status})");
+                return;
+            }
             var chr = await svc.Services[0].GetCharacteristicsForUuidAsync(UuidChrV1Status, BluetoothCacheMode.Uncached);
-            if (chr.Status != GattCommunicationStatus.Success || chr.Characteristics.Count == 0) return;
+            if (chr.Status != GattCommunicationStatus.Success || chr.Characteristics.Count == 0)
+            {
+                Say($"v1 probe {id}: characteristic 0x9954 not found ({chr.Status})");
+                return;
+            }
             var read = await chr.Characteristics[0].ReadValueAsync(BluetoothCacheMode.Uncached);
-            if (read.Status != GattCommunicationStatus.Success || read.Value is null) return;
-            if (JsonNode.Parse(Encoding.UTF8.GetString(FromBuf(read.Value))) is not JsonObject info) return;
+            if (read.Status != GattCommunicationStatus.Success || read.Value is null)
+            {
+                Say($"v1 probe {id}: status read failed ({read.Status})");
+                return;
+            }
+            if (JsonNode.Parse(Encoding.UTF8.GetString(FromBuf(read.Value))) is not JsonObject info)
+            {
+                Say($"v1 probe {id}: status is not a JSON object");
+                return;
+            }
             string mac = info["mac"]?.GetValue<string>() ?? "";
             string key = new string(mac.Where(Uri.IsHexDigit).ToArray()).ToLowerInvariant();
-            if (key.Length < 12) return;
+            if (key.Length < 12) { Say($"v1 probe {id}: no mac in the status"); return; }
             string peerId = PeerPrefix + "v1:" + key;
-            string name = string.IsNullOrWhiteSpace(dev.Name) ? "Android" : dev.Name;
+            // The scan response's LocalName is what the phone calls itself; dev.Name is
+            // the fallback and "Android" the last resort.
+            string name = !string.IsNullOrWhiteSpace(localName) ? localName
+                        : !string.IsNullOrWhiteSpace(dev.Name) ? dev.Name : "Android";
             bool changed = false;
             var peer = _peers.AddOrUpdate(
                 peerId,
-                _ => new MtaPeer { Id = peerId, Address = address, Name = name, Brand = "MTA v1", Kind = "phone", LastSeen = now },
+                _ => new MtaPeer
+                {
+                    Id = peerId, Address = address, Name = name, Brand = "MTA v1", Kind = "phone",
+                    ReceiveOnly = true, LastSeen = now,
+                },
                 (_, existing) =>
                 {
                     existing.Address = address;
+                    existing.ReceiveOnly = true;
                     if (existing.Name != name) { existing.Name = name; changed = true; }
                     existing.LastSeen = now;
                     return existing;
                 });
-            var modelTag = BuildModelLabel(peer.Brand, peer.Kind);
+            string modelTag = BuildModelLabel(peer.Brand, peer.Kind) + " · " + L.T("mta.v1Only");
             if (changed || peer.LastEmittedModel != modelTag)
             {
                 peer.LastEmittedModel = modelTag;
@@ -483,9 +525,9 @@ public sealed class MtaEngine : IDisposable
                     ["protocol"] = "mta1",
                 });
             }
-            Say($"v1 peer {peer.Name} ({key})");
+            Say($"v1 peer {peer.Name} ({key}), {mac}");
         }
-        catch (Exception) { }
+        catch (Exception e) { Say($"v1 probe {id}: {e.GetType().Name}: {e.Message}"); }
     }
 
     /// <summary>Keeps a v1 peer alive while its advertisement keeps arriving.</summary>

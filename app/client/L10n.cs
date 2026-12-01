@@ -554,6 +554,7 @@ public static class L
         ["qs.ask"] = ("{0} 想通过 Quick Share 发送文件", "{0} wants to send files via Quick Share"),
         ["tray.mtaRelaySub"] = ("苹果 ⇄ 安卓自动转发", "Auto-relay Apple ⇄ Android"),
         ["mta.tag"] = ("互传联盟", "Android Share"),
+        ["mta.v1Only"] = ("仅接收", "Receive only"),
         ["mta.on"] = ("启用互传联盟（安卓同局域网双向快传）", "Enable Android Share (same-LAN bidirectional)"),
         ["mta.onHint"] = ("纯用户态蓝牙发现 + 局域网直传，无需额外驱动。已实测 OPPO / 一加 / 真我双向互传；请确保手机与电脑处于同一 Wi-Fi 局域网。",
                           "Pure user-mode BLE discovery + LAN transfer with zero kernel drivers. Verified bidirectional on OPPO / OnePlus / realme on the same Wi-Fi LAN."),
