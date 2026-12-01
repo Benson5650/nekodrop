@@ -796,4 +796,24 @@ inline bool ba_tx_stalled_as_singles(uint64_t frames, uint64_t notifs, uint64_t 
   return notifs == 0 && frames >= kBaTxNoBaFallbackFrames && singles >= kBaTxNoBaFallbackSingles;
 }
 
+/* MT7925 Connac3 freezes a peer's AC queue when it receives an 802.11 frame
+ * with FC.PM=1 (such as Apple's Control BlockAck 0x1094 before a slot hop).
+ * Flush promptly even with low inflight (1..15 frames during TCP slow-start or
+ * RTO backoff) so a frozen WCID never black-holes retransmissions (#193). */
+constexpr uint64_t kWcidStallFlushPmUS = 120000;
+constexpr uint64_t kWcidStallFlushHeavyUS = 350000;
+constexpr uint64_t kWcidStallFlushLowUS = 500000;
+constexpr uint64_t kWcidPmRecentUS = 1000000;
+
+inline uint64_t wcid_stall_flush_threshold_us(size_t wcid_inflight, bool queue_empty,
+                                              uint64_t now_us, uint64_t last_peer_pm_us) {
+  if (wcid_inflight == 0) return 0;
+  if (last_peer_pm_us != 0 && now_us >= last_peer_pm_us &&
+      now_us - last_peer_pm_us < kWcidPmRecentUS) {
+    return kWcidStallFlushPmUS;
+  }
+  const bool heavy = !queue_empty || wcid_inflight >= 16u;
+  return heavy ? kWcidStallFlushHeavyUS : kWcidStallFlushLowUS;
+}
+
 } // namespace awdl

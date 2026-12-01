@@ -517,6 +517,7 @@ public:
           if (mt7925 && _sta) {
             _unicast_stall_since_us = 0;
             _unicast_ba_reset_done = false;
+            _wcid_consecutive_stalls = 0;
             _aw = {};
             _last_awdl_data_us = 0;
             _rx_reorder.clear();
@@ -665,7 +666,10 @@ public:
       } else {
         SwitchToThread();
       }
-      if (Clock::now() - last_peer_maint > std::chrono::milliseconds(250)) {
+      const auto maint_interval = (mt7925 && !_inflight_wcid.empty())
+                                      ? std::chrono::milliseconds(50)
+                                      : std::chrono::milliseconds(250);
+      if (Clock::now() - last_peer_maint > maint_interval) {
         if (!station_only()) maintain_peers(now_us(), data.empty());
         last_peer_maint = Clock::now();
       }
@@ -1296,7 +1300,7 @@ private:
       const auto life = (closing_tcp || unestablished_probe) ? std::chrono::milliseconds(180) : kPeerRetryLifetime;
       const unsigned tries = (closing_tcp || unestablished_probe) ? 4u : kPeerRetryAttempts;
       _retry_candidates.emplace(static_cast<unsigned>(token),
-          RetryFrame{{f, f + len}, Clock::now() + life, {}, {}, sched, tries});
+          RetryFrame{{f, f + len}, Clock::now() + life, {}, {}, sched, tries, 0, ++_retry_enqueue_seq});
     }
     trace_tx(static_cast<unsigned>(token), f, len, unicast_data);
     (void)ours;
@@ -1308,27 +1312,37 @@ private:
     auto it = _inflight.find(token);
     const bool unicast_data = it != _inflight.end() && it->second;
     if (it != _inflight.end()) _inflight.erase(it);
-    _inflight_wcid.erase(token);
+    const bool was_wcid = _inflight_wcid.erase(token) > 0;
+    const bool flushed_wcid = _flushing_stalled_wcid && was_wcid;
+    if (was_wcid && !flushed_wcid) ++_wcid_tx_done;
     if (_dev.is_mt7925() && unicast_data && _mt7925_unicast_inflight > 0) --_mt7925_unicast_inflight;
-    acked ? _tx_acked++ : _tx_failed++;
+    const bool effective_acked = flushed_wcid ? false : acked;
+    effective_acked ? _tx_acked++ : _tx_failed++;
     if (_trace_tokens.erase(token))
-      say("awdl-tcp TX complete token=%u acked=%u tries=%u", token, acked ? 1u : 0u, tries);
+      say("awdl-tcp TX complete token=%u acked=%u tries=%u%s", token, acked ? 1u : 0u, tries,
+          flushed_wcid ? " (wcid-flushed)" : "");
     const bool was_retry = _retry_tokens.erase(token) > 0;
-    if (was_retry && acked) ++_window_retry_acked;
-    if (auto candidate = _retry_candidates.extract(token); candidate && !acked &&
+    if (was_retry && effective_acked) ++_window_retry_acked;
+    if (auto candidate = _retry_candidates.extract(token); candidate && !effective_acked &&
         candidate.mapped().attempts_left &&
-        Clock::now() < candidate.mapped().expires && _window_retry_queue.size() < kMaxWindowRetryQueue) {
+        Clock::now() < candidate.mapped().expires) {
       if (_tcp_acks.is_outbound_acked(candidate.mapped().bytes.data(), candidate.mapped().bytes.size()))
         ++_zombie_purged;
-      else if (was_retry)
-        _window_retry_queue.push_front(std::move(candidate.mapped()));
-      else
-        _window_retry_queue.push_back(std::move(candidate.mapped()));
+      else if (flushed_wcid) {
+        candidate.mapped().retry_after = {};
+        candidate.mapped().awake_until = {};
+        _flushed_requeue.push_back(std::move(candidate.mapped()));
+      } else if (_window_retry_queue.size() < kMaxWindowRetryQueue) {
+        if (was_retry)
+          _window_retry_queue.push_front(std::move(candidate.mapped()));
+        else
+          _window_retry_queue.push_back(std::move(candidate.mapped()));
+      }
     }
     const bool ladder_sample = _ladder_tokens.erase(token) > 0;
     if (unicast_data) {
-      acked ? _unicast_acked++ : _unicast_failed++;
-      if (!_dev.is_mt7925() || ladder_sample) _ladder.result(acked);
+      effective_acked ? _unicast_acked++ : _unicast_failed++;
+      if (!_dev.is_mt7925() || ladder_sample) _ladder.result(effective_acked);
     }
   }
 
@@ -1346,17 +1360,20 @@ private:
     awdl::PeerTxWindow schedule;
     unsigned attempts_left;
     uint8_t sta_wcid = 0;
+    uint64_t enqueue_order = 0;
   };
 
   void clear_retry_frames() {
     _retry_candidates.clear();
     _retry_tokens.clear();
     _window_retry_queue.clear();
+    _flushed_requeue.clear();
     _peer_windows.clear();
     _last_active_peer = {};
     _master_sync = {};
     _hold_since = {};
     _hold_off_until = {};
+    _last_peer_pm_us = 0;
     _tcp_acks.clear();
   }
 
@@ -1402,8 +1419,12 @@ private:
                                ? (kPeerRetryAttempts - ready->attempts_left)
                                : 0u;
     int id = -1;
-    if (ready->sta_wcid != 0 && tried < 8 && (fc_of(frame.data()) & 0x80u)) {
+    uint8_t used_wcid = 0;
+    const Peer *peer = frame.size() >= 10 ? find_peer_const(frame.data() + 4) : nullptr;
+    if (ready->sta_wcid != 0 && tried < 8 && (fc_of(frame.data()) & 0x80u) &&
+        peer && peer->sta_ok && peer->wcid == ready->sta_wcid && !peer->tx_ba) {
       id = _dev.transmit_sta(frame.data(), frame.size(), ready->sta_wcid, 0, false, 6u);
+      used_wcid = ready->sta_wcid;
     } else {
       const uint16_t retry_rate = (frame.size() < 800 || tried >= 10)
                                       ? Mt7902::tx_rate_ofdm(6)
@@ -1415,6 +1436,7 @@ private:
     if (id < 0) return 0;
     const auto token = static_cast<unsigned>(id);
     _inflight[token] = true;
+    if (used_wcid != 0) _inflight_wcid[token] = used_wcid;
     ++_mt7925_unicast_inflight;
     trace_tx(token, frame.data(), frame.size(), true);
     _retry_tokens.insert(token);
@@ -1491,6 +1513,10 @@ private:
       }
     }
     const bool to_us = _own_set && std::memcmp(f.data + 4, _own.data(), 6) == 0;
+    if (_dev.is_mt7925() && f.len >= 16 && (f.data[1] & 0x10u) != 0 &&
+        find_peer_const(f.data + 10) != nullptr) {
+      _last_peer_pm_us = now_us();
+    }
     if (_dev.is_mt7925() && to_us && is_data(fc) && f.len >= 24 && f.channel == _dev.channel() &&
         std::memcmp(f.data + 16, kAwdlBssid, 6) == 0) {
       const bool pm = (f.data[1] & 0x10) != 0;
@@ -1629,7 +1655,8 @@ private:
     bool sta_ok = false;
     bool ba_fallback = false;
     Mt7902::PeerCaps caps;
-    uint16_t seq = 0; /* TID 0 sequence number, last used */
+    uint16_t seq = 0;     /* TID 0 sequence number, last used */
+    uint16_t ack_seq = 0; /* TID 6 sequence number for pure TCP ACKs */
     uint64_t data = 0, bulk_frames = 0, rx_bulk = 0;
     uint64_t last_tx_ba_us = 0, tx_ba_agreed_us = 0, last_active_us = 0;
     bool tx_ba = false, addba_pending = false;
@@ -1705,18 +1732,20 @@ private:
     const uint16_t fc = fc_of(f);
     const size_t hdr = 24;
     if ((fc & 0x0300) || len > 3800) return send_frame(f, len, true); /* 4-address or oversized */
-    /* QoS data, TID 0: A-MPDUs carry QoS data only. */
+    /* QoS data: TID 0 for bulk/BA traffic, TID 6 for pure TCP ACKs so they
+     * never punch non-BA sequence holes in an active TID 0 A-MPDU session. */
+    const uint8_t tid = (_dev.is_mt7925() && pure_ack) ? 6u : 0u;
     _qos.assign(f, f + hdr);
     _qos[0] = static_cast<uint8_t>(_qos[0] | 0x80);
     if (fc & 0x80) {
       _qos.insert(_qos.end(), f + hdr, f + len);
-      _qos[hdr] = static_cast<uint8_t>(_qos[hdr] & 0xf0); /* TID 0, normal ack */
+      _qos[hdr] = static_cast<uint8_t>((_qos[hdr] & 0xf0) | tid); /* normal ack */
     } else {
-      _qos.push_back(0);
+      _qos.push_back(tid);
       _qos.push_back(0);
       _qos.insert(_qos.end(), f + hdr, f + len);
     }
-    const uint16_t seq = static_cast<uint16_t>((p.seq + 1) & 0xfff);
+    const uint16_t seq = static_cast<uint16_t>(((tid == 6u ? p.ack_seq : p.seq) + 1) & 0xfff);
     _qos[22] = static_cast<uint8_t>(seq << 4);
     _qos[23] = static_cast<uint8_t>(seq >> 4);
     bool closing_tcp = false;
@@ -1744,7 +1773,8 @@ private:
       _tx_refused++;
       return true;
     }
-    p.seq = seq;
+    if (tid == 6u) p.ack_seq = seq;
+    else p.seq = seq;
     const uint64_t t_now = now_us();
     p.last_active_us = t_now;
     if (!pure_ack) {
@@ -1765,7 +1795,7 @@ private:
         const auto life = closing_tcp ? std::chrono::milliseconds(180) : kPeerRetryLifetime;
         const unsigned tries = closing_tcp ? 4u : kPeerRetryAttempts;
         _retry_candidates.emplace(
-            tok, RetryFrame{_qos, Clock::now() + life, {}, {}, sched, tries, p.wcid});
+            tok, RetryFrame{_qos, Clock::now() + life, {}, {}, sched, tries, p.wcid, ++_retry_enqueue_seq});
       }
       trace_tx(tok, _qos.data(), _qos.size(), true);
     } else {
@@ -1799,7 +1829,7 @@ private:
       send_frame(r, sizeof(r), true);
       return;
     }
-    if (p.tx_ba || p.ba_fallback || p.bulk_frames < 8u || p.addba_tries >= 8)
+    if (p.tx_ba || p.ba_fallback || p.bulk_frames < 8u || p.addba_tries >= 8 || !_window_retry_queue.empty())
       return;
     const auto now = Clock::now();
     if (p.addba_pending && now - p.addba_at < std::chrono::milliseconds(200)) return;
@@ -1862,12 +1892,36 @@ private:
   void recover_stalled_peers() {
     for (Peer &p : _peers) {
       if (p.tx_ba) end_peer_tx_ba(p, "tx-stall");
+    }
+    _dev.flush_tx();
+    _flushing_stalled_wcid = true;
+    _flushed_requeue.clear();
+    for (Peer &p : _peers) {
       if (p.sta_ok) {
         _dev.sta_remove(p.wcid, p.addr.data());
         p.sta_ok = false;
       }
     }
-    _dev.poll();
+    const auto drain_deadline = Clock::now() + std::chrono::milliseconds(20);
+    do {
+      _dev.poll();
+      if (_inflight_wcid.empty()) break;
+      Sleep(1);
+    } while (Clock::now() < drain_deadline);
+    _flushing_stalled_wcid = false;
+    unsigned requeued = 0;
+    if (!_flushed_requeue.empty()) {
+      std::sort(_flushed_requeue.begin(), _flushed_requeue.end(),
+                [](const RetryFrame &a, const RetryFrame &b) { return a.enqueue_order < b.enqueue_order; });
+      for (auto it = _flushed_requeue.rbegin(); it != _flushed_requeue.rend(); ++it) {
+        if (_window_retry_queue.size() < kMaxWindowRetryQueue &&
+            !_tcp_acks.is_outbound_acked(it->bytes.data(), it->bytes.size())) {
+          _window_retry_queue.push_front(std::move(*it));
+          ++requeued;
+        }
+      }
+      _flushed_requeue.clear();
+    }
     for (Peer &p : _peers) {
       p.tx_ba = false;
       p.addba_pending = false;
@@ -1875,33 +1929,52 @@ private:
       p.bulk_frames = 0;
       p.sta_ok = _dev.sta_add(p.wcid, p.addr.data(), p.caps);
     }
-    say("reset stalled WCID TX queues (inflight=%u, free=%u)",
-        _mt7925_unicast_inflight, _dev.tx_slots_free());
+    say("reset stalled WCID TX queues (inflight=%zu/%u, requeued=%u, free=%u)",
+        _inflight_wcid.size(), _mt7925_unicast_inflight, requeued, _dev.tx_slots_free());
   }
 
   void maintain_peers(uint64_t t, bool queue_empty) {
     if (!_dev.is_mt7925()) return;
     {
-      const uint64_t done_now = _unicast_acked + _unicast_failed;
-      const bool blocked =
-          _mt7925_unicast_inflight > 0 && (!queue_empty || _mt7925_unicast_inflight >= 16u);
-      if (!blocked || done_now != _last_unicast_done) {
-        _last_unicast_done = done_now;
+      const bool wcid_inflight = !_inflight_wcid.empty();
+      const bool heavy = !queue_empty || _inflight_wcid.size() >= 16u;
+      if (!wcid_inflight || _wcid_tx_done != _last_wcid_done) {
+        if (_wcid_tx_done != _last_wcid_done) _wcid_consecutive_stalls = 0;
+        _last_wcid_done = _wcid_tx_done;
         _unicast_stall_since_us = 0;
         _unicast_ba_reset_done = false;
       } else if (!_unicast_stall_since_us) {
         _unicast_stall_since_us = t;
-      } else if (!_unicast_ba_reset_done && t - _unicast_stall_since_us >= 350000ull) {
-        _unicast_ba_reset_done = true;
-        say("TX BA queue stalled (%u inflight, %s); flushing WCID",
-            _mt7925_unicast_inflight, _dev.tx_ring_state().c_str());
-        recover_stalled_peers();
-      } else if (t - _unicast_stall_since_us >= 2500000ull && !g_card_dead) {
-        say("TX unicast queue wedged (%u inflight for 2.5 s, %s); restarting radio",
-            _mt7925_unicast_inflight, _dev.tx_ring_state().c_str());
-        g_card_dead = true;
-        g_stop = true;
-        return;
+      } else {
+        const uint64_t flush_us =
+            awdl::wcid_stall_flush_threshold_us(_inflight_wcid.size(), queue_empty, t, _last_peer_pm_us);
+        if (!_unicast_ba_reset_done && flush_us > 0 && t - _unicast_stall_since_us >= flush_us) {
+          _unicast_ba_reset_done = true;
+          const bool pm_recent = flush_us == awdl::kWcidStallFlushPmUS;
+          say("TX BA queue stalled (%zu wcid / %u inflight%s, %s); flushing WCID",
+              _inflight_wcid.size(), _mt7925_unicast_inflight, pm_recent ? ", peer PM" : "",
+              _dev.tx_ring_state().c_str());
+          recover_stalled_peers();
+          if (_inflight_wcid.empty()) {
+            _last_wcid_done = _wcid_tx_done;
+            _unicast_stall_since_us = 0;
+            _unicast_ba_reset_done = false;
+            ++_wcid_consecutive_stalls;
+            if (heavy && _wcid_consecutive_stalls >= 8u && !g_card_dead) {
+              say("TX WCID stalled %u times in a row with no completions (%s); restarting radio",
+                  _wcid_consecutive_stalls, _dev.tx_ring_state().c_str());
+              g_card_dead = true;
+              g_stop = true;
+              return;
+            }
+          }
+        } else if (t - _unicast_stall_since_us >= 2500000ull && (heavy || _dev.tx_slots_free() < 64u) && !g_card_dead) {
+          say("TX unicast queue wedged (%zu wcid / %u inflight for 2.5 s, %s); restarting radio",
+              _inflight_wcid.size(), _mt7925_unicast_inflight, _dev.tx_ring_state().c_str());
+          g_card_dead = true;
+          g_stop = true;
+          return;
+        }
       }
     }
     for (Peer &p : _peers) {
@@ -1911,7 +1984,7 @@ private:
         end_peer_tx_ba(p, "idle");
       }
     }
-    if (_mt7925_unicast_inflight == 0 && queue_empty && _window_retry_queue.empty()) {
+    if (_mt7925_unicast_inflight == 0 && _inflight_wcid.empty() && queue_empty && _window_retry_queue.empty()) {
       for (auto it = _peers.begin(); it != _peers.end();) {
         if (!it->tx_ba && it->last_active_us && t - it->last_active_us >= 45000000ull) {
           for (uint8_t tid = 0; tid < 8; ++tid) {
@@ -1972,7 +2045,8 @@ private:
       const uint16_t params = static_cast<uint16_t>(f.data[29] | f.data[30] << 8);
       uint16_t win = static_cast<uint16_t>(params >> 6);
       if (!win || win > 64) win = 64;
-      if (status == 0 && _dev.sta_ba(p->wcid, from, 0, p->addba_ssn, win, true, true)) {
+      const uint16_t live_ssn = _dev.is_mt7925() ? static_cast<uint16_t>((p->seq + 1) & 0xfff) : p->addba_ssn;
+      if (status == 0 && _dev.sta_ba(p->wcid, from, 0, live_ssn, win, true, true)) {
         p->tx_ba = true;
         p->tx_ba_agreed_us = p->last_tx_ba_us = p->last_active_us = now_us();
         _tx_ba_sessions++;
@@ -2083,8 +2157,11 @@ private:
   awdl::TcpAckTracker _tcp_acks;
   mtk::RxBaReorder _rx_reorder;
   Clock::time_point _hold_since{}, _hold_off_until{}, _last_busy_at{};
-  uint64_t _unicast_acked = 0, _unicast_failed = 0, _last_unicast_done = 0, _unicast_stall_since_us = 0;
-  bool _unicast_ba_reset_done = false;
+  uint64_t _unicast_acked = 0, _unicast_failed = 0, _wcid_tx_done = 0, _last_wcid_done = 0, _unicast_stall_since_us = 0;
+  bool _unicast_ba_reset_done = false, _flushing_stalled_wcid = false;
+  unsigned _wcid_consecutive_stalls = 0;
+  uint64_t _retry_enqueue_seq = 0, _last_peer_pm_us = 0;
+  std::vector<RetryFrame> _flushed_requeue;
   uint64_t _window_retries = 0, _window_retry_acked = 0, _zombie_purged = 0, _retry_expired = 0, _window_holds = 0;
 };
 
