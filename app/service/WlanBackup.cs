@@ -159,7 +159,14 @@ public static class WlanBackup
 
     internal static bool NativeInterfacePresent(string instanceId)
     {
-        if (Card.NetworkInterfaceId(instanceId) is not Guid guid || !Open(out var handle)) return false;
+        Guid? id;
+        try { id = Card.NetworkInterfaceId(instanceId); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // PnP can remove the driver's registry key while the device restarts.
+            return false;
+        }
+        if (id is not Guid guid || !Open(out var handle)) return false;
         try { return Interfaces(handle).Contains(guid); }
         finally { WlanCloseHandle(handle, IntPtr.Zero); }
     }

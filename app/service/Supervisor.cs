@@ -59,8 +59,11 @@ public sealed class Supervisor : IDisposable
     string? _noVendorDriverSaid;
     Card.Info? _takenCard;
     /// <summary>The give-back task restores Windows' profiles and may retry through PnP.</summary>
-    Task<bool>? _wifiReconnect;
-    int _wifiReconnectEpoch = -1;
+    sealed record WifiReconnect(int Epoch, string InstanceId, Task<bool> Completion, bool PresentOnRecheck = false)
+    {
+        public bool Confirmed => PresentOnRecheck || (Completion.IsCompletedSuccessfully && Completion.Result);
+    }
+    WifiReconnect? _wifiReconnect;
     /// <summary>Invalidates a give-back task when a new start/stop begins.</summary>
     int _wifiEpoch;
     /// <summary>Cancels a give-back task's DHCP/connect wait when the card changes hands.</summary>
@@ -654,8 +657,7 @@ public sealed class Supervisor : IDisposable
             {
                 var recovering = _stoppingEpoch == _wifiEpoch ||
                     (!_wanted && State == RadioState.Error && !_vendorDriverReturned) ||
-                    (_wifiReconnectEpoch == _wifiEpoch && _wifiReconnect is { } reconnect &&
-                     (!reconnect.IsCompletedSuccessfully || !reconnect.Result));
+                    (_wifiReconnect is { } reconnect && reconnect.Epoch == _wifiEpoch && !reconnect.Confirmed);
                 if (!_passiveWake.Observe(Stopwatch.GetTimestamp(), recovering)) return;
             }
             // A passive advertisement can request a radio session. Repeated
@@ -833,7 +835,7 @@ public sealed class Supervisor : IDisposable
     void WaitForWifiReconnect(string why)
     {
         Task? task;
-        lock (_lock) task = _wifiReconnect;
+        lock (_lock) task = _wifiReconnect?.Completion;
         if (task is null || task.IsCompleted) return;
         Say($"Wi-Fi: waiting for the previous reconnect before {why}");
         try
@@ -1697,7 +1699,11 @@ public sealed class Supervisor : IDisposable
             // so Wi-Fi and AirDrop stayed dead after waking: start the radio again.
             var slept = DateTime.UtcNow - lastRound > TimeSpan.FromSeconds(30);
             lastRound = DateTime.UtcNow;
-            if (!_wanted) continue;
+            if (!_wanted)
+            {
+                RecheckReturnedWifi(WlanBackup.NativeInterfacePresent);
+                continue;
+            }
             bool retained;
             lock (_lock)
             {
@@ -1831,6 +1837,29 @@ public sealed class Supervisor : IDisposable
                 try { await ProbeGateway(); } catch (Exception e) { Say("gateway probe: " + e.Message); }
             }
         }
+    }
+
+    void RecheckReturnedWifi(Func<string, bool> interfacePresent)
+    {
+        WifiReconnect reconnect;
+        lock (_lock)
+        {
+            if (_cts.IsCancellationRequested || _wanted || _stoppingEpoch == _wifiEpoch ||
+                _wifiReconnect is not { } pending || pending.Epoch != _wifiEpoch ||
+                !pending.Completion.IsCompleted || pending.Confirmed) return;
+            reconnect = pending;
+        }
+
+        // The OEM driver may finish enumerating after the reconnect task returned.
+        // Probe without the state lock; a manual wake may start a newer generation.
+        if (!interfacePresent(reconnect.InstanceId)) return;
+        lock (_lock)
+        {
+            if (_cts.IsCancellationRequested || _wanted || reconnect.Epoch != _wifiEpoch ||
+                !ReferenceEquals(_wifiReconnect, reconnect)) return;
+            _wifiReconnect = reconnect with { PresentOnRecheck = true };
+        }
+        Say("Wi-Fi: Windows WLAN interface appeared after the reconnect attempt");
     }
 
     /* ----------------------------------------------------------- gateway probe */
@@ -2578,13 +2607,12 @@ public sealed class Supervisor : IDisposable
             if (token.IsCancellationRequested) return false;
             var nativePresent = WlanBackup.NativeInterfacePresent(instanceId);
             if (token.IsCancellationRequested) return false;
-            if (!nativePresent) Say("Wi-Fi: Windows WLAN interface did not reappear. Automatic AirDrop wake is paused for this hand-back.");
+            if (!nativePresent) Say("Wi-Fi: waiting for Windows to enumerate the WLAN interface before automatic AirDrop wake");
             return nativePresent;
         });
         lock (_lock)
         {
-            _wifiReconnect = task;
-            _wifiReconnectEpoch = epoch;
+            _wifiReconnect = new(epoch, instanceId, task);
         }
     }
 
