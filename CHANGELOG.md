@@ -6,10 +6,27 @@
 
 ---
 
-## Unreleased / 未发布
+## v2.5.5 (Preview / 预览版)
 
-- Intel AX201 SoF/HR2（`7AF0:00748086`）：按完整子系统 ID 识别用户态网卡，修正固件 v2 的 LTR 延迟字段并新增发送队列诊断。电脑走有线、[手动启用 149 / 20 MHz](docs/AX201-SOF.md#channel-149-20-mhz) 后，双向各完成一次大文件传输；默认 149 / 80 MHz 停发。
-- Intel AX201 SoF/HR2: match the full subsystem ID in user mode, correct the v2 LTR delay field, and add TX ring diagnostics. With the PC on Ethernet and [20 MHz enabled manually on channel 149](docs/AX201-SOF.md#channel-149-20-mhz), one large transfer each way succeeded; TX stalled at the default 80 MHz on 149.
+### 中文
+
+- **华为分享：平板点了接受后马上显示"对方取消发送"**（[#172](https://github.com/zheznanohana/nekodrop/issues/172)，感谢 @XKaiZzzz 复测）：电脑同时有多块网卡（比如有线 + Wi-Fi）时，华为分享告诉平板的本机地址和实际连接用的地址可能不一样，平板接受后一校验就断开。现在发送用的三条连接都固定从告诉平板的那个地址发出；万一还是中断，`engine.log` 里会记下停在哪一步（`huawei: send stopped: ...`），方便继续排查（[#228](https://github.com/zheznanohana/nekodrop/pull/228)，感谢 @Futaoj）。
+- **向 iPhone 发送时偶尔立刻失败、手机上没有任何弹窗**（[#193](https://github.com/zheznanohana/nekodrop/issues/193)）：iPhone 刚被蓝牙唤醒的一两秒里，会先接受连接又马上断开。以前这一下就直接判定失败，现在在对方点接受之前遇到这种断开会自动重试（最多 3 次，仍在原来的 12 秒窗口内），已经开始传输后的断开不会重试（[#229](https://github.com/zheznanohana/nekodrop/pull/229)，感谢 @Benson5650）。
+- **按需模式下网卡迟迟不还给 Windows**（[#212](https://github.com/zheznanohana/nekodrop/pull/212)，感谢 @LiGonghao3）：附近有设备一直在发蓝牙广播时，每次广播都会把"空闲计时"清零，网卡就一直不归还。现在广播只负责叫醒，不再续命；归还后如果广播一直不停，最多压 2 分钟就允许再次唤醒；Windows 的 Wi-Fi 接口晚出现时也会复查。对所有网卡的按需模式生效。
+- **Intel AX201 SoF/HR2（`7AF0`，子系统 `00748086`）**（[#230](https://github.com/zheznanohana/nekodrop/pull/230)，感谢 @ZyphrZero）：按完整子系统 ID 识别这款网卡，修正它的固件 LTR 延迟字段，并在发送队列满时多记一行诊断。贡献者实测默认 149 / 80 MHz 会停发；电脑走有线、[手动打开 149 / 20 MHz](docs/AX201-SOF.md#channel-149-20-mhz) 后双向大文件都成功。这个开关默认关闭，其他网卡不受影响。
+- **互传联盟：认识只发 v1 广播的手机**（[#221](https://github.com/zheznanohana/nekodrop/issues/221)、[#223](https://github.com/zheznanohana/nekodrop/pull/223)，感谢 @sh17632）：蔚来等只用 v1 协议的手机现在会出现在雷达里，标为「仅接收」（暂时还不能往它们发）。只在手机离得够近时才连一次读身份，尚未在 v1 手机上实测，欢迎 #221 的朋友帮忙验证。
+- 文档：诊断与反馈 wiki 解释了报告里 `ports:` 和 `station: TX Block Ack ...` 这两行的意思（[#224](https://github.com/zheznanohana/nekodrop/pull/224)，感谢 @sh17632）。
+
+### English
+
+- **Huawei Share: the tablet showed "sender cancelled" right after accepting** ([#172](https://github.com/zheznanohana/nekodrop/issues/172), thanks @XKaiZzzz for retesting): on a PC with several network adapters (Ethernet + Wi-Fi, say), the address Huawei Share announced could differ from the one the connection actually came from, and the tablet dropped the transfer when it checked. The three send connections now leave from the announced address, and if a send still stops, `engine.log` records the last step reached (`huawei: send stopped: ...`) ([#228](https://github.com/zheznanohana/nekodrop/pull/228), thanks @Futaoj).
+- **Sending to an iPhone sometimes failed at once with no prompt on the phone** ([#193](https://github.com/zheznanohana/nekodrop/issues/193)): for a second or two after Bluetooth wakes it, the iPhone may accept the connection and close it right away. That used to fail the send; such drops before the phone accepts are now retried (up to 3 times, within the existing 12 s window). Drops after the transfer has started are never retried ([#229](https://github.com/zheznanohana/nekodrop/pull/229), thanks @Benson5650).
+- **On-demand mode kept the card from Windows for too long** ([#212](https://github.com/zheznanohana/nekodrop/pull/212), thanks @LiGonghao3): with a nearby device advertising over Bluetooth, every advertisement reset the idle timer, so the card was never handed back. Advertisements now only wake the radio; after a hand-back, continuous advertising is held off for at most 2 minutes, and a Windows Wi-Fi interface that appears late is checked again. Applies to on-demand mode on every card.
+- **Intel AX201 SoF/HR2 (`7AF0`, subsystem `00748086`)** ([#230](https://github.com/zheznanohana/nekodrop/pull/230), thanks @ZyphrZero): the card is identified by its full subsystem ID, its firmware LTR delay field is corrected, and a full send queue logs one diagnostic line. The contributor saw sending stall at the default 149 / 80 MHz; with the PC on Ethernet and [149 / 20 MHz enabled manually](docs/AX201-SOF.md#channel-149-20-mhz), large transfers worked both ways. The switch is off by default and no other card is affected.
+- **Android Share: phones that only send v1 advertisements** ([#221](https://github.com/zheznanohana/nekodrop/issues/221), [#223](https://github.com/zheznanohana/nekodrop/pull/223), thanks @sh17632): v1-only phones (NIO and others) now appear on the radar, marked "Receive only" (sending to them is not supported yet). The PC connects once to read the identity only when the phone is close. Not yet tested with a v1 phone; testers from #221 welcome.
+- Docs: the Diagnostics and Feedback wiki explains the `ports:` and `station: TX Block Ack ...` lines in the report ([#224](https://github.com/zheznanohana/nekodrop/pull/224), thanks @sh17632).
+
+这些改动只在 CI、本地自测和贡献者的测试中验证过，没有在真机上完整测试 / These changes have been checked in CI, local self-tests and the contributors' tests only, not fully on real hardware.
 
 ---
 
