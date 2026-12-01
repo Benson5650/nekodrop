@@ -56,6 +56,17 @@ It also works without nekodrop installed, to see your card model and whether it'
 
 Normally the diagnostic report already includes the service, radio, AirDrop engine, install and restore logs, so you don't need to hunt for them.
 
+## What these two log lines mean
+
+Two lines in the service log exist for diagnosis; when a report shows them, here is what they say:
+
+| Line | Meaning |
+|---|---|
+| `ports: Windows IPv6 TCP exclusions cover N of 27 AirDrop receiver ports, including …` | Windows (Hyper-V / WinNAT / Docker and friends) holds port ranges the AirDrop receiver needs, so binding them fails with `WinError 10013`. If a report shows this line and receiving fails, follow the port notes in the [FAQ](FAQ-and-Troubleshooting-en). |
+| `station: TX Block Ack on TID 0 timed out; sending unaggregated (the access point sent N request(s) and M answer(s); we sent K action frame(s))` | The counters from a failed A-MPDU negotiation, which tell who is at fault: **N** requests the access point sent us, **M** answers it gave to ours, **K** action frames we actually sent. M staying 0 means the access point never answered; K far below the request count means our frames never left ([#88](https://github.com/zheznanohana/nekodrop/issues/88)). |
+
+Neither line in a report means neither problem happened.
+
 ## About "please support my card"
 
 Issues that only ask for a new card, with no code, are closed. Each chip needs its own driver port, and the developers can only port cards they have. If you'd like to do it yourself, see [Supporting a new card](https://github.com/zheznanohana/nekodrop/blob/main/docs/CARDS.md#supporting-a-new-card).

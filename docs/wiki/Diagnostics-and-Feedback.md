@@ -56,6 +56,17 @@ powershell -ExecutionPolicy Bypass -File report.ps1
 
 一般情况下诊断报告已经自动收录了服务、radio、AirDrop 引擎、安装和还原的日志，不需要手动去找。
 
+## 报告里的这两行是什么意思
+
+服务日志里有两行是专门为了排查加的，报告里看到它们可以直接对照：
+
+| 日志行 | 意思 |
+|---|---|
+| `ports: Windows IPv6 TCP exclusions cover N of 27 AirDrop receiver ports, including …` | Windows（Hyper-V / WinNAT / Docker 等）把 AirDrop 接收端要用的端口段保留了，引擎绑定时会报 `WinError 10013`。报告里有这一行、同时接收失败，就按 [常见问题与排查](FAQ-and-Troubleshooting) 里端口相关的说明处理。 |
+| `station: TX Block Ack on TID 0 timed out; sending unaggregated (the access point sent N request(s) and M answer(s); we sent K action frame(s))` | 和路由器协商发送聚合（A-MPDU）失败时的计数，用来分清责任：**N** 是路由器发给我们的请求数，**M** 是它对我们的请求的应答数，**K** 是我们实际发出去的 action 帧数。M 一直是 0 说明路由器没应答；K 明显小于请求数说明帧没发出去（[#88](https://github.com/zheznanohana/nekodrop/issues/88)）。 |
+
+报告里没有这两行，说明这两件事都没出问题。
+
 ## 关于“请支持我的网卡”
 
 单纯要求支持新网卡、不附代码的 issue 会被直接关闭。原因是每种芯片都要单独移植驱动，开发者只能适配手上有的网卡。如果你愿意自己动手，见 [适配新网卡](https://github.com/zheznanohana/nekodrop/blob/main/docs/CARDS.zh-CN.md#适配新网卡)。
