@@ -28,6 +28,12 @@ static class ModeTransitionSelfTest
         Check(Supervisor.ChannelMoveReady(true, S(11), S(20), S(60), S(11)), "a hop once our channel went quiet");
         Check(Supervisor.ChannelMoveReady(true, S(11), S(120), S(150), S(1)), "a hop after the peer stayed 120 s elsewhere");
         Check(!Supervisor.ChannelMoveReady(true, S(11), S(20), S(30), S(60)), "no hop right after the radio started");
+        Check(Supervisor.QuietChannelFallback(44, true, S(301), S(400), S(120)), "#186: five quiet minutes on 44 go back to 149");
+        Check(!Supervisor.QuietChannelFallback(44, true, S(120), S(400), S(120)), "44 stays while AWDL frames were heard recently");
+        Check(!Supervisor.QuietChannelFallback(44, false, S(400), S(400), S(120)), "no fallback where no peer ever visited 149");
+        Check(!Supervisor.QuietChannelFallback(44, true, S(400), S(400), S(30)), "no fallback while data flows");
+        Check(!Supervisor.QuietChannelFallback(149, true, S(400), S(400), S(400)) &&
+              !Supervisor.QuietChannelFallback(6, true, S(400), S(400), S(400)), "149 and 6 never fall back");
 
         var off = Supervisor.RadioState.Off;
         Check(Supervisor.CanSkipModeStop(false, false, true, off, true), "idle native Off/OnDemand is immediate");

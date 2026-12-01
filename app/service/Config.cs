@@ -34,6 +34,8 @@ public sealed class ServiceConfig
     public string Country { get; set; } = "";
     /// <summary>Last 5 GHz channel a peer used (44 or 149), 0 if none.</summary>
     public int PeerChannel { get; set; }
+    /// <summary>A peer's channel sequence has included 149 here, so 149 is a safe fallback (#186).</summary>
+    public bool PeerVisits149 { get; set; }
     // "Aggregate" (the A-MPDU switch) is gone: always on since 0.1.35, after
     // AX201 (30.8 MB/s) and AX200 (9-25 MiB/s, #4) data. Old files' field is ignored.
     /// <summary>

@@ -1023,6 +1023,9 @@ public sealed class Supervisor : IDisposable
             _startedAt = DateTime.UtcNow;
             lock (_lock)
             {
+                // The radio counts AWDL frames from 0 again; without this a restart
+                // hid every frame until the old count was passed (#186).
+                _rxAwdl = 0;
                 if (!_wanted || gen != _launchGen) return;
                 _runningStation = stationNet;
                 if (stationTapId.HasValue && _cfg.StationTapId != stationTapId)
@@ -1414,9 +1417,13 @@ public sealed class Supervisor : IDisposable
                     Publish();
                 }
                 break;
+            case "peer-sequence":
+                if (value.Split(' ', 2) is [_, var seq] && seq.Split(',').Contains("149")) Saw149(name);
+                break;
             case "peer-channel":
                 if (int.TryParse(value, out var ch) && (ch == 44 || ch == 149))
                 {
+                    if (ch == 149) Saw149(name);
                     lock (_lock)
                     {
                         if (_cfg.PeerChannel != ch) _peerChannelSince = DateTime.UtcNow;
@@ -1604,6 +1611,30 @@ public sealed class Supervisor : IDisposable
     // waits, up to PeerChannelLong in case those frames are another device's.
     static readonly TimeSpan PeerHeardRecently = TimeSpan.FromSeconds(10);
     static readonly TimeSpan PeerChannelLong = TimeSpan.FromSeconds(120);
+
+    // #186: an iPhone named 44 (its sequence also visits 149), the PC moved
+    // there, then heard nothing on 44 for an hour while the phone was still in
+    // reach: the move to 44 only comes from frames heard, so once the phone
+    // left 44 nothing could bring the PC back. Every peer sequence we have seen
+    // visits 149 in its social slots, so after a long silence on 44 go back to
+    // 149, where the phone is still heard and can name 44 again. Only when a
+    // peer here has visited 149 (remembered across restarts, so the reboot case
+    // in #186 is covered), so a region without 149 never moves there.
+    static readonly TimeSpan QuietPeerChannel = TimeSpan.FromMinutes(5);
+    void Saw149(string why)
+    {
+        lock (_lock)
+        {
+            if (_cfg.PeerVisits149) return;
+            _cfg.PeerVisits149 = true;
+            SaveLearnedRadioSettings(why, _cfg.Save, Say);
+        }
+    }
+
+    internal static bool QuietChannelFallback(int channel, bool seen149, TimeSpan sinceAwdlHeard, TimeSpan sinceStart,
+                                              TimeSpan sinceData) =>
+        channel == 44 && seen149 && sinceAwdlHeard >= QuietPeerChannel && sinceStart >= QuietPeerChannel &&
+        sinceData >= TimeSpan.FromSeconds(60);
 
     internal static bool ChannelMoveReady(bool hop, TimeSpan sinceData, TimeSpan peerSteady, TimeSpan sinceStart,
                                           TimeSpan sinceAwdlHeard) =>
@@ -1816,6 +1847,27 @@ public sealed class Supervisor : IDisposable
             else if (EffectiveMode() == NetMode.OnDemand && State == RadioState.On &&
                 DateTime.UtcNow - _lastUse > TimeSpan.FromSeconds(_cfg.IdleSeconds))
                 Stop("idle", giveBack: true);
+            bool quietFallback;
+            lock (_lock)
+            {
+                var now2 = DateTime.UtcNow;
+                var heard = _lastAwdlHeard > _startedAt ? _lastAwdlHeard : _startedAt;
+                quietFallback = State == RadioState.On && _launchGate.CurrentCount > 0 &&
+                                QuietChannelFallback(_channel, _cfg.PeerVisits149, now2 - heard,
+                                                     now2 - _startedAt, now2 - _lastData);
+                if (quietFallback)
+                {
+                    _cfg.PeerChannel = 149;
+                    _peerChannelSince = now2;
+                    Interlocked.Increment(ref _moveGen);
+                }
+            }
+            if (quietFallback)
+            {
+                Say($"channel 44: no AWDL frame for {QuietPeerChannel.TotalMinutes:0} min; back to 149, which every peer visits (#186)");
+                Relaunch(149);
+                continue;
+            }
             if (DateTime.UtcNow - _probeAt >= TimeSpan.FromSeconds(15))
             {
                 _probeAt = DateTime.UtcNow;
