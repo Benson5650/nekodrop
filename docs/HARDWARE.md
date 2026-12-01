@@ -173,8 +173,8 @@ the RX and TX-status handlers, `poll`, `check_health`, `healthy`,
    it. Intel cards keep `nekodrop-radio.exe` and their exact existing behavior.
 
 When adding IDs, keep `AllProfiles` in `app/service/CardCatalog.cs`,
-`$SupportedIntelIds` (and `$SupportedCardPattern`) in `installer/report.ps1`,
-`installer/install.ps1` and `installer/restore.ps1`, `kDeviceIds` in
+the card tables in `installer/report.ps1`, `installer/install.ps1` and
+`installer/restore.ps1`, the installer's `$SupportedCardPattern`, `kDeviceIds` in
 `iwxradio/src/cards.h`, and the register proxy's INF in step. The service
 self-test expects 16 active profiles (15 Intel + Realtek `10EC:C852`), and the
 installer self-tests keep the Intel ID table and multi-vendor classification
