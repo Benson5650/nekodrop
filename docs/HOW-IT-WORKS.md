@@ -62,6 +62,8 @@ cd nekodrop
 
 The AWDL daemon, the AirDrop engine and the Apple ID sign-in are built from upstream sources with nekodrop's patches applied first (`scripts/patch-awdl.py`, `scripts/patch-engine.py`, `scripts/patch-appleid.py`), and the build scripts run them for you. Built straight from winawdl without `patch-awdl.py`, awdld lacks `-H`/`-M`, so the service starts it without high throughput (HE80 and MTU 1500) and logs `awdld does not take -H/-M` ([#142](https://github.com/zheznanohana/nekodrop/issues/142)).
 
+`awdld` also takes `-a <mac>`: the service derives this machine's AWDL address from the MachineGuid, the system volume serial and the boot time and passes it, so the address stays the same for one Windows boot — peers' neighbour and mDNS caches stay valid — and changes after a reboot, so the card cannot be followed for long ([#168](https://github.com/zheznanohana/nekodrop/pull/168)).
+
 | Folder | What |
 |---|---|
 | `iwxradio/` | User-mode Intel driver (C++): firmware, AWDL monitor/inject, station, WPA2, UMAC scan |

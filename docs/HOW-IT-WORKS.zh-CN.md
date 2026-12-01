@@ -62,6 +62,8 @@ cd nekodrop
 
 AWDL 守护进程、AirDrop 引擎和 Apple ID 登录都是从上游源码编译的，编译前先打 nekodrop 的补丁（`scripts/patch-awdl.py`、`scripts/patch-engine.py`、`scripts/patch-appleid.py`），构建脚本会自动运行。如果不经过 `patch-awdl.py` 直接编 winawdl，awdld 没有 `-H`/`-M`，服务会不开高吞吐（HE80 和 MTU 1500）启动它，并在日志里记 `awdld does not take -H/-M`（[#142](https://github.com/zheznanohana/nekodrop/issues/142)）。
 
+`awdld` 还接受 `-a <mac>`：服务用本机的 MachineGuid、系统卷序列号和开机时间派生出一个地址传给它。同一次 Windows 开机内地址不变，对端的邻居表和 mDNS 缓存不会指向已经失效的地址；重启后会换，避免这张卡在空口上被长期跟踪（[#168](https://github.com/zheznanohana/nekodrop/pull/168)）。
+
 | 目录 | 内容 |
 |---|---|
 | `iwxradio/` | 用户态 Intel 驱动（C++）：固件、AWDL 监听/注入、站点模式、WPA2、UMAC 扫描 |
