@@ -39,6 +39,11 @@ public sealed class Settings
     public string UpdateLaunch { get; set; } = "window";
     /// <summary>This PC's icon on the radar: "auto" (a laptop when there is a battery), "desktop" or "laptop".</summary>
     public string HubIcon { get; set; } = "auto";
+    /// <summary>
+    /// The notification-area icon: "colour" (the app icon), "mono" (a one-colour
+    /// cat that follows the taskbar's theme) or "auto": mono on Windows 11 (#207).
+    /// </summary>
+    public string TrayIcon { get; set; } = "auto";
     /// <summary>The global shortcut (Win+Shift+D unless recorded otherwise) opens the send window (with Explorer's selection) or the main window.</summary>
     public bool Hotkey { get; set; } = true;
     /// <summary>The global shortcut's keys, as the user recorded them ("Ctrl+Alt+K").</summary>

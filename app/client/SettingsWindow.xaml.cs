@@ -60,6 +60,7 @@ public partial class SettingsWindow : Window
             .FirstOrDefault(item => string.Equals(item.Tag as string, s.Language, StringComparison.Ordinal)) ?? LanguageBox.Items[0];
         BuildAccents(s.Accent);
         (s.HubIcon switch { "desktop" => HubDesktop, "laptop" => HubLaptop, _ => HubAuto }).IsChecked = true;
+        (TrayGlyph.Chosen(s.TrayIcon) ? TrayMono : TrayColour).IsChecked = true;
         _trusted = [.. s.AlwaysAccept];
         ShowTrusted();
         var mode = A.QuickModes.Requested ?? (string?)A.Service.Last?["mode"] ?? "concurrent";
@@ -376,10 +377,15 @@ public partial class SettingsWindow : Window
         s.Language = language;
         s.AlwaysAccept = [.. _trusted];
         s.HubIcon = HubDesktop.IsChecked == true ? "desktop" : HubLaptop.IsChecked == true ? "laptop" : "auto";
+        // "auto" stays until the choice differs from what it gives on this Windows.
+        var trayMono = TrayMono.IsChecked == true;
+        var trayChanged = trayMono != TrayGlyph.Chosen(s.TrayIcon);
+        if (trayChanged) s.TrayIcon = trayMono ? "mono" : "colour";
         var accent = ChosenAccent();
         var accentChanged = accent != s.Accent;
         s.Accent = accent;
         s.Save();
+        if (trayChanged) A.RefreshTrayIcon();
         try { Shell.Register(s.StartWithWindows); } catch (Exception) { }
         A.Engine.Apply(s);
         A.ApplyMta();

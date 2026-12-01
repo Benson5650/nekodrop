@@ -399,19 +399,12 @@ public sealed class App : Application
             Icon = TrayIcon(),
             Visible = true,
         };
-        // Windows 11's glyph follows the taskbar's light or dark theme (#207).
-        if (TrayGlyph.Wanted)
-            Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, e) =>
-            {
-                if (e.Category is not (Microsoft.Win32.UserPreferenceCategory.General or Microsoft.Win32.UserPreferenceCategory.Color)) return;
-                Dispatcher.BeginInvoke(() =>
-                {
-                    if (_tray is null || _quitting) return;
-                    var old = _tray.Icon;
-                    _tray.Icon = TrayIcon();
-                    old?.Dispose();
-                });
-            };
+        // The glyph follows the taskbar's light or dark theme (#207).
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, e) =>
+        {
+            if (e.Category is not (Microsoft.Win32.UserPreferenceCategory.General or Microsoft.Win32.UserPreferenceCategory.Color)) return;
+            if (TrayGlyph.Chosen(Settings.TrayIcon)) Dispatcher.BeginInvoke(RefreshTrayIcon);
+        };
         // Left: the main window. Right: the design's menu at the pointer.
         _tray.MouseClick += (_, a) =>
         {
@@ -423,10 +416,19 @@ public sealed class App : Application
         };
     }
 
-    /// <summary>The cat glyph on Windows 11, the coloured app icon elsewhere or if drawing fails.</summary>
-    static System.Drawing.Icon TrayIcon()
+    /// <summary>The icon the setting chose again: after a change in the settings or of the taskbar's theme.</summary>
+    public void RefreshTrayIcon()
     {
-        if (TrayGlyph.Wanted)
+        if (_tray is null || _quitting) return;
+        var old = _tray.Icon;
+        _tray.Icon = TrayIcon();
+        old?.Dispose();
+    }
+
+    /// <summary>The cat glyph when the setting asks for it (Windows 11 by default), else the coloured app icon, also if drawing fails.</summary>
+    System.Drawing.Icon TrayIcon()
+    {
+        if (TrayGlyph.Chosen(Settings.TrayIcon))
         {
             try { return TrayGlyph.Create(); }
             catch (Exception e) { EngineLog($"tray: glyph not drawn ({e.GetType().Name}); using the app icon"); }

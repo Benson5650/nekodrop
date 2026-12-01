@@ -17,6 +17,14 @@ static class TrayGlyph
     /// <summary>Windows 11 (build 22000 and later) draws its own tray icons as glyphs.</summary>
     public static bool Wanted => Environment.OSVersion.Version.Build >= 22000;
 
+    /// <summary>Whether the setting ("colour", "mono" or "auto") asks for the glyph.</summary>
+    public static bool Chosen(string? setting) => setting switch
+    {
+        "mono" => true,
+        "colour" => false,
+        _ => Wanted,
+    };
+
     /// <summary>The taskbar's own theme, which can differ from the apps' (SystemUsesLightTheme).</summary>
     public static bool TaskbarIsLight()
     {

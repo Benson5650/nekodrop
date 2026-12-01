@@ -108,6 +108,20 @@
             </DockPanel>
           </Border>
           <Border Style="{StaticResource CardPad}">
+            <DockPanel>
+              <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal">
+                  <RadioButton x:Name="TrayColour" Style="{StaticResource Segment}" Content="{local:T set.trayIcon.colour}" GroupName="tray"/>
+                  <RadioButton x:Name="TrayMono" Style="{StaticResource Segment}" Content="{local:T set.trayIcon.mono}" GroupName="tray"/>
+                </StackPanel>
+              </Border>
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{local:T set.trayIcon}" Style="{StaticResource T13S}"/>
+                <TextBlock Text="{local:T set.trayIconHint}" Style="{StaticResource Sub12}" Margin="0,2,0,0"/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+          <Border Style="{StaticResource CardPad}">
             <StackPanel>
               <DockPanel>
                 <CheckBox x:Name="StartupBox" DockPanel.Dock="Right" Style="{StaticResource WinToggle}"/>
