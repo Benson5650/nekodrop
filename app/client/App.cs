@@ -19,6 +19,7 @@ public sealed class App : Application
         if (args.Contains("--localization-selftest")) return L.SelfTest();
         if (args.Contains("--wifi-portal-selftest")) return WifiPortalSelfTest.Run();
         if (args.Contains("--quick-mode-selftest")) return QuickModeSelectionSelfTest.Run();
+        if (args.Contains("--mta-receive-selftest")) return MtaReceiveSelfTest.RunAsync().GetAwaiter().GetResult();
         if (args.Contains("--unregister")) { Shell.Unregister(); try { AppleId.SignOut(); } catch (Exception) { } return 0; }
         // Chosen in the Share sheet: send what was shared, like Explorer's verb.
         if (args.Length == 0 && Shell.SharedFiles() is { Length: > 0 } shared) args = ["--send", .. shared];
