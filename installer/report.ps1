@@ -73,6 +73,7 @@ $WifiChips = @{
   '14C3:7925' = @('supported-mt7925', 'MediaTek MT7925')
   '14C3:0717' = @('supported-mt7925', 'MediaTek MT7925 (AMD RZ717)')
   '14C3:7927' = @('mtk', 'MediaTek MT7927 (Wi-Fi 7)')
+  '14C3:6639' = @('mtk', 'MediaTek MT7927 (Wi-Fi 7)')
   '14C3:7663' = @('mtk', 'MediaTek MT7663')
   '14C3:7615' = @('mtk', 'MediaTek MT7615')
   # Qualcomm (Linux ath11k/ath12k) and Qualcomm Atheros (ath10k/ath9k).
@@ -175,10 +176,12 @@ function Test-KnownWifiId([string]$InstanceId) {
   return ($c.Kind -eq 'supported' -or $WifiChips.ContainsKey($c.VendorId + ':' + $c.DeviceId))
 }
 
-$SupportedCardPattern = '^PCI\\(?:VEN_8086&DEV_(' + ($SupportedIntelIds -join '|') + ')|VEN_10EC&DEV_C852|VEN_14C3&DEV_(7902|7961|0608|7922|0616|7925|0717))(?=&|\\|$)'
 function Select-SupportedWifiCard($Devices) {
-  $Devices | Where-Object { $_.InstanceId -match $SupportedCardPattern -and
-                            -not (Test-UnportedBe211 $_.InstanceId $_.FriendlyName) } | Select-Object -First 1
+  foreach ($dev in $Devices) {
+    if ($dev.InstanceId -notlike 'PCI\*') { continue }
+    $kind = (Classify-WifiCard $dev.InstanceId $dev.FriendlyName).Kind
+    if ($kind -like 'supported*' -or $kind -eq 'intel-be-exp') { return $dev }
+  }
 }
 
 # ------------------------------------------------------- discovery timing
@@ -340,6 +343,7 @@ if ($SelfTest) {
     @('PCI\VEN_14C3&DEV_7925&SUBSYS_792514C3\4&1', 'supported-mt7925', 'MediaTek MT7925'),
     @('PCI\VEN_14C3&DEV_0717&SUBSYS_071714C3\4&1', 'supported-mt7925', 'MediaTek MT7925 (AMD RZ717)'),
     @('PCI\VEN_14C3&DEV_7927&SUBSYS_792714C3\4&1', 'mtk', 'MediaTek MT7927 (Wi-Fi 7)'),
+    @('PCI\VEN_14C3&DEV_6639&SUBSYS_59201A3B&REV_00\4&1', 'mtk', 'MediaTek MT7927 (Wi-Fi 7)'),
     @('PCI\VEN_14C3&DEV_7902&SUBSYS_790214C3\4&1', 'supported-mtk', 'MediaTek MT7902'),
     @('PCI\VEN_17CB&DEV_1103&SUBSYS_010817CB\4&1', 'qcom', 'Qualcomm WCN6855 (FastConnect 6800/6900)'),
     @('PCI\VEN_168C&DEV_003E&SUBSYS_3212144F\4&1', 'qcom', 'Qualcomm Atheros QCA6174'),
@@ -356,6 +360,11 @@ if ($SelfTest) {
   $be211 = [pscustomobject]@{ InstanceId = $a840Id; FriendlyName = 'Intel(R) Wi-Fi 7 BE211 320MHz' }
   $badA840 = [pscustomobject]@{ InstanceId = 'PCI\VEN_8086&DEV_A8401&SUBSYS_00E48086'; FriendlyName = $be201.FriendlyName }
   if ((Select-SupportedWifiCard @($be211, $badA840, $be201)) -ne $be201) { $fail += 'expected only BE201 as the supported A840 card' }
+  $be200 = [pscustomobject]@{ InstanceId = 'PCI\VEN_8086&DEV_272B&SUBSYS_00F48086'; FriendlyName = 'Intel(R) Wi-Fi 7 BE200' }
+  $beOn7740 = [pscustomobject]@{ InstanceId = 'PCI\VEN_8086&DEV_7740&SUBSYS_00E48086'; FriendlyName = $be201.FriendlyName }
+  $axOn7740 = [pscustomobject]@{ InstanceId = 'PCI\VEN_8086&DEV_7740&SUBSYS_00948086'; FriendlyName = 'Intel(R) Wi-Fi 6E AX211' }
+  if ((Select-SupportedWifiCard @($be200)) -ne $be200) { $fail += 'BE200 missing from supported card summary' }
+  if ((Select-SupportedWifiCard @($beOn7740, $axOn7740)) -ne $axOn7740) { $fail += 'expected only the AX211 as a supported 7740 card' }
   if (Test-KnownWifiId $badA840.InstanceId) { $fail += '5-digit DEV_A8401 matched as a known Wi-Fi ID' }
   if ((Classify-WifiCard $be211.InstanceId $be211.FriendlyName).Status -notmatch '^not supported: .*WH radio') { $fail += 'A840 BE211 status missing the reason for refusal' }
   if ((Classify-WifiCard 'PCI\VEN_10EC&DEV_C852&SUBSYS_1\4&1' 'Realtek 8852CE').HardwareId -ne 'VEN_10EC&DEV_C852&SUBSYS_1') { $fail += 'hardware ID not split from the instance path' }
@@ -588,15 +597,19 @@ function Card-Prop([string]$key) {
   return (Dev-Prop $card.InstanceId $key)
 }
 # The other wireless cards (not $card), up to 5, PCIe first. Three sources, as
-# each misses some: (1) the adapter's medium, NdisPhysicalMedium 9 = native
-# 802.11, which is language-independent and never an Ethernet chip; (2) a known
-# Wi-Fi chip ID, which also finds a disabled card or one with no driver (then
-# it is no network adapter and has no class); (3) the adapter's name. Only
+# each misses some: (1) the adapter's medium, WLAN (1) or native 802.11 (9);
+# (2) a known Wi-Fi chip ID, which also finds a disabled card or a card with
+# no driver or network class; (3) the adapter's name. Only
 # physical devices (PCI\, USB\): Wi-Fi Direct and TAP adapters are virtual.
 function Find-OtherWireless($pnp, [string]$exclude) {
   $candidates = @()
+  $skip = @{}
   foreach ($a in @(Try-Get { Get-NetAdapter -IncludeHidden -ErrorAction Stop } | Where-Object { $_ })) {
-    if ($a.PnPDeviceID -and ($a.NdisPhysicalMedium -eq 9 -or "$($a.PhysicalMediaType)" -match '802\.11|Wireless')) {
+    if (-not $a.PnPDeviceID) { continue }
+    if ($a.NdisPhysicalMedium -eq 8 -or "$($a.PhysicalMediaType)" -match 'Wireless\s*WAN') {
+      # A cellular modem may also have "Wireless" in its friendly name.
+      $skip[$a.PnPDeviceID] = $true
+    } elseif ($a.NdisPhysicalMedium -in 1, 9 -or "$($a.PhysicalMediaType)" -match '802\.11|Wireless\s*LAN') {
       $candidates += @($pnp | Where-Object { $_.InstanceId -eq $a.PnPDeviceID })
     }
   }
@@ -606,13 +619,12 @@ function Find-OtherWireless($pnp, [string]$exclude) {
   # Do not match bare "Killer" (Ethernet chips E2600/E3100 use it too); match
   # Killer wireless models only.
   $candidates += @($pnp | Where-Object { $_.Class -eq 'Net' -and "$($_.FriendlyName)" -match 'Wi-?Fi|Wireless|802\.11|WLAN|RZ[67]\d\d|FastConnect|Killer.*(?:AX|BE|1[4567]\d\d)|无线|無線' })
-  $seen = @{}
   $found = foreach ($d in $candidates) {
     if (-not $d -or "$($d.InstanceId)" -notmatch '^(PCI|USB)\\') { continue }
     if ($exclude -and $d.InstanceId -eq $exclude) { continue }
     $k = "$($d.InstanceId)".ToUpper()
-    if ($seen.ContainsKey($k)) { continue }
-    $seen[$k] = $true
+    if ($skip.ContainsKey($k)) { continue }
+    $skip[$k] = $true
     $d
   }
   return @($found | Where-Object { $_ } | Sort-Object { if ($_.InstanceId -match '^PCI\\') { 0 } else { 1 } } | Select-Object -First 5)

@@ -84,6 +84,7 @@ $WifiChips = @{
   '14C3:7925' = @('supported-mt7925', 'MediaTek MT7925')
   '14C3:0717' = @('supported-mt7925', 'MediaTek MT7925 (AMD RZ717)')
   '14C3:7927' = @('mtk', 'MediaTek MT7927 (Wi-Fi 7)')
+  '14C3:6639' = @('mtk', 'MediaTek MT7927 (Wi-Fi 7)')
   '14C3:7663' = @('mtk', 'MediaTek MT7663')
   '14C3:7615' = @('mtk', 'MediaTek MT7615')
   # Qualcomm (Linux ath11k/ath12k) and Qualcomm Atheros (ath10k/ath9k).
@@ -205,19 +206,23 @@ $WifiNamePattern = 'Wi-?Fi|Wireless|802\.11|WLAN|RZ[67]\d\d|FastConnect|Killer.*
 # reading them, so -SelfTest can feed made-up ones.
 function Select-WirelessDevices($Pnp, $Adapters) {
   $candidates = @()
+  $skip = @{}
   foreach ($a in @($Adapters | Where-Object { $_ })) {
-    if ($a.PnPDeviceID -and ($a.NdisPhysicalMedium -eq 9 -or "$($a.PhysicalMediaType)" -match '802\.11|Wireless')) {
+    if (-not $a.PnPDeviceID) { continue }
+    if ($a.NdisPhysicalMedium -eq 8 -or "$($a.PhysicalMediaType)" -match 'Wireless\s*WAN') {
+      # A cellular modem may also have "Wireless" in its friendly name.
+      $skip[$a.PnPDeviceID] = $true
+    } elseif ($a.NdisPhysicalMedium -in 1, 9 -or "$($a.PhysicalMediaType)" -match '802\.11|Wireless\s*LAN') {
       $candidates += @($Pnp | Where-Object { $_.InstanceId -eq $a.PnPDeviceID })
     }
   }
   $candidates += @($Pnp | Where-Object { $_ -and (Test-KnownWifiId $_.InstanceId) })
   $candidates += @($Pnp | Where-Object { $_ -and $_.Class -eq 'Net' -and "$($_.FriendlyName)" -match $WifiNamePattern })
-  $seen = @{}
   $found = foreach ($d in $candidates) {
     if (-not $d -or "$($d.InstanceId)" -notmatch '^(PCI|USB)\\') { continue }
     $k = "$($d.InstanceId)".ToUpper()
-    if ($seen.ContainsKey($k)) { continue }
-    $seen[$k] = $true
+    if ($skip.ContainsKey($k)) { continue }
+    $skip[$k] = $true
     $d
   }
   return @($found | Where-Object { $_ } | Sort-Object { if ($_.InstanceId -match '^PCI\\') { 0 } else { 1 } } | Select-Object -First 5)
@@ -333,6 +338,20 @@ if ($SelfTest) {
     if (-not $msg.Contains($want)) { $fail += "RTL8852BE message lacks '$want'" }
   }
   if ($msg.Contains('8168') -or $msg.Contains('SUBSYS') -or $msg.Contains('4&1&0')) { $fail += 'RTL8852BE message shows the Ethernet chip or the instance path' }
+
+  # The MT7927 from #180 has PCI ID 6639, even when the vendor driver is absent.
+  $mt7927 = Dev 'PCI\VEN_14C3&DEV_6639&SUBSYS_59201A3B&REV_00\4&1' '' ''
+  if (-not (Test-KnownWifiId $mt7927.InstanceId) -or (Test-SupportedWifiCard $mt7927)) { $fail += '14C3:6639 should be recognized as an unsupported Wi-Fi card' }
+  # The second network adapter in #195 is a cellular modem. Its medium
+  # identifies it even if a vendor adds "Wireless" to the adapter name.
+  $wwan = Dev 'PCI\VEN_14C3&DEV_4D75&SUBSYS_35001CF8&REV_01\4&1'
+  $legacyWlan = Dev 'PCI\VEN_1234&DEV_1234\4&2' 'Network controller'
+  $cellNics = @((Nic $wwan.InstanceId 8 'Wireless WAN'), (Nic $legacyWlan.InstanceId 1))
+  foreach ($name in 'Intel(R) 5G Solution 5000', 'Wireless broadband modem') {
+    $wwan.FriendlyName = $name
+    $sel = @(Select-WirelessDevices @($wwan, $legacyWlan) $cellNics)
+    if ($sel.Count -ne 1 -or $sel[0] -ne $legacyWlan) { $fail += "expected the wireless LAN adapter only, excluding $name" }
+  }
 
   # MediaTek MT7927 found by its medium, a USB stick (serial = MAC address) found
   # by name, Intel Meteor Lake and BE200, an Intel ID nobody knows, Qualcomm,
