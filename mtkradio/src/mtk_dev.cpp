@@ -620,6 +620,10 @@ bool MtkDevice::dma_init(std::string &error) {
     const std::string full_err = error;
     if (!_dma.init(1024, 720, error)) {
       error = full_err + "; compact rings fallback failed: " + error;
+      /* #192: with Memory Integrity (HVCI) on, Windows left only ~60 lockable
+       * pages below 4 GiB. Say so; the bring-up itself is unchanged. */
+      error += " (if Memory Integrity is on in Windows Security > Device security > Core isolation,"
+               " it may keep these pages; turning it off and restarting may help, #192)";
       return false;
     }
     tx_data_n = 128;

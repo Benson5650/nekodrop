@@ -1,8 +1,22 @@
 # Changelog / 更新日志
 
 > Release channels / 发布通道：
-> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v2.4.2`**（首个稳定基线为 `v0.1.22`）。
+> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v2.4.13`**（首个稳定基线为 `v0.1.22`）。
 > - **Hourly（每时预览版 / Pre-release）**：持续迭代的预览版（客户端默认也会收到；取消勾选「包括预览版」就只收稳定版）；GitHub Releases 仅滚动保留最新 4 个每时版 + 稳定版（最多 5 个 Release），历史 Git Tag 全部保留。
+
+---
+
+## v2.4.13 (Stable / 稳定版)
+
+### 中文
+
+- 以 2.4.11 为基础的稳定版，MT7922 / AMD RZ616 支持保持不变
+- MT7922 因内存完整性启动失败时，日志里给出提示（[#192](https://github.com/zheznanohana/nekodrop/issues/192)）
+
+### English
+
+- Stable release based on 2.4.11; MT7922 / AMD RZ616 support unchanged
+- When MT7922 bring-up fails under Memory Integrity, the log says so ([#192](https://github.com/zheznanohana/nekodrop/issues/192))
 
 ---
 
