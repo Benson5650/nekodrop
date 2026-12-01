@@ -114,11 +114,6 @@ foreach ($f in 'signtool.exe', 'signtool.exe.manifest', 'mssign32.dll', 'wintrus
   Copy-Item "$sdkBin\$f" "$stage\shell\"
 }
 
-'kernel Wi-Fi driver (installed separately: needs test signing)'
-& "$PSScriptRoot\build-kdriver.ps1" | Out-Host
-New-Item -ItemType Directory -Force "$stage\kdriver" | Out-Null
-Copy-Item "$repo\build\kdriver\package\*" "$stage\kdriver\"
-Copy-Item "$PSScriptRoot\kdriver-install.ps1", "$PSScriptRoot\kdriver-restore.ps1" "$stage\kdriver\"
 
 'service and client'
 # Self-contained with a shared .NET 8 runtime in $stage (no compressed single-file
@@ -158,6 +153,16 @@ if ($conflicts.Count -gt 0) {
 Copy-Item "$pubSvc\*" $stage -Recurse -Force
 Copy-Item "$pubCli\*" $stage -Recurse -Force
 Copy-Item "$pubLink\*" $stage -Recurse -Force
+# The WPF runtime pack ships satellite resources for 13 languages even though the
+# client lists 7 in SatelliteResourceLanguages (the property does not filter the
+# framework's satellites). Drop the rest: about 8 MB of the installed size.
+$satellites = 'zh-Hans', 'zh-Hant', 'en', 'fr', 'es', 'ko', 'ja'
+foreach ($dir in Get-ChildItem $stage -Directory | Where-Object { $_.Name -notin $satellites }) {
+  # Only a satellite folder (one holding *.resources.dll) goes; nothing else.
+  if (Get-ChildItem $dir.FullName -Filter '*.resources.dll' -File -ErrorAction SilentlyContinue) {
+    Remove-Item -LiteralPath $dir.FullName -Recurse -Force
+  }
+}
 # The card catalog's offline checks (app/service/CardCatalog.cs): no card or admin rights needed.
 & "$stage\NekoDropService.exe" --selftest
 if ($LASTEXITCODE -ne 0) { throw 'service self-test failed' }
