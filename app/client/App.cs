@@ -22,6 +22,8 @@ public sealed class App : Application
         if (args.Contains("--device-roster-selftest")) return DeviceRosterSelfTest.Run();
         if (args.Length > 0 && args[0] == "--tray-glyph-selftest") return TrayGlyph.SelfTest(args.Length > 1 ? args[1] : null);
         if (args.Contains("--mta-receive-selftest")) return MtaReceiveSelfTest.RunAsync().GetAwaiter().GetResult();
+        if (args.Contains("--quickshare-selftest")) return QuickShareSelfTest.Run();
+        if (args.Contains("--quickshare-fixture-worker")) return QuickShareSelfTest.RunFixtureWorker();
         if (args.Contains("--unregister")) { Shell.Unregister(); try { AppleId.SignOut(); } catch (Exception) { } return 0; }
         // Chosen in the Share sheet: send what was shared, like Explorer's verb.
         if (args.Length == 0 && Shell.SharedFiles() is { Length: > 0 } shared) args = ["--send", .. shared];
@@ -81,9 +83,9 @@ public sealed class App : Application
     public QuickShareEngine QuickShare { get; } = new();
     public HuaweiShareEngine Huawei { get; } = new();
     /// <summary>The out-of-process LAN engine a peer ID belongs to, if any.</summary>
-    BridgeEngine? BridgeForPeer(string id) =>
+    IBridgeEngine? BridgeForPeer(string id) =>
         QuickShareEngine.IsPeer(id) ? QuickShare : HuaweiShareEngine.IsPeer(id) ? Huawei : null;
-    BridgeEngine? BridgeForRequest(string id) =>
+    IBridgeEngine? BridgeForRequest(string id) =>
         QuickShareEngine.IsRequest(id) ? QuickShare : HuaweiShareEngine.IsRequest(id) ? Huawei : null;
     readonly Wake _wake = new();
     Forms.NotifyIcon? _tray;
@@ -109,6 +111,7 @@ public sealed class App : Application
     {
         var needsMtaRelay = _relayTo.Values.Any(r => r.Protocol == RelayEnd.Mta);
         Mta.SetRadioYield(_airDropActive.Count > 0 && !needsMtaRelay);
+        QuickShare.SetRadioYield(_airDropActive.Count > 0);
     }
 
     public List<RelayRule> RelayRules => Relay.Load(Settings.RelayRules);
@@ -232,6 +235,12 @@ public sealed class App : Application
         };
         LocalSend.Log += EngineLog;
         QuickShare.Event += o => Dispatcher.BeginInvoke(() => OnEngine(o));
+        QuickShare.Event += o =>
+        {
+            var ev = (string?)o["event"];
+            if (ev == "incoming" || (ev == "send" && (string?)o["state"] == "sending")) return;
+            EngineLog(o.ToJsonString());
+        };
         QuickShare.Log += EngineLog;
         Huawei.Event += o => Dispatcher.BeginInvoke(() => OnEngine(o));
         Huawei.Log += EngineLog;
@@ -913,6 +922,7 @@ public sealed class App : Application
         Settings.Save();
         Mta.Apply(Settings);
         LocalSend.Apply(Settings);
+        QuickShare.Apply(Settings);
         if (on) { StartEngine(); Service.Wake(); }
         else { _airDropActive.Clear(); SyncMtaRadioYield(); _ = UpdateEngine(); }
     }
@@ -932,8 +942,11 @@ public sealed class App : Application
         if (Settings.HuaweiShareOn && (_send is not null || _window is { IsVisible: true })) Huawei.Look(true);
     }
 
-    void OnQuickShareNetworkChanged(object? sender, EventArgs e) =>
-        Dispatcher.BeginInvoke(() => { QuickShare.Apply(Settings); Huawei.Apply(Settings); });
+    void OnQuickShareNetworkChanged(object? sender, EventArgs e)
+    {
+        QuickShare.RefreshNetwork();
+        Dispatcher.BeginInvoke(() => Huawei.Apply(Settings));
+    }
 
     public void SetRelay(bool on)
     {
