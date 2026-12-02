@@ -2882,6 +2882,16 @@ public sealed class Supervisor : IDisposable
                         clean = false;
                         Say($"WARNING: {_profile.Backend} radio did not exit within 6 s after quit; forcing termination");
                     }
+                    // winawdl_radio exits on its own once _awdld drops the pipe client:
+                    // give it a moment to finish StopRxLoop() and HAXI DMA quiesce.
+                    if (ReferenceEquals(p, _radio) && _profile.Backend == RadioBackendKind.Devourer)
+                    {
+                        if (p.WaitForExit(3000))
+                        {
+                            clean &= p.ExitCode == 0;
+                            continue;
+                        }
+                    }
                     p.Kill();
                     p.WaitForExit(5000);
                     if (ReferenceEquals(p, _radio)) clean = false;

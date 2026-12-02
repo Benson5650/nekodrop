@@ -45,6 +45,7 @@ nekodrop 不是普通的 App，它要直接驱动网卡芯片，所以**只有�
 | 网卡 | 驱动程序 | 可用模式 | 状态 |
 |---|---|---|---|
 | RTL8852CE | `nekodrop-radio-rtl`（基于 winawdl / devourer） | **只有按需** | ✅ 用户实测双向可用，峰值约 24.5 MB/s（[#61](https://github.com/zheznanohana/nekodrop/issues/61)） |
+| RTL8852BE | `nekodrop-radio-rtl`（基于 winawdl / devourer） | **只有按需** | 🧪 实验性（`10EC:B852` 真机拉起与 RXQ/RPQ DMA 已验证，待苹果设备实测隔空投送） |
 
 ## 表格里的几个关键词
 
@@ -63,7 +64,7 @@ nekodrop 不是普通的 App，它要直接驱动网卡芯片，所以**只有�
 - **高通 Qualcomm**（如 WCN6855 / QCNFA765 / WCN7850）：用户态驱动目前做不到。
 - **博通 Broadcom**（包括苹果电脑里的博通卡）：AWDL 在闭源固件里，没有开源实现。
 - **Intel Wi-Fi 7 的 CNVi 版本**（BE211、Panther Lake `8086:E440`，Windows 里可能显示成“AX211”）、老款 Intel 9260 和 8–9 代平台上的 9560（`9DF0` / `A370`）。
-- **其他 Realtek**（如 RTL8852BE、RTL8851BE、RTL8922AE）和**其他 MediaTek**（如 MT7927）。
+- **其他 Realtek**（如 RTL8851BE、RTL8852AE 等）和**其他 MediaTek**（如 MT7927）。
 - **USB 无线网卡、有线网卡**：nekodrop 用的是电脑内置的 PCIe / CNVi 无线网卡，有线网卡跑不了 AirDrop（[#144](https://github.com/zheznanohana/nekodrop/issues/144)）。
 
 如果你手上有一张不支持的卡，并且愿意自己移植，欢迎看 [适配新网卡指南](https://github.com/zheznanohana/nekodrop/blob/main/docs/ADDING-A-CARD.md) 并提交 PR（需附真机双向 AirDrop 的诊断报告）。

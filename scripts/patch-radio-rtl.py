@@ -185,7 +185,7 @@ PCIE_NEW = NL.join([
     '    }',
     '',
 ])
-if PCIE_MARKER in ptext:
+if PCIE_MARKER in ptext or 'GlobalMemoryStatusEx' in ptext:
     print('PcieTransportWin.cpp: already patched')
 else:
     if ptext.count(PCIE_OLD) != 1:
@@ -231,3 +231,23 @@ for what, old in (('forward_received', FWD), ('the receive check', RX_OLD), ('th
 text = text.replace(FWD, HELPER + FWD).replace(RX_OLD, RX_NEW).replace(LOOP_OLD, LOOP_NEW)
 radio.write_text(text, encoding='utf-8')
 print('winawdl_radio.cpp: the radio reports the phone\'s 5 GHz AWDL channel')
+
+# Enable RTL8852BE (DEVOURER_KESTREL_8852B=ON) in winawdl/radio/CMakeLists.txt.
+cmake = pathlib.Path(sys.argv[1]) / 'radio' / 'CMakeLists.txt'
+ctext = cmake.read_text(encoding='utf-8')
+CMAKE_OLD = ('             JAGUAR3_8822E 8733B KESTREL_8852B)' + NL +
+             '    set(DEVOURER_${chip} OFF CACHE BOOL "" FORCE)' + NL +
+             'endforeach()' + NL +
+             'set(DEVOURER_KESTREL_8852C ON CACHE BOOL "" FORCE)')
+CMAKE_NEW = ('             JAGUAR3_8822E 8733B)' + NL +
+             '    set(DEVOURER_${chip} OFF CACHE BOOL "" FORCE)' + NL +
+             'endforeach()' + NL +
+             'set(DEVOURER_KESTREL_8852B ON CACHE BOOL "" FORCE)' + NL +
+             'set(DEVOURER_KESTREL_8852C ON CACHE BOOL "" FORCE)')
+if 'set(DEVOURER_KESTREL_8852B ON' in ctext:
+    print('radio/CMakeLists.txt: DEVOURER_KESTREL_8852B already enabled')
+else:
+    if ctext.count(CMAKE_OLD) != 1:
+        sys.exit('radio/CMakeLists.txt: KESTREL options moved; update patch-radio-rtl.py')
+    cmake.write_text(ctext.replace(CMAKE_OLD, CMAKE_NEW), encoding='utf-8')
+    print('radio/CMakeLists.txt: enabled DEVOURER_KESTREL_8852B for RTL8852BE')

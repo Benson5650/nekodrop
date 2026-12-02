@@ -43,7 +43,8 @@ nekodrop 在用户态直接驱动无线网卡芯片，使 Windows 原生运行�
 |---|---|---|---|
 | **Realtek RTL8852CE** | `C852` | 按需接管（原厂驱动照常连 Wi-Fi） | ⚠️ **已内置待实测**（原生内置 `nekodrop-radio-rtl.exe`，基于 [winawdl](https://github.com/raph559/winawdl)/`devourer` 完整 A-MPDU 后端；CI 已编译并通过离线单测，待在 nekodrop 内真机验证；Intel 默认行为 100% 不变） |
 | **Realtek RTL8922AE** | `8922` | 按需接管（原厂驱动照常连 Wi-Fi） | 🧪 **实验性**（`rtw89radio/`，`nekodrop-radio-rtw89.exe`，见 [RTL8922AE.md](RTL8922AE.md)）。移植 Linux `rtw89`（BE）驱动初始化流程（`rtw8922a_fw-4.bin`、ELM PHY 表、RFK、`QTA_SCC`、分区域发射功率、`ADDR_CAM_V0` 与 5 GHz 蓝牙共存授权修复）。原型配置的真机测试详见测试记录 |
-| **Realtek RTL8852BE / RTL8851BE** | `B852` `B85B` `B851` | 按需接管 | 🚧 紧随 RTL8852CE 之后接入（基于 `OpenIPC/devourer` `KESTREL_8852B`） |
+| **Realtek RTL8852BE** | `B852` `B85B` | 按需接管（原厂驱动照常连 Wi-Fi） | 🧪 **实验性**（`nekodrop-radio-rtl.exe` / `devourer` 8852B PCIe non-V1 AX DMA 与 32-bit `< 4 GiB` DMA）。已在 `10EC:B852` 真机验证拉起、`u2_nicce` 固件启动、信道 149 / 80 MHz 下 RXQ/RPQ DMA 收发闭环与安全交还原厂驱动；与苹果设备间的双向 AirDrop 互传待社区实测验证 |
+| Realtek RTL8851BE | `B851` | 按需接管 | 🚧 规划中（独立设备 ID；尚未测试） |
 | Realtek RTL8852AE | `8852` | 按需接管 | 🗓️ 规划中 |
 
 ---

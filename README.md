@@ -78,6 +78,7 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 | **MediaTek / AMD** | `mtkradio` | MT7922 / AMD RZ616 | 5 GHz 同时连 Wi-Fi（实验性）/ 按需 | ✅ 双向实测可用 |
 | **MediaTek / AMD** | `mtkradio` | MT7921 / AMD RZ608 | 按需接管 | 🧪 实验性 |
 | **Realtek** | `devourer` | RTL8852CE | 按需接管 | ✅ 社区实测可用（约 24.5 MB/s） |
+| **Realtek** | `devourer` | RTL8852BE（`10EC:B852`/`B85B`） | 按需接管 | 🧪 实验性（`10EC:B852` 真机拉起与 RXQ/RPQ DMA 收发闭环已验证，待苹果设备实测隔空投送） |
 | **Realtek** | `rtw89radio` | RTL8922AE（Wi-Fi 7） | 按需接管 | 🧪 实验性 |
 
 > 未列出的无线网卡暂不支持 AWDL（如高通 Qualcomm、博通 Broadcom、Intel BE211、老款 Intel 9260 等）。完整 PCI ID、固件版本与每张卡的详细说明见 **[网卡兼容性](docs/COMPATIBILITY.zh-CN.md)** · **[网卡状态与适配新网卡](docs/CARDS.zh-CN.md)**。
