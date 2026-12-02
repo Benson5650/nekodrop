@@ -6,6 +6,18 @@
 
 ---
 
+## v2.5.11 (Preview / 预览版)
+
+### 中文
+
+- **新增 Realtek RTL8852BE（`10EC:B852` / `B85B`）支持（实验性，只有按需模式）**（[#242](https://github.com/zheznanohana/nekodrop/pull/242)，感谢 @xiaoyueRX）：走现有的 devourer 后端（`nekodrop-radio-rtl.exe`）。作者在 `10EC:B852` 真机上验证了接管网卡、固件和射频启动、149 信道的收发 DMA，以及按需空闲后和「关闭」时把网卡还给 Realtek 驱动；**和 iPhone / Mac 之间的 AirDrop 发现与传文件还没测过**，`B85B` 也未上真机。devourer 暂时固定在作者 fork 的提交 `5392cec`（上游 raph559/devourer 的后代，只多 3 个 RTL8852BE 驱动提交，等上游合并 raph559/devourer#2 后改回上游）。这些改动也落在 RTL8852CE 共用的 PCIe/DMA 代码上，并且停止 Realtek radio 时会多等最多 3 秒让它干净退出；RTL8852CE 上没有重新实测。
+- **构建：** Intel Bz（AX203、Arrow Lake AX211）和 Ma（Meteor Lake AX211）的固件改为从固定的 linux-firmware 提交下载（文件内容和之前完全相同），上游 main 变动不会再让构建失败。
+
+### English
+
+- **Realtek RTL8852BE (`10EC:B852` / `B85B`), experimental, On demand only** ([#242](https://github.com/zheznanohana/nekodrop/pull/242), thanks @xiaoyueRX): it runs on the existing devourer backend (`nekodrop-radio-rtl.exe`). On a real `10EC:B852` the author verified taking the card, firmware and RF bring-up, RX/TX DMA on channel 149, and giving the card back to Realtek's driver after the on-demand idle time and when switched off. **AirDrop discovery and transfers with an iPhone or Mac are not tested yet**, and `B85B` has not been on hardware. devourer is pinned for now to commit `5392cec` on the author's fork (a descendant of upstream raph559/devourer with 3 RTL8852BE driver commits on top; it goes back to upstream once raph559/devourer#2 lands). The changes also touch the PCIe/DMA code RTL8852CE shares, and stopping the Realtek radio now waits up to 3 s for a clean exit; RTL8852CE has not been re-tested on hardware.
+- **Build:** the Intel Bz (AX203, AX211 on Arrow Lake) and Ma (AX211 on Meteor Lake) firmware now comes from the pinned linux-firmware commit (byte-identical files), so a change on upstream main no longer breaks the build.
+
 ## v2.5.10 (Preview / 预览版)
 
 ### 中文
