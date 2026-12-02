@@ -8,6 +8,8 @@ public enum RadioBackendKind
     Iwx,
     /// <summary>winawdl's devourer (Realtek RTL8852CE): monitor and inject only, no station.</summary>
     Devourer,
+    /// <summary>nekodrop-radio-rtw89: the Realtek RTL8922AE user-mode driver (rtw89radio/): AWDL monitor/inject on demand.</summary>
+    Rtw89,
     /// <summary>nekodrop-radio-mt: the MediaTek MT7902 driver ported from Linux mt76 (mtradio/): sniffer, inject,
     /// AWDL peer stations, and a 5 GHz Wi-Fi station on the host (the card moves between the router and AWDL).</summary>
     Mt76,
@@ -99,6 +101,7 @@ public static class CardCatalog
      * (mtradio's --test-kinds), and a station's every frame does: 5 GHz only. */
     static readonly AdapterCapabilities MediaTekCaps = new(true, false, false, false, 0x10000, StationOn24GHz: false);
     static readonly AdapterCapabilities Mt7925Caps = new(true, false, false, false, 0x200000, StationOn24GHz: false);
+    static readonly AdapterCapabilities Rtw89Caps = new(false, false, false, false, 0x100000);
     static readonly string[] MediaTekProviders = ["MediaTek"];
     /* Same Connac2 / mt7921 family as MT7902: 2.4 GHz ACKed TX is unverified on
      * MT7922, so Concurrent Wi-Fi stays 5 GHz only. MT7921 (7961 / RZ608) runs
@@ -143,6 +146,10 @@ public static class CardCatalog
         // its registers sit in a 1 MiB BAR (>= 64 KiB).
         new AdapterProfile("10EC", "C852", "Realtek", "RTL8852CE", RadioBackendKind.Devourer,
             new AdapterCapabilities(false, false, false, false, 0x10000),
+            ProxyInf, ProxyService, ProxyProvider, ["Realtek"], Active: true),
+        // Built-in Realtek RTL8922AE (rtw89radio/, nekodrop-radio-rtw89.exe):
+        // AWDL monitor and inject only (on-demand), 1 MiB BAR0.
+        new AdapterProfile("10EC", "8922", "Realtek", "RTL8922AE", RadioBackendKind.Rtw89, Rtw89Caps,
             ProxyInf, ProxyService, ProxyProvider, ["Realtek"], Active: true),
         // MediaTek MT7902 (nekodrop-radio-mt.exe, ported from Linux mt76/mt7921):
         // Concurrent with a 5 GHz network (the radio's host-side station shares the
@@ -263,6 +270,7 @@ public static class CardCatalog
         new("so", "Intel AX211 / AX411 (So, CNVi)", "8086", RadioBackendKind.Iwx, AdapterCapabilities.IntelDefault, IntelProviders),
         new("be200", "Intel BE200 (experimental)", "8086", RadioBackendKind.Iwx, Be200Caps, IntelProviders),
         new("rtl8852ce", "Realtek RTL8852CE", "10EC", RadioBackendKind.Devourer, RealtekCaps, ["Realtek"]),
+        new("rtl8922ae", "Realtek RTL8922AE", "10EC", RadioBackendKind.Rtw89, Rtw89Caps, ["Realtek"]),
         new("mt7902", "MediaTek MT7902", "14C3", RadioBackendKind.Mt76, MediaTekCaps, MediaTekProviders),
         new("mt7925", "MediaTek MT7925", "14C3", RadioBackendKind.Mt76, Mt7925Caps, MediaTekProviders),
         new("mt7922", "MediaTek MT7922 / MT7921 (RZ616 / RZ608)", "14C3", RadioBackendKind.MtkRadio, MtkRadioCaps, MtkRadioProviders),
@@ -299,11 +307,11 @@ public static class CardCatalog
         var fail = new List<string>();
         void Check(bool ok, string what) { if (!ok) fail.Add(what); }
 
-        // The Intel IDs checked below, plus BE200, RTL8852CE, MT7902, MT7925 and
-        // its RZ717 ID (#195), and four MT7922/MT7921 IDs: 26 active profiles.
+        // The Intel IDs checked below, plus BE200, RTL8852CE, RTL8922AE, MT7902, MT7925 and
+        // its RZ717 ID (#195), and four MT7922/MT7921 IDs: 27 active profiles.
         string[] intel = ["43F0", "A0F0", "02F0", "06F0", "34F0", "3DF0", "4DF0",
                           "2723", "2725", "7A70", "7AF0", "51F0", "51F1", "54F0", "7F70", "7740", "A840"];
-        Check(ActiveProfiles.Count == intel.Length + 9, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 9}");
+        Check(ActiveProfiles.Count == intel.Length + 10, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 10}");
         Check(AllProfiles.Count == ActiveProfiles.Count, $"{AllProfiles.Count} total profiles, expected {ActiveProfiles.Count}");
         foreach (var dev in intel)
         {
@@ -454,6 +462,39 @@ public static class CardCatalog
                              "nekodrop-radio-rtl.exe", "149", "--width", "80"),
                   "Devourer ch 149 default launch args");
         }
+
+        // Built-in Realtek RTL8922AE (10EC:8922): active, Rtw89 backend, forced to on demand, 1 MiB BAR.
+        const string rtw89Id = "PCI\\VEN_10EC&DEV_8922&SUBSYS_892210EC&REV_01\\4&1";
+        var r89 = MatchActive(rtw89Id);
+        if (r89 is null) fail.Add("10EC:8922 is not active");
+        else
+        {
+            Check(Classify(rtw89Id) == r89, "10EC:8922 Classify and MatchActive disagree");
+            Check(MatchActive("pci\\ven_10ec&dev_8922&subsys_892210ec&rev_01\\4&1") == r89, "lower-case 10EC:8922 not taken");
+            Check(r89.HardwareId == "PCI\\VEN_10EC&DEV_8922", $"10EC:8922 hardware ID {r89.HardwareId}");
+            Check(r89.VendorName == "Realtek" && r89.FamilyName == "RTL8922AE" && r89.Backend == RadioBackendKind.Rtw89,
+                  $"10EC:8922 vendor {r89.VendorName} family {r89.FamilyName} backend {r89.Backend}");
+            Check(!r89.Capabilities.SupportsConcurrentWifi && !r89.Capabilities.SupportsFastSend &&
+                  !r89.Capabilities.SupportsAggregate && !r89.Capabilities.SupportsKernelDriver, "10EC:8922 capabilities");
+            Check(r89.Capabilities.MinBarBytes == 0x100000, $"10EC:8922 BAR {r89.Capabilities.MinBarBytes:x}");
+            Check(EffectiveMode(NetMode.Concurrent, r89.Capabilities) == NetMode.OnDemand, "10EC:8922 Concurrent not forced to OnDemand");
+            Check(EffectiveMode(NetMode.OnDemand, r89.Capabilities) == NetMode.OnDemand, "10EC:8922 OnDemand changed");
+            Check(EffectiveMode(NetMode.Off, r89.Capabilities) == NetMode.Off, "10EC:8922 Off changed");
+            Check(IsVendorProviderMatch(r89, "Realtek Semiconductor Corp."), "10EC:8922 Realtek provider not matched");
+            Check(!IsVendorProviderMatch(r89, "Intel"), "Intel provider matched as Realtek 8922's");
+            Check(!IsVendorProviderMatch(r89, "winairdrop project"), "proxy provider matched as Realtek 8922's");
+            Check(SameLaunch(BuildRadioLaunch(r89, 6, true, "ZZ", @"C:\run\sta.conf", true, true, true, true, highThroughput: true),
+                             "nekodrop-radio-rtw89.exe", "6", "--width", "20"),
+                  "Rtw89 ch 6 launch args must strip unsupported flags and ZZ country");
+            Check(SameLaunch(BuildRadioLaunch(r89, 149, false, "00", null, false, false),
+                             "nekodrop-radio-rtw89.exe", "149", "--width", "80"),
+                  "Rtw89 ch 149 launch args must omit 00 country");
+            Check(SameLaunch(BuildRadioLaunch(r89, 149, true, "CA", @"C:\run\sta.conf", true, true, true, true, highThroughput: true),
+                             "nekodrop-radio-rtw89.exe", "149", "--width", "80", "--country", "CA"),
+                  "Rtw89 ch 149 launch args with CA country");
+        }
+        var mr89 = ManualProfile("PCI\\VEN_10EC&DEV_8922", "rtl8922ae");
+        Check(mr89 is { Backend: RadioBackendKind.Rtw89, RadioFamily: null }, "manual rtl8922ae profile");
 
         // Built-in MediaTek MT7902: active, Mt76 backend, Concurrent kept; the station
         // config and the country go to the radio, no Intel option does.

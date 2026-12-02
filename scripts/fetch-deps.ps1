@@ -2,7 +2,7 @@
 #   winawdl         radio pipe, RTL8852CE radio, awdld (OWL), Wintun, AirDrop engine (MIT/GPL-2.0/GPL-3.0)
 #   devourer        winawdl's Realtek RTL8852CE user-mode radio library (GPL-2.0)
 #   ForbiddenItlwm  iwlwifi firmware and its licence (GPL-2.0 / Intel redistribution)
-#   linux-firmware  the MediaTek MT7902/MT7921/MT7922 and Intel BE200/BE201 firmware and their licences
+#   linux-firmware  the MediaTek MT7902/MT7921/MT7922, Realtek RTL8922AE and Intel BE200/BE201 firmware and their licences
 #   anDrop          its Huawei Share runtime for the optional Huawei Share worker (GPL-3.0)
 #   WirDrop         its Apple ID sign-in (appleid.exe, appleid-anisette.exe) for Contacts Only (MIT)
 #   winlibs MinGW   GCC for awdld
@@ -85,6 +85,20 @@ foreach ($f in @(@('WIFI_RAM_CODE_MT7925_1_1.bin', '329C0E27F780550789E4EBA47452
            (Join-Path $mt7925Fw $f[0]) $f[1]
 }
 "linux-firmware (MT7925) @ $($lfw.Substring(0, 7))"
+
+# Realtek RTL8922AE firmware and licence from the same pinned linux-firmware commit.
+$rtw89Fw = Join-Path $tp 'linux-firmware-rtw8922a'
+New-Item -ItemType Directory -Force $rtw89Fw | Out-Null
+foreach ($f in @(@('rtw89/rtw8922a_fw.bin', '84458F2FA7C9A730FAE242D858A82814141421D66A1F672A10121982513DAF6D'),
+                 @('rtw89/rtw8922a_fw-1.bin', '4340BC322912F30F1793BB57A1747C23B15E40DB2DF628D6687D1DDF722F2828'),
+                 @('rtw89/rtw8922a_fw-2.bin', '9CA08CD3098B954CC0D44EDD5C0B079877E5DD9B98D55CFEC1C302B41475D88C'),
+                 @('rtw89/rtw8922a_fw-3.bin', '484F496BC149706B92C7352925FEF4155FECB60BC61EC0F5C55A3B651ED915F4'),
+                 @('rtw89/rtw8922a_fw-4.bin', 'D11927F593C82879BD0437435475D7915A60932374747984B3DC906A23009DEA'),
+                 @('LICENCE.rtlwifi_firmware.txt', 'A61351665B4F264F6C631364F85B907D8F8F41F8B369533EF4021765F9F3B62E'))) {
+  Get-File "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/$lfw/$($f[0])" `
+           (Join-Path $rtw89Fw (Split-Path $f[0] -Leaf)) $f[1]
+}
+"linux-firmware (Realtek RTL8922AE) @ $($lfw.Substring(0, 7))"
 
 # Intel BE200 (GL/FM) and BE201 (Bz/FM) API 100 firmware (embeds PNVM in TLV 74).
 $be200Fw = Join-Path $tp 'linux-firmware-iwlwifi-be200'

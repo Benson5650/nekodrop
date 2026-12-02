@@ -6,6 +6,18 @@
 
 ---
 
+## Unreleased / 未发布
+
+### 中文
+
+- **新增 Realtek RTL8922AE（`10EC:8922`，Wi-Fi 7）实验性按需模式支持**：新增用户态 `rtw89radio` 驱动（`nekodrop-radio-rtw89.exe`），完整实现固件加载、ELM PHY 表与 RFK 校准、`QTA_SCC` 收发、分地区功率表与 5 GHz 蓝牙共存授权。
+
+### English
+
+- **Added Realtek RTL8922AE (`10EC:8922`, Wi-Fi 7) experimental On-Demand support**: added the `rtw89radio/` user-mode radio daemon (`nekodrop-radio-rtw89.exe`) implementing firmware download, ELM PHY tables, late RFK, `QTA_SCC` TX/RX, regulatory TX power limits, and 5 GHz Bluetooth coexistence grants.
+
+---
+
 ## v2.5.6 (Preview / 预览版)
 
 ### 中文
