@@ -388,6 +388,19 @@ public static class CardCatalog
             Check(!IsVendorProviderMatch(r, "Intel"), "Intel provider matched as Realtek's");
             Check(!IsVendorProviderMatch(r, "winairdrop project"), "proxy provider matched as Realtek's");
         }
+        foreach (var dev in new[] { "B852", "B85B" })
+        {
+            var id = $"PCI\\VEN_10EC&DEV_{dev}&SUBSYS_54711A3B&REV_00\\4&1";
+            var beRtl = MatchActive(id);
+            if (beRtl is null) { fail.Add($"10EC:{dev} is not active"); continue; }
+            Check(Classify(id) == beRtl, $"10EC:{dev} Classify and MatchActive disagree");
+            Check(beRtl.VendorName == "Realtek" && beRtl.FamilyName == "RTL8852BE" && beRtl.Backend == RadioBackendKind.Devourer,
+                  $"10EC:{dev} vendor/family/backend");
+            Check(!beRtl.Capabilities.SupportsConcurrentWifi && beRtl.Capabilities.MinBarBytes == 0x10000, $"10EC:{dev} capabilities");
+            Check(EffectiveMode(NetMode.Concurrent, beRtl.Capabilities) == NetMode.OnDemand, $"10EC:{dev} Concurrent not forced to OnDemand");
+        }
+        Check(ManualProfile(@"PCI\VEN_10EC&DEV_B852", "rtl8852be") is { Backend: RadioBackendKind.Devourer, RadioFamily: null },
+              "manual rtl8852be profile");
 
         // Radio launch planning for Intel (Iwx) and Realtek (Devourer).
         static bool SameLaunch(RadioLaunch got, string exe, params string[] args) =>
