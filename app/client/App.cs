@@ -2,6 +2,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -1162,11 +1163,11 @@ public sealed class App : Application
                 string label, error;
                 if (!string.IsNullOrEmpty(batchId) && _recentBatches.TryGetValue(batchId, out var batchPaths))
                 {
-                    ok = MediaHelper.CopyToClipboard(batchPaths, null, out label, out error);
+                    ok = MediaHelper.CopyToClipboard(batchPaths, null, out label, out error, preferText: true);
                 }
                 else if (!string.IsNullOrEmpty(recId) && Model.History.FirstOrDefault(r => r.Id == recId) is { } rec)
                 {
-                    ok = MediaHelper.CopyToClipboard(rec.Paths, rec.Url, out label, out error);
+                    ok = MediaHelper.CopyToClipboard(rec.Paths, rec.Url, out label, out error, preferText: rec.IsReceived);
                 }
                 else if (!string.IsNullOrEmpty(filePath) && MediaHelper.IsInsideFolder(filePath, Settings.SaveFolder))
                 {
@@ -1855,7 +1856,14 @@ public sealed class App : Application
                     LivePhoto = isLive,
                 });
             }
-            return (records, hero);
+            string? clipboardText = null;
+            if (relayTo is null && IsAirDropRequestId(id) && records.All(r => !r.IsLink))
+            {
+                var receivedPaths = records.SelectMany(r => r.Paths).ToList();
+                if (receivedPaths.All(path => MediaHelper.IsInsideFolder(path, folder)))
+                    clipboardText = ReceivedText.TryReadBatch(receivedPaths);
+            }
+            return (records, hero, clipboardText);
         });
 
         var hero = built.hero ?? askIcon;
@@ -1886,6 +1894,11 @@ public sealed class App : Application
         await Dispatcher.InvokeAsync(() =>
         {
             foreach (var rec in built.records) AddHistory(rec);
+            if (built.clipboardText is { } text)
+            {
+                try { Clipboard.SetText(text); }
+                catch (ExternalException e) { EngineLog($"clipboard: could not copy received text (0x{e.HResult:X8})"); }
+            }
             Model.RaiseStored();
             if (shouldRelay)
             {

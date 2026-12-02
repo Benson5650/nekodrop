@@ -58,10 +58,11 @@ public static partial class MediaHelper
     }
 
     /// <summary>
-    /// Copies a web URL, a picture (both Bitmap for chat apps and FileDrop for Explorer),
-    /// or one/more files to the Windows clipboard. Must be called on the UI (STA) thread.
+    /// Copies a web URL, received text, a picture, or one or more files to the
+    /// Windows clipboard. Must be called on the UI (STA) thread.
     /// </summary>
-    public static bool CopyToClipboard(IEnumerable<string> paths, string? url, out string label, out string error)
+    public static bool CopyToClipboard(IEnumerable<string> paths, string? url, out string label, out string error,
+                                       bool preferText = false)
     {
         label = "";
         error = "";
@@ -92,6 +93,14 @@ public static partial class MediaHelper
                 }
             }
 
+            var fileLabel = existing.Count == 1 ? Path.GetFileName(existing[0]) : L.F("done.items", existing.Count);
+            if (preferText && ReceivedText.TryReadBatch(existing) is { } text)
+            {
+                Clipboard.SetText(text);
+                label = fileLabel;
+                return true;
+            }
+
             var drop = new StringCollection();
             foreach (var p in existing) drop.Add(p);
             var data = new DataObject();
@@ -108,7 +117,7 @@ public static partial class MediaHelper
             }
 
             Clipboard.SetDataObject(data, true);
-            label = existing.Count == 1 ? Path.GetFileName(existing[0]) : L.F("done.items", existing.Count);
+            label = fileLabel;
             return true;
         }
         catch (Exception e)
