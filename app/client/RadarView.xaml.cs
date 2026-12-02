@@ -35,6 +35,8 @@ public partial class RadarView : UserControl
     readonly HashSet<Request> _watched = [];
     readonly Ellipse _hubDisc = new() { StrokeThickness = 1.5 };
     readonly TextBlock _hubIcon = new() { RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1) };
+    // Manga themes: the black cat stands for this PC.
+    readonly CatMark _hubCat = new() { Width = 40, Height = 40, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
     // A green ring that leaves this PC once when files arrive.
     readonly Ellipse _hubWave = new() { StrokeThickness = 2, Opacity = 0, IsHitTestVisible = false, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1) };
     System.Windows.Threading.DispatcherTimer? _doneTimer;
@@ -129,12 +131,13 @@ public partial class RadarView : UserControl
         _hubSpinner.RenderTransform = new RotateTransform();
         _hub.Children.Add(disc);
         _hub.Children.Add(_hubSpinner);
-        _hubRing.SetResourceReference(ProgressRing.StrokeProperty, "Accent");
+        _hubRing.SetResourceReference(ProgressRing.StrokeProperty, "Sending");
         _hubRing.SetResourceReference(ProgressRing.TrackProperty, "Border");
         _hub.Children.Add(_hubRing);
         _hubWave.SetResourceReference(Shape.StrokeProperty, "Success");
         _hub.Children.Add(_hubWave);
         _hub.Children.Add(icon);
+        _hub.Children.Add(_hubCat);
         _hubLabel.Text = L.T("radar.thisPc");
         _hubLabel.FontSize = 11;
         _hubLabel.FontWeight = FontWeights.Medium;
@@ -174,8 +177,12 @@ public partial class RadarView : UserControl
     {
         _hubIcon.Text = done ? "" : HubLaptop() ? "" : ""; // a check, a laptop or a desktop monitor
         _hubIcon.SetResourceReference(TextBlock.ForegroundProperty, done ? "Success" : "Accent");
-        _hubDisc.SetResourceReference(Shape.StrokeProperty, done ? "Success" : "Accent");
-        _hubDisc.SetResourceReference(Shape.FillProperty, done ? "SuccessBg" : "AccentSubtle");
+        // Manga themes: the cat on a white disc with an ink outline; the check mark still replaces it when files arrive.
+        var cat = Theme.Manga && !done;
+        _hubCat.Visibility = cat ? Visibility.Visible : Visibility.Collapsed;
+        _hubIcon.Visibility = cat ? Visibility.Collapsed : Visibility.Visible;
+        _hubDisc.SetResourceReference(Shape.StrokeProperty, done ? "Success" : cat ? "Frame" : "Accent");
+        _hubDisc.SetResourceReference(Shape.FillProperty, done ? "SuccessBg" : cat ? "DialogSurface" : "AccentSubtle");
         _hubDisc.StrokeThickness = done ? 2.5 : 1.5;
     }
 
@@ -529,7 +536,7 @@ public partial class RadarView : UserControl
         if (sender is not FrameworkElement root) return;
         if (root is Border row)
         {
-            row.SetResourceReference(Border.BorderBrushProperty, on ? "Accent" : "Border");
+            row.SetResourceReference(Border.BorderBrushProperty, on ? "Accent" : "Frame");
             return;
         }
         if (Find(root, "Glow") is UIElement glow) glow.Visibility = on ? Visibility.Visible : Visibility.Hidden;

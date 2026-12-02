@@ -71,6 +71,8 @@
                   AutomationProperties.Name="{local:T recv.title}">
             <local:AirDropMark x:Name="Mark" Width="18" Height="18" Brush="{DynamicResource Accent}"/>
           </Button>
+          <!-- Manga themes: the black cat as the brand mark -->
+          <local:CatMark Width="20" Height="20" Margin="0,0,6,0" VerticalAlignment="Center" Visibility="{DynamicResource SkinOnly}"/>
           <TextBlock Text="nekodrop" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
           <!-- Status pill: opens the quick controls -->
           <ToggleButton x:Name="StatusPill" shell:WindowChrome.IsHitTestVisibleInChrome="True" Cursor="Hand" FocusVisualStyle="{x:Null}"
@@ -96,6 +98,10 @@
         </StackPanel>
       </DockPanel>
     </Border>
+
+    <!-- Manga themes: a colour stripe under the title bar -->
+    <Border Grid.Row="0" Height="3" VerticalAlignment="Bottom" Background="{DynamicResource Stripe}" IsHitTestVisible="False"
+            Visibility="{DynamicResource SkinOnly}"/>
 
     <!-- Who can send to this PC, under the AirDrop mark -->
     <Popup x:Name="ReceivePopup" PlacementTarget="{Binding ElementName=MarkButton}" Placement="Bottom" VerticalOffset="6"
