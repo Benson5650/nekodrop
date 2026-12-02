@@ -665,9 +665,29 @@ public static class CardCatalog
                   (RadioOptions.FastUnlock | RadioOptions.CoexPlan | RadioOptions.DataPlaneAccel | RadioOptions.StationWifi6),
               "8086:A840 supported options");
         Check(MatchActive(@"PCI\VEN_8086&DEV_43F0") is { } ax201 &&
-              RadioBackends.Get(ax201.Backend).Supported(ax201) == (RadioOptions)31, "8086:43F0 supported options");
+              RadioBackends.Get(ax201.Backend).Supported(ax201) ==
+                  (RadioOptions.FastUnlock | RadioOptions.CoexPlan | RadioOptions.HighThroughput | RadioOptions.DataPlaneAccel | RadioOptions.StationWifi6),
+              "8086:43F0 supported options");
         Check(MatchActive(@"PCI\VEN_10EC&DEV_C852") is { } rtl852 &&
               RadioBackends.Get(rtl852.Backend).Supported(rtl852) == RadioOptions.HighThroughput, "10EC:C852 supported options");
+        // Every card with every experimental option on: the launch carries only what its backend says it acts on.
+        foreach (var p in ActiveProfiles)
+        {
+            var supported = RadioBackends.Get(p.Backend).Supported(p);
+            var launch = BuildRadioLaunch(p, 149, false, "JP", @"C:\run\sta.conf", true, true, true, true, true);
+            string id = $"{p.VendorId}:{p.DeviceId}";
+            Check(supported.HasFlag(RadioOptions.FastUnlock) || !launch.Args.Contains("--fast-unlock"), $"{id} --fast-unlock without support");
+            Check(supported.HasFlag(RadioOptions.CoexPlan) || !launch.Args.Contains("--coex-plan"), $"{id} --coex-plan without support");
+            Check(supported.HasFlag(RadioOptions.HighThroughput) || (!launch.Args.Contains("--he80") && launch.AwdlHe80Override is false),
+                  $"{id} high throughput without support");
+            Check(p.Backend != RadioBackendKind.Iwx || supported.HasFlag(RadioOptions.HighThroughput) == launch.Args.Contains("--he80"),
+                  $"{id} --he80 disagrees with its supported options");
+        }
+        // The MediaTek stations write their TAP frames on the threads sta.conf asks for; no card but the Intel ones is Wi-Fi 6 capable.
+        Check(MatchActive(@"PCI\VEN_14C3&DEV_7902") is { } mt7902Profile &&
+              RadioBackends.Get(mt7902Profile.Backend).Supported(mt7902Profile) == (RadioOptions.HighThroughput | RadioOptions.DataPlaneAccel) &&
+              BuildRadioLaunch(mt7902Profile, 44, false, "JP", null, true, false, highThroughput: true).AwdlHe80Override is null,
+              "14C3:7902 supported options");
 
         // Experimental Intel BE200 (8086:272B): active like the other cards, Concurrent & on demand, --family be200.
         const string be200 = "PCI\\VEN_8086&DEV_272B&SUBSYS_00F48086&REV_1A\\4&1";

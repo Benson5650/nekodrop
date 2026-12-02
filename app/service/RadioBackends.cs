@@ -51,9 +51,9 @@ public enum RadioOptions
     CoexPlan = 2,
     /// <summary>radio --he80 and awdld -H -M 1500</summary>
     HighThroughput = 4,
-    /// <summary>sta.conf ba=1 and tap_writers=2 (Intel station only)</summary>
+    /// <summary>sta.conf ba=1 (Intel only; the MediaTek stations always have it) and tap_writers=2 (every station)</summary>
     DataPlaneAccel = 8,
-    /// <summary>sta.conf he=1 (Intel station only)</summary>
+    /// <summary>sta.conf he=1 (Intel station only; the MediaTek stations are not Wi-Fi 6 capable)</summary>
     StationWifi6 = 16,
 }
 
@@ -167,8 +167,10 @@ public sealed class Mt76RadioBackend : IRadioBackend
     public RadioBackendKind Kind => RadioBackendKind.Mt76;
     public string ExeName => "nekodrop-radio-mt.exe";
 
-    /// <summary>The MT7925 takes --he80; the MT7902's awdld takes the high-throughput flags alone.</summary>
-    public RadioOptions Supported(AdapterProfile profile) => RadioOptions.HighThroughput;
+    /// <summary>The MT7925 takes --he80; the MT7902's awdld takes the high-throughput flags alone.
+    /// The station writes its TAP frames on the threads sta.conf asks for.</summary>
+    public RadioOptions Supported(AdapterProfile profile) =>
+        RadioOptions.HighThroughput | (profile.Capabilities.SupportsConcurrentWifi ? RadioOptions.DataPlaneAccel : RadioOptions.None);
 
     /// <summary>The MT7925, under MediaTek's ID or AMD's RZ717 one (#195).</summary>
     internal static bool IsMt7925(AdapterProfile profile) => profile is { VendorId: "14C3", DeviceId: "7925" or "0717" };
@@ -214,7 +216,8 @@ public sealed class MtkRadioBackend : IRadioBackend
     public RadioBackendKind Kind => RadioBackendKind.MtkRadio;
     public string ExeName => "nekodrop-radio-mtk.exe";
 
-    public RadioOptions Supported(AdapterProfile profile) => RadioOptions.HighThroughput;
+    public RadioOptions Supported(AdapterProfile profile) =>
+        RadioOptions.HighThroughput | (profile.Capabilities.SupportsConcurrentWifi ? RadioOptions.DataPlaneAccel : RadioOptions.None);
 
     public IReadOnlyList<string> BuildArgs(RadioStart s)
     {

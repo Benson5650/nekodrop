@@ -345,6 +345,7 @@
   "set.card.recognized": "発見",
   "set.card.unrecognized": "未発見",
   "set.experimental": "実験",
+  "set.optionsUnsupported": "グレー表示の項目は、オンでもオフでも、このネットワークカードには効果がありません。",
   "set.coexPlan": "Appleスタイルのタイムシェアは、Wi-FiとAirDropが異なるチャンネルを使用するとき",
   "set.coexPlan.hint": "ネコドロップがエアドロップ以外のチャンネルで5GHzのWi-Fiである場合のみ、MacOSが行うように、ルーターはエアドロップの16スケジュールの入力(ルーターのトラフィックによって転送時に4時点で1〜6時点で)のいくつかに入り、PCはエアドロップのフレームを送信しませんので、iPhoneはパソコンがルーターと一緒にいるときを知っています。",
   "set.fastUnlock": "パシブ5GHzチャンネルのスピードアップ",
