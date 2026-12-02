@@ -1055,6 +1055,8 @@ public sealed class Supervisor : IDisposable
                         lock (_lock) staMac = TapMac.StationMac(_cfg, card?.InstanceId);
                         staConf = Wlan.WriteStaConfig(net, radioId, _cfg.DataPlaneAccel, _cfg.StationWifi6, staMac);
                         stationNet = net;
+                        // Windows' static IPv4 setup, if the user set one, goes to the TAP too (#225).
+                        WlanIpv4.ApplyToStation(Say, tapId);
                         Say($"Wi-Fi: joining \"{net.Ssid}\" ({net.Security}, channel {net.Channel}) beside AirDrop" +
                             (staMac is not null ? " (using Windows' Wi-Fi MAC address)" : ""));
                     }

@@ -102,25 +102,81 @@ static class WlanIpv4
                 Thread.Sleep(500);
             if (nic is null) { say("Wi-Fi: the Wi-Fi interface is not up; static IPv4 not set again"); return; }
             var name = nic.Name;
-            bool ok = true;
-            if (setup.Addresses.Length > 0)
-            {
-                string[] first = ["interface", "ipv4", "set", "address", $"name={name}", "source=static",
-                                  $"address={setup.Addresses[0]}", $"mask={setup.Masks[0]}"];
-                if (setup.Gateways.Length > 0) first = [.. first, $"gateway={setup.Gateways[0]}"];
-                ok &= Netsh(say, first);
-                for (int i = 1; i < setup.Addresses.Length; i++)
-                    ok &= Netsh(say, ["interface", "ipv4", "add", "address", $"name={name}", $"address={setup.Addresses[i]}", $"mask={setup.Masks[i]}"]);
-            }
-            for (int i = 0; i < setup.Dns.Length; i++)
-                ok &= i == 0
-                    ? Netsh(say, ["interface", "ipv4", "set", "dnsservers", $"name={name}", "source=static", $"address={setup.Dns[0]}", "register=primary", "validate=no"])
-                    : Netsh(say, ["interface", "ipv4", "add", "dnsservers", $"name={name}", $"address={setup.Dns[i]}", $"index={i + 1}", "validate=no"]);
-            say(ok ? $"Wi-Fi: set Windows' static IPv4 setup again on \"{name}\"" : "Wi-Fi: setting the static IPv4 setup again failed in part");
+            say(Apply(say, name, setup) ? $"Wi-Fi: set Windows' static IPv4 setup again on \"{name}\"" : "Wi-Fi: setting the static IPv4 setup again failed in part");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or NetworkInformationException)
         {
             say("Wi-Fi: could not set the static IPv4 setup again: " + e.Message);
+        }
+    }
+
+    static bool Apply(Action<string> say, string name, Setup setup)
+    {
+        bool ok = true;
+        if (setup.Addresses.Length > 0)
+        {
+            string[] first = ["interface", "ipv4", "set", "address", $"name={name}", "source=static",
+                              $"address={setup.Addresses[0]}", $"mask={setup.Masks[0]}"];
+            if (setup.Gateways.Length > 0) first = [.. first, $"gateway={setup.Gateways[0]}"];
+            ok &= Netsh(say, first);
+            for (int i = 1; i < setup.Addresses.Length; i++)
+                ok &= Netsh(say, ["interface", "ipv4", "add", "address", $"name={name}", $"address={setup.Addresses[i]}", $"mask={setup.Masks[i]}"]);
+        }
+        for (int i = 0; i < setup.Dns.Length; i++)
+            ok &= i == 0
+                ? Netsh(say, ["interface", "ipv4", "set", "dnsservers", $"name={name}", "source=static", $"address={setup.Dns[0]}", "register=primary", "validate=no"])
+                : Netsh(say, ["interface", "ipv4", "add", "dnsservers", $"name={name}", $"address={setup.Dns[i]}", $"index={i + 1}", "validate=no"]);
+        return ok;
+    }
+
+    static string TapMarker => Path.Combine(ServiceConfig.Folder, "wlan-ipv4.tap");
+
+    /// <summary>
+    /// Concurrent mode: Wi-Fi goes out through the "nekodrop" adapter, so the
+    /// static setup kept from Windows' Wi-Fi is set there too, before it joins
+    /// (#225). Once Windows' Wi-Fi is back on DHCP, the adapter goes back to DHCP
+    /// at its next join. The adapter otherwise stays as the user set it.
+    /// </summary>
+    public static void ApplyToStation(Action<string> say, Guid tapId)
+    {
+        try
+        {
+            var tap = Find(tapId);
+            if (tap is null) return;
+            Setup? setup = null;
+            if (System.IO.File.Exists(File))
+                setup = JsonSerializer.Deserialize<Setup>(System.IO.File.ReadAllText(File));
+            if (setup is not null)
+            {
+                using (var key = Registry.LocalMachine.OpenSubKey(KeyPath(tapId)))
+                {
+                    if (key is not null)
+                    {
+                        var now = Read(key);
+                        if ((setup.Addresses.Length == 0 || now.Addresses.SequenceEqual(setup.Addresses)) &&
+                            (setup.Dns.Length == 0 || now.Dns.SequenceEqual(setup.Dns)))
+                        {
+                            System.IO.File.WriteAllText(TapMarker, tapId.ToString());
+                            return;
+                        }
+                    }
+                }
+                var ok = Apply(say, tap.Name, setup);
+                System.IO.File.WriteAllText(TapMarker, tapId.ToString());
+                say(ok ? $"Wi-Fi: \"{tap.Name}\" uses Windows' static IPv4 setup" : $"Wi-Fi: setting the static IPv4 setup on \"{tap.Name}\" failed in part");
+            }
+            else if (System.IO.File.Exists(TapMarker))
+            {
+                // Set static by nekodrop earlier, and Windows' Wi-Fi is on DHCP now.
+                var ok = Netsh(say, ["interface", "ipv4", "set", "address", $"name={tap.Name}", "source=dhcp"]) &
+                         Netsh(say, ["interface", "ipv4", "set", "dnsservers", $"name={tap.Name}", "source=dhcp"]);
+                System.IO.File.Delete(TapMarker);
+                say(ok ? $"Wi-Fi: \"{tap.Name}\" is back on DHCP, as Windows' Wi-Fi is" : $"Wi-Fi: putting \"{tap.Name}\" back on DHCP failed in part");
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or JsonException or NetworkInformationException)
+        {
+            say("Wi-Fi: could not set the station adapter's IPv4 setup: " + e.Message);
         }
     }
 
