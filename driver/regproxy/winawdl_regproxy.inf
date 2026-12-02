@@ -81,6 +81,12 @@ AddReg  = RegProxy_HwAddReg
 [RegProxy_HwAddReg]
 ; Device object reachable by SYSTEM and Administrators only.
 HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GA;;;BA)"
+; The proxy uses no interrupt, but Windows still assigns the card one. Without
+; this it asks for a line-based (INTx) interrupt, which some boards do not route
+; to the Wi-Fi slot: the card then failed with code 12 (no free resources), and
+; even the vendor driver kept code 12 until a restart (#236, AX200). The vendor
+; drivers and nekodrop-wlan.inf ask for MSI, which these cards support.
+HKR,"Interrupt Management\MessageSignaledInterruptProperties",MSISupported,0x00010001,1
 
 [RegProxy.NT.Services]
 ; The reflector as the function driver, added here (SPSVCINST_ASSOCSERVICE in
