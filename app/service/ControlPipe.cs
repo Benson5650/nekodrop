@@ -11,6 +11,7 @@ namespace NekoDrop.Service;
 /// \\.\pipe\nekodrop: one JSON object a line in each direction. Commands:
 /// {"do":"status"}, {"do":"mode","mode":"concurrent|ondemand|off"},
 /// {"do":"wake"}, {"do":"touch"}, {"do":"stop"}. Events: "state", "log".
+/// The desktop app sends "client-open" on connect and "client-quit" on explicit Quit.
 /// Interactive users and SYSTEM may connect; nothing from the network can.
 /// </summary>
 public sealed class ControlPipe(Supervisor sup)
@@ -69,6 +70,11 @@ public sealed class ControlPipe(Supervisor sup)
                 switch ((string?)cmd?["do"])
                 {
                     case "status": await Send(writer, sup.Snapshot()); break;
+                    case "client-open": sup.ClientOpened(); break;
+                    case "client-quit":
+                        sup.ClientQuit();
+                        await Send(writer, new JsonObject { ["event"] = "client-quit" });
+                        break;
                     case "wake": sup.Wake(retry: (bool?)cmd?["retry"] == true, fromBle: (bool?)cmd?["fromBle"] == true); break;
                     case "panel-visible": sup.SetPanelVisible(pipe, (bool?)cmd?["on"] == true); break;
                     case "touch": sup.Touch(); break;

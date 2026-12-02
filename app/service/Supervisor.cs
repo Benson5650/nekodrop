@@ -51,6 +51,8 @@ public sealed class Supervisor : IDisposable
     string _detail = "";
     volatile bool _wanted;
     int _queuedStart = -1, _stoppingEpoch = -1;
+    int _quitHandBackEpoch = -1, _handBackBindRetryEpoch = -1;
+    bool _wakeAfterQuitHandBack;
     int _stationModeEpoch = -1;
     long _awdlPipeVersion;
     bool _stationRetained, _awdlAttached, _awdlHe80;
@@ -58,6 +60,8 @@ public sealed class Supervisor : IDisposable
     /// <summary>The card already told that its vendor has no driver in the store (said once).</summary>
     string? _noVendorDriverSaid;
     Card.Info? _takenCard;
+    // Keep the snapshot across radio restarts while Windows does not own this card.
+    (string InstanceId, bool Enabled)? _windowsRadioBeforeTake;
     /// <summary>The give-back task restores Windows' profiles and may retry through PnP.</summary>
     sealed record WifiReconnect(int Epoch, string InstanceId, Task<bool> Completion, bool PresentOnRecheck = false)
     {
@@ -298,8 +302,8 @@ public sealed class Supervisor : IDisposable
         SayHeader();
         _ = Task.Run(WarnIfAirDropPortsReserved);
         _ = Task.Run(SetTapMetric);
-        if (KernelDriver) Start("boot (kernel driver: Windows keeps Wi-Fi)");
-        else if (EffectiveMode() == NetMode.Concurrent) Start("boot (concurrent mode)");
+        if (!_cfg.PausedAfterQuit && KernelDriver) Start("boot (kernel driver: Windows keeps Wi-Fi)");
+        else if (!_cfg.PausedAfterQuit && EffectiveMode() == NetMode.Concurrent) Start("boot (concurrent mode)");
         else
         {
             EnsureVendorDriver();
@@ -308,6 +312,48 @@ public sealed class Supervisor : IDisposable
                 _ = Task.Run(() => WlanBackup.Restore(Say, TimeSpan.FromSeconds(30), target.InstanceId, _cts.Token));
         }
         _ = Task.Run(() => Watchdog(_cts.Token));
+    }
+
+    public void ClientQuit()
+    {
+        lock (_lock)
+        {
+            if (_cts.IsCancellationRequested) return;
+            SetQuitPause(true);
+            _wakeAfterQuitHandBack = false;
+            _quickReleaseAt = DateTime.MinValue;
+            Stop("desktop app quit", giveBack: true, background: true);
+            _quitHandBackEpoch = _stoppingEpoch;
+        }
+    }
+
+    public void ClientOpened()
+    {
+        lock (_lock)
+        {
+            if (_cts.IsCancellationRequested || !_cfg.PausedAfterQuit) return;
+            SetQuitPause(false);
+            ResumeAfterQuit(wake: false);
+        }
+    }
+
+    void SetQuitPause(bool pause)
+    {
+        if (_cfg.PausedAfterQuit == pause) return;
+        _cfg.PausedAfterQuit = pause;
+        try { _cfg.Save(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            Say("could not save the desktop app pause state: " + e.Message);
+        }
+    }
+
+    internal static bool ShouldResumeAfterQuit(NetMode mode, bool wake) =>
+        mode == NetMode.Concurrent || (mode == NetMode.OnDemand && wake);
+
+    void ResumeAfterQuit(bool wake)
+    {
+        if (ShouldResumeAfterQuit(EffectiveMode(), wake)) Start("desktop app reopened", wake);
     }
 
     public void SetMode(NetMode mode)
@@ -328,7 +374,7 @@ public sealed class Supervisor : IDisposable
             // Register this selection under the same lock as its configuration.
             // A later request can supersede the hardware work waiting for the launch gate.
             var selected = EffectiveMode();
-            if (!QueueStationMode(previous, selected))
+            if (!_cfg.PausedAfterQuit && !QueueStationMode(previous, selected))
             {
                 if (selected == NetMode.Concurrent)
                     Start("mode changed", wake: false, restart: previous != NetMode.Concurrent && _wanted && !_windowsOwnsStation);
@@ -651,7 +697,7 @@ public sealed class Supervisor : IDisposable
     {
         lock (_lock)
         {
-            if (_holdFirmwareRetry && !retry) return;
+            if (_cfg.PausedAfterQuit || (_holdFirmwareRetry && !retry)) return;
             var now = DateTime.UtcNow;
             if (fromBle && !retry)
             {
@@ -704,7 +750,13 @@ public sealed class Supervisor : IDisposable
         int epoch;
         lock (_lock)
         {
-            if (_cts.IsCancellationRequested || (wake && _cfg.Mode == NetMode.Off)) return;
+            if (_cts.IsCancellationRequested || _cfg.PausedAfterQuit || (wake && _cfg.Mode == NetMode.Off)) return;
+            if (_quitHandBackEpoch == _wifiEpoch)
+            {
+                // A quick reopen can request Wi-Fi before the native driver has finished starting.
+                _wakeAfterQuitHandBack |= wake;
+                return;
+            }
             // A window or BLE wake can arrive while the retained station is still waiting
             // for the new awdld to attach. Keep that radio generation and its TAP alive.
             if (CanSkipStart(restart, _wanted, _queuedStart == _wifiEpoch, _stationModeEpoch == _wifiEpoch, State)) return;
@@ -751,7 +803,9 @@ public sealed class Supervisor : IDisposable
             _runningStationConnected = false;
             _pendingManualSuccess = null;
             _stationVersion++;
+            bool finishingQuit = _quitHandBackEpoch == _wifiEpoch;
             _stoppingEpoch = epoch = ++_wifiEpoch;
+            if (finishingQuit) _quitHandBackEpoch = epoch;
             _wifiCancel.Cancel();
             _wifiCancel = new();
         }
@@ -825,7 +879,17 @@ public sealed class Supervisor : IDisposable
         }
         finally
         {
-            lock (_lock) if (_stoppingEpoch == epoch) _stoppingEpoch = -1;
+            lock (_lock)
+            {
+                if (_stoppingEpoch == epoch) _stoppingEpoch = -1;
+                if (_quitHandBackEpoch == epoch && _handBackBindRetryEpoch != epoch)
+                {
+                    _quitHandBackEpoch = -1;
+                    bool wake = _wakeAfterQuitHandBack;
+                    _wakeAfterQuitHandBack = false;
+                    if (epoch == _wifiEpoch && !_cfg.PausedAfterQuit) ResumeAfterQuit(wake);
+                }
+            }
             _launchGate.Release();
         }
         Publish();
@@ -2094,6 +2158,17 @@ public sealed class Supervisor : IDisposable
         {
             WlanBackup.Restore(Say, TimeSpan.Zero, card.InstanceId);
             WlanBackup.Save(Say, card);
+            if (_windowsRadioBeforeTake is not { } saved ||
+                !string.Equals(saved.InstanceId, card.InstanceId, StringComparison.OrdinalIgnoreCase))
+            {
+                _windowsRadioBeforeTake = null;
+                if (EffectiveMode() == NetMode.OnDemand && card.NetworkInterfaceId is Guid wlan &&
+                    Wlan.SoftwareRadioEnabled(wlan) is bool enabled)
+                {
+                    _windowsRadioBeforeTake = (card.InstanceId, enabled);
+                    Say($"Wi-Fi: Windows software radio was {(enabled ? "On" : "Off")} before AirDrop");
+                }
+            }
         }
         var inf = Path.Combine(_root, "driver", card.Profile.ProxyInfName);
         Say($"taking the card from {Path.GetFileName(card.InfPath)}");
@@ -2554,14 +2629,35 @@ public sealed class Supervisor : IDisposable
             observed ??= Card.Find(target.InstanceId);
             if (Card.VendorDriverStarted(observed, target.InstanceId, inf))
             {
-                lock (_lock) _vendorDriverReturned = true;
-                _takenCard = null;
+                CancellationToken token;
+                lock (_lock)
+                {
+                    if (epoch >= 0 && epoch != _wifiEpoch) return false;
+                    token = _wifiCancel.Token;
+                }
+                var reconnectAllowed = true;
+                if (_windowsRadioBeforeTake is { } saved &&
+                    string.Equals(saved.InstanceId, target.InstanceId, StringComparison.OrdinalIgnoreCase))
+                    reconnectAllowed = RestoreWindowsRadio(target.InstanceId, saved.Enabled, token) && saved.Enabled;
+
+                lock (_lock)
+                {
+                    if (token.IsCancellationRequested || (epoch >= 0 && epoch != _wifiEpoch)) return false;
+                    _vendorDriverReturned = true;
+                    _takenCard = null;
+                    _windowsRadioBeforeTake = null;
+                }
                 if (reconnect)
                 {
                     // PCI bind and TAP lease release overlap; native DHCP must follow both.
                     tapRelease?.GetAwaiter().GetResult();
                     if (epoch < 0 || epoch == Volatile.Read(ref _wifiEpoch))
-                        ReconnectWindowsWifi(target.InstanceId, resetOnFailure: true, epoch: epoch);
+                    {
+                        if (reconnectAllowed)
+                            ReconnectWindowsWifi(target.InstanceId, resetOnFailure: true, epoch: epoch);
+                        else
+                            _ = Task.Run(() => WlanBackup.Restore(Say, TimeSpan.FromSeconds(60), target.InstanceId, token));
+                    }
                 }
                 return true;
             }
@@ -2574,11 +2670,41 @@ public sealed class Supervisor : IDisposable
         return false;
     }
 
+    bool RestoreWindowsRadio(string instanceId, bool enabled, CancellationToken token)
+    {
+        // A started PnP device can precede the WLAN interface, whose GUID can change after a rebind.
+        var elapsed = Stopwatch.StartNew();
+        var state = enabled ? "On" : "Off";
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                if (Card.NetworkInterfaceId(instanceId) is Guid wlan && !token.IsCancellationRequested &&
+                    Wlan.TryRestoreSoftwareRadio(wlan, enabled))
+                {
+                    Say($"Wi-Fi: restored Windows software radio to {state}");
+                    return true;
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                // The native driver's registry key can still be changing as it starts.
+            }
+            if (elapsed.Elapsed >= TimeSpan.FromSeconds(15) || token.WaitHandle.WaitOne(250)) break;
+        }
+        if (!token.IsCancellationRequested) Say($"Wi-Fi: could not restore Windows software radio to {state}; skipping reconnect");
+        return false;
+    }
+
     bool DeferPendingBind(Card.Info card, int epoch)
     {
         if (Card.PendingBind(card.HardwareId) is not { } pending) return false;
         Say("Wi-Fi: the previous Windows driver bind is still running");
-        if (epoch >= 0) _ = RetryHandBackAfterBind(pending, epoch);
+        if (epoch >= 0)
+        {
+            lock (_lock) if (epoch == _wifiEpoch) _handBackBindRetryEpoch = epoch;
+            _ = RetryHandBackAfterBind(pending, epoch);
+        }
         return true;
     }
 
@@ -2756,7 +2882,7 @@ public sealed class Supervisor : IDisposable
         lock (_lock)
         {
             if (_cts.IsCancellationRequested) return;
-            giveBack |= _stationRetained || _stationModeEpoch == _wifiEpoch;
+            giveBack |= _cfg.PausedAfterQuit || _quitHandBackEpoch == _wifiEpoch || _stationRetained || _stationModeEpoch == _wifiEpoch;
             _cts.Cancel();
         }
         Stop(why, giveBack);

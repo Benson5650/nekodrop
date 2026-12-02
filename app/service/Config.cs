@@ -28,6 +28,9 @@ public sealed class ServiceConfig
 {
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public NetMode Mode { get; set; } = NetMode.Concurrent;
+    /// <summary>Tray Quit leaves the adapter with Windows until the desktop app reopens.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PausedAfterQuit { get; set; }
     /// <summary>The AWDL channel to start on; the peer's channel is followed from there.</summary>
     public int StartChannel { get; set; } = 6;
     /// <summary>Last country learned from a peer or a network, "" if none.</summary>

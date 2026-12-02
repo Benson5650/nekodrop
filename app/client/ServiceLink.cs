@@ -11,9 +11,14 @@ namespace NekoDrop;
 public sealed class ServiceLink : IDisposable
 {
     readonly CancellationTokenSource _cts = new();
+    readonly object _sendGate = new();
+    readonly SemaphoreSlim _reconnectNow = new(0, 1);
     sealed record Command(string Line, TaskCompletionSource<bool>? Written);
-    volatile ChannelWriter<Command>? _outbox;
+    static readonly Command ClientOpen = new("""{"do":"client-open"}""", null);
+    static readonly Command ClientQuit = new("""{"do":"client-quit"}""", null);
+    ChannelWriter<Command>? _outbox;
     int _started;
+    volatile TaskCompletionSource<bool>? _quitAck;
 
     /// <summary>Raised on the thread pool for every "state" event.</summary>
     public event Action<JsonObject>? State;
@@ -43,7 +48,12 @@ public sealed class ServiceLink : IDisposable
                 using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
                 var queue = Channel.CreateBounded<Command>(new BoundedChannelOptions(64) { SingleReader = true });
                 var sender = WriteCommands(pipe, queue, session.Token);
-                _outbox = queue.Writer;
+                lock (_sendGate)
+                {
+                    _outbox = queue.Writer;
+                    // This marker must precede wakes and mode changes queued by startup.
+                    queue.Writer.TryWrite(_quitAck is null ? ClientOpen : ClientQuit);
+                }
                 try
                 {
                     Connected?.Invoke(true);
@@ -56,12 +66,13 @@ public sealed class ServiceLink : IDisposable
                             _currentState = o;
                             State?.Invoke(o);
                         }
+                        else if ((string?)o["event"] == "client-quit") _quitAck?.TrySetResult(true);
                         else Reply?.Invoke(o);
                     }
                 }
                 finally
                 {
-                    _outbox = null;
+                    lock (_sendGate) _outbox = null;
                     _currentState = null;
                     queue.Writer.TryComplete();
                     session.Cancel();
@@ -71,7 +82,7 @@ public sealed class ServiceLink : IDisposable
             catch (OperationCanceledException) when (_cts.IsCancellationRequested) { break; }
             catch (Exception) { }
             Connected?.Invoke(false);
-            try { await Task.Delay(2000, _cts.Token); } catch (OperationCanceledException) { break; }
+            try { await _reconnectNow.WaitAsync(2000, _cts.Token); } catch (OperationCanceledException) { break; }
         }
     }
 
@@ -105,9 +116,47 @@ public sealed class ServiceLink : IDisposable
         }
     }
 
-    bool TrySend(JsonObject command, TaskCompletionSource<bool>? written = null) =>
-        !_cts.IsCancellationRequested && _outbox is { } writer &&
-        writer.TryWrite(new Command(command.ToJsonString(), written));
+    bool TrySend(JsonObject command, TaskCompletionSource<bool>? written = null)
+    {
+        lock (_sendGate)
+        {
+            return !_cts.IsCancellationRequested && _quitAck is null && _outbox is { } writer &&
+                   writer.TryWrite(new Command(command.ToJsonString(), written));
+        }
+    }
+
+    /// <summary>
+    /// Requests the service to queue hand-back of the radio. Older services simply
+    /// ignore this command, so the caller always gets a bounded result.
+    /// </summary>
+    public async Task<bool> QuitAsync()
+    {
+        TaskCompletionSource<bool> ack;
+        ChannelWriter<Command>? writer = null;
+        lock (_sendGate)
+        {
+            if (_quitAck is null)
+            {
+                _quitAck = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                writer = _outbox;
+                _reconnectNow.Release();
+            }
+            ack = _quitAck;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(3));
+        try
+        {
+            if (writer is not null)
+            {
+                try { await writer.WriteAsync(ClientQuit, timeout.Token); }
+                catch (ChannelClosedException) { /* The next pipe sends Quit first. */ }
+            }
+            return await ack.Task.WaitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) { return false; }
+    }
 
     public void Send(JsonObject command) => TrySend(command);
 

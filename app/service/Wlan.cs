@@ -490,6 +490,72 @@ public static class Wlan
         return result;
     }
 
+    const int RadioStateOpcode = 4; // wlan_intf_opcode_radio_state
+    const int MaxRadioPhys = 64; // WLAN_MAX_PHY_INDEX
+
+    internal enum Dot11RadioState { Unknown, On, Off }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PhyRadioState
+    {
+        public uint Index;
+        public Dot11RadioState Software;
+        public Dot11RadioState Hardware;
+    }
+
+    internal static bool? SoftwareRadioEnabled(ReadOnlySpan<PhyRadioState> phys)
+    {
+        if (phys.IsEmpty || phys[0].Software is not (Dot11RadioState.On or Dot11RadioState.Off)) return null;
+        var state = phys[0].Software;
+        foreach (var phy in phys)
+            if (phy.Software != state) return null;
+        return state == Dot11RadioState.On;
+    }
+
+    internal static bool? SoftwareRadioEnabled(Guid interfaceId)
+    {
+        if (!Open(out var h)) return null;
+        try { return SoftwareRadioEnabled(ReadRadioPhys(h, interfaceId)); }
+        finally { WlanCloseHandle(h, IntPtr.Zero); }
+    }
+
+    internal static bool TryRestoreSoftwareRadio(Guid interfaceId, bool enabled)
+    {
+        if (!Open(out var h)) return false;
+        try
+        {
+            var phys = ReadRadioPhys(h, interfaceId);
+            if (phys.Length == 0) return false;
+            if (SoftwareRadioEnabled(phys) == enabled) return true;
+
+            var desired = enabled ? Dot11RadioState.On : Dot11RadioState.Off;
+            foreach (var phy in phys)
+            {
+                if (phy.Software == desired) continue;
+                // WlanSetInterface only writes the software state. The hardware field is ignored.
+                var state = new PhyRadioState { Index = phy.Index, Software = desired };
+                if (WlanSetInterface(h, ref interfaceId, RadioStateOpcode, Marshal.SizeOf<PhyRadioState>(), ref state, IntPtr.Zero) != 0)
+                    return false;
+            }
+            return SoftwareRadioEnabled(ReadRadioPhys(h, interfaceId)) == enabled;
+        }
+        finally { WlanCloseHandle(h, IntPtr.Zero); }
+    }
+
+    static unsafe PhyRadioState[] ReadRadioPhys(IntPtr h, Guid interfaceId)
+    {
+        if (WlanQueryInterface(h, ref interfaceId, RadioStateOpcode, IntPtr.Zero, out var size, out var data, out _) != 0)
+            return [];
+        try
+        {
+            if (data == IntPtr.Zero || size < sizeof(uint)) return [];
+            var count = Marshal.ReadInt32(data);
+            if (count is < 1 or > MaxRadioPhys || size < sizeof(uint) + count * sizeof(PhyRadioState)) return [];
+            return new ReadOnlySpan<PhyRadioState>((void*)IntPtr.Add(data, sizeof(uint)), count).ToArray();
+        }
+        finally { if (data != IntPtr.Zero) WlanFreeMemory(data); }
+    }
+
     static bool Open(out IntPtr h) => WlanOpenHandle(2, IntPtr.Zero, out _, out h) == 0;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -511,6 +577,8 @@ public static class Wlan
         ref WlanConnectionParameters parameters, IntPtr reserved);
     [DllImport("wlanapi.dll")] static extern int WlanQueryInterface(IntPtr handle, ref Guid iface, int opcode, IntPtr reserved,
         out int size, out IntPtr data, out int type);
+    [DllImport("wlanapi.dll")] static extern int WlanSetInterface(IntPtr handle, ref Guid iface, int opcode,
+        int size, ref PhyRadioState data, IntPtr reserved);
     [DllImport("wlanapi.dll", CharSet = CharSet.Unicode)] static extern int WlanGetProfile(IntPtr handle, ref Guid iface,
         string profile, IntPtr reserved, out IntPtr xml, ref uint flags, out uint access);
     [DllImport("wlanapi.dll")] static extern void WlanFreeMemory(IntPtr memory);
