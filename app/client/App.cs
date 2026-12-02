@@ -19,6 +19,7 @@ public sealed class App : Application
         if (args.Contains("--localization-selftest")) return L.SelfTest();
         if (args.Contains("--wifi-portal-selftest")) return WifiPortalSelfTest.Run();
         if (args.Contains("--quick-mode-selftest")) return QuickModeSelectionSelfTest.Run();
+        if (args.Contains("--device-roster-selftest")) return DeviceRosterSelfTest.Run();
         if (args.Length > 0 && args[0] == "--tray-glyph-selftest") return TrayGlyph.SelfTest(args.Length > 1 ? args[1] : null);
         if (args.Contains("--mta-receive-selftest")) return MtaReceiveSelfTest.RunAsync().GetAwaiter().GetResult();
         if (args.Contains("--unregister")) { Shell.Unregister(); try { AppleId.SignOut(); } catch (Exception) { } return 0; }
@@ -1239,18 +1240,11 @@ public sealed class App : Application
     }
 
     /// <summary>
-    /// A request goes under its sender's icon on the radar: the device of the
-    /// same name, or one put there for it (the sender was not among the devices found).
+    /// A request goes under its sender's icon on the radar: the peer its address
+    /// or engine id names, or one put there for it (the sender was not among the
+    /// devices found). The name is display only, never an identity.
     /// </summary>
-    void AttachAsk(Request r)
-    {
-        var protocol = MtaEngine.IsMtaRequest(r.Id) ? "mta2" : LocalSendEngine.IsRequest(r.Id) ? LocalSendEngine.ProtocolName :
-                       QuickShareEngine.IsRequest(r.Id) ? QuickShareEngine.Protocol :
-                       HuaweiShareEngine.IsRequest(r.Id) ? HuaweiShareEngine.Protocol : "airdrop";
-        var d = Model.Devices.FirstOrDefault(x => x.Protocol == protocol && string.Equals(x.Name, r.Sender, StringComparison.OrdinalIgnoreCase) && x.Ask is null);
-        if (d is null) Model.Devices.Add(d = new Device { Id = "ask:" + r.Id, Name = r.Sender, Model = r.Model, Protocol = protocol, ForAsk = true });
-        d.Ask = r;
-    }
+    void AttachAsk(Request r) => DeviceRoster.Attach(Model.Devices, r);
 
     void DetachAsk(Request r)
     {
@@ -1458,11 +1452,18 @@ public sealed class App : Application
                 break;
             case "peer":
             {
-                var d = Model.Devices.FirstOrDefault(x => x.Id == id);
+                var d = Model.Devices.FirstOrDefault(x => !x.ForAsk && DeviceRoster.SamePeer(x, id));
+                var protocol = (string?)o["protocol"] ?? (MtaEngine.IsMtaPeer(id) ? "mta2" : LocalSendEngine.IsPeer(id) ? LocalSendEngine.ProtocolName :
+                               QuickShareEngine.IsPeer(id) ? QuickShareEngine.Protocol : HuaweiShareEngine.IsPeer(id) ? HuaweiShareEngine.Protocol : "airdrop");
+                var address = (string?)o["address"] ?? (protocol == "airdrop" ? id : "");
                 if (d is null) Model.Devices.Add(d = new Device { Id = id });
+                if (!string.IsNullOrEmpty(address)) d.Address = address;
                 d.Name = (string?)o["name"] ?? L.T("dev.apple");
                 d.Model = (string?)o["model"] ?? "";
-                d.Protocol = (string?)o["protocol"] ?? (MtaEngine.IsMtaPeer(id) ? "mta2" : LocalSendEngine.IsPeer(id) ? LocalSendEngine.ProtocolName : "airdrop");
+                d.Protocol = protocol;
+                // An ask may have arrived while this peer was not on the radar:
+                // move that placeholder's request here instead of showing it twice.
+                DeviceRoster.Adopt(Model.Devices, d);
                 break;
             }
             case "peer_gone":
@@ -1514,12 +1515,15 @@ public sealed class App : Application
                                  Settings.AutoAcceptMode == "everyone" ||
                                  (Settings.AutoAcceptMode == "contacts" && isContact) ||
                                  Settings.AlwaysAccept.Contains(key));
+                var peerId = (string?)o["peer"];
                 var r = new Request
                 {
                     Id = id,
                     Sender = sender,
                     Model = model,
                     What = what,
+                    PeerId = peerId,
+                    PeerAddress = (string?)o["address"] ?? (IsAirDropRequestId(id) ? peerId : null),
                     Receiving = autoAccept,
                     Status = autoAccept ? L.T("req.receiving") : L.T("req.waiting"),
                 };
@@ -1553,12 +1557,26 @@ public sealed class App : Application
                         Sender = _askSender.GetValueOrDefault(id, L.T("dev.someone")),
                         Model = "",
                         What = L.T("what.some"),
+                        PeerId = (string?)o["peer"],
+                        PeerAddress = (string?)o["address"] ?? (IsAirDropRequestId(id) ? (string?)o["peer"] : null),
                         Receiving = true,
                         Status = L.T("req.receiving"),
                     };
                     _requests[id] = inc;
                     Model.Requests.Insert(0, inc);
                     AttachAsk(inc);
+                }
+                else
+                {
+                    // An engine that only learns the sender's address when the
+                    // upload starts can move the request off its placeholder now.
+                    var learned = false;
+                    if (inc.PeerId is null && (string?)o["peer"] is { Length: > 0 } learnedPeer)
+                    { inc.PeerId = learnedPeer; learned = true; }
+                    if (inc.PeerAddress is null &&
+                        ((string?)o["address"] ?? (IsAirDropRequestId(id) ? (string?)o["peer"] : null)) is { Length: > 0 } learnedAddress)
+                    { inc.PeerAddress = learnedAddress; learned = true; }
+                    if (learned) AttachAsk(inc);
                 }
                 var incDone = Num(o["done"]);
                 var incTotal = Num(o["total"]);

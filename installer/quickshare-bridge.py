@@ -160,7 +160,8 @@ class Worker:
                     self.peers[key] = (dev, now)
                     if self.looking.is_set():
                         name = "".join(ch for ch in dev.device_name[:90] if ch.isprintable())
-                        emit("peer", id=key, name=name or "Quick Share", model="Quick Share")
+                        emit("peer", id=key, name=name or "Quick Share", model="Quick Share",
+                             address=dev.address)
                 for key in [k for k,v in self.peers.items() if now - v[1] > 15]:
                     del self.peers[key]
                     emit("peer_gone", id=key)
@@ -201,7 +202,9 @@ class Worker:
         job = dict(id="qr:" + uuid.uuid4().hex, socket=sock, decision=threading.Event(), accept=False, cancelled=False)
         with self.lock:
             self.rx = job
-            sender = next((d.device_name for d,_ in self.peers.values() if d.address==address), "Quick Share")
+            match = next(((key, d) for key, (d, _) in self.peers.items() if d.address == address), None)
+            job["peer"] = match[0] if match else None
+            sender = match[1].device_name if match else "Quick Share"
         sender = "".join(ch for ch in sender[:90] if ch.isprintable()) or "Quick Share"
         sizes, offered = {}, False
         def offer(files, pin, _):
@@ -209,7 +212,7 @@ class Worker:
             offered = True
             sizes.update((f.payload_id, f.size) for f in files)
             emit("asked", id=job["id"], sender=sender, model="Quick Share", waits=True,
-                 pin=pin, files=[f.name for f in files])
+                 pin=pin, files=[f.name for f in files], peer=job.get("peer"))
             job["decision"].wait(45)
             return job["accept"] and not job["cancelled"]
         progress_by_id = {}
@@ -220,7 +223,8 @@ class Worker:
             now = time.monotonic()
             if now-last_progress >= 0.18:
                 last_progress = now
-                emit("incoming", id=job["id"], done=sum(progress_by_id.values()), total=sum(sizes.values()))
+                emit("incoming", id=job["id"], done=sum(progress_by_id.values()), total=sum(sizes.values()),
+                     peer=job.get("peer"))
         try:
             sock.settimeout(20)
             files = receive_on(sock, self.folder, offer, progress)
