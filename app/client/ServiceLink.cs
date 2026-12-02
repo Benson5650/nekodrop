@@ -174,6 +174,7 @@ public sealed class ServiceLink : IDisposable
     }
     public void SetFastUnlock(bool on) => Send(new JsonObject { ["do"] = "fast-unlock", ["on"] = on });
     public void SetCoexPlan(bool on) => Send(new JsonObject { ["do"] = "coex-plan", ["on"] = on });
+    public void SetPinChannel(int channel) => Send(new JsonObject { ["do"] = "pin-channel", ["channel"] = channel });
     public void SetPanelVisible(bool visible) => Send(new JsonObject { ["do"] = "panel-visible", ["on"] = visible });
     public void SetHighThroughput(bool on) => Send(new JsonObject { ["do"] = "high-throughput", ["on"] = on });
     public void SetDataPlaneAccel(bool on) => Send(new JsonObject { ["do"] = "data-plane-accel", ["on"] = on });

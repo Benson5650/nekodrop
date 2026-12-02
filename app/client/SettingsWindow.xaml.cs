@@ -80,6 +80,9 @@ public partial class SettingsWindow : Window
         HighThroughputBox.IsChecked = (bool?)A.Service.Last?["highThroughput"] ?? false;
         DataPlaneAccelBox.IsChecked = (bool?)A.Service.Last?["dataPlaneAccel"] ?? false;
         StationWifi6Box.IsChecked = (bool?)A.Service.Last?["stationWifi6"] ?? false;
+        var pinnedChannel = (int?)A.Service.Last?["pinChannel"] ?? 0;
+        foreach (ComboBoxItem item in PinChannelBox.Items)
+            if (item.Tag is string tag && tag == pinnedChannel.ToString()) { PinChannelBox.SelectedItem = item; break; }
         var supported = A.Service.Last?["supportedOptions"] as JsonArray;
         var anyUnsupported = false;
         foreach (var (box, name) in new[] { (FastUnlockBox, "fastUnlock"), (CoexPlanBox, "coexPlan"), (HighThroughputBox, "highThroughput"),
@@ -415,7 +418,9 @@ public partial class SettingsWindow : Window
         var fastUnlock = FastUnlockBox.IsChecked == true;
         if (fastUnlock != ((bool?)A.Service.Last?["fastUnlock"] ?? false)) A.Service.SetFastUnlock(fastUnlock);
         var coexPlan = CoexPlanBox.IsChecked == true;
-        if (coexPlan != ((bool?)A.Service.Last?["coexPlan"] ?? false)) A.Service.SetCoexPlan(coexPlan);
+        if (coexPlan != ((bool?)A.Service.Last?["coexPlan"] ?? false)) A.Service.SetCoexPlan(coexPlan);        var pinChannel = PinChannelBox.SelectedItem is ComboBoxItem { Tag: string pinTag } && int.TryParse(pinTag, out var pinValue)
+            ? pinValue : 0;
+        if (pinChannel != ((int?)A.Service.Last?["pinChannel"] ?? 0)) A.Service.SetPinChannel(pinChannel);
         var highThroughput = HighThroughputBox.IsChecked == true;
         if (highThroughput != ((bool?)A.Service.Last?["highThroughput"] ?? false)) A.Service.SetHighThroughput(highThroughput);
         var dataPlaneAccel = DataPlaneAccelBox.IsChecked == true;
