@@ -514,6 +514,19 @@
                   <TextBlock Text="{local:T set.highThroughput}" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"/>
                   <TextBlock Text="{local:T set.highThroughput.short}" Style="{StaticResource Sub12}" Margin="0,2,0,0"/>
                 </StackPanel>
+              </DockPanel>              <Border Style="{StaticResource Rule}" Margin="0,12"/>
+              <DockPanel>
+                <ComboBox x:Name="PinChannelBox" DockPanel.Dock="Right" Style="{StaticResource WinCombo}" MinWidth="120"
+                          VerticalAlignment="Center" Margin="12,0,0,0">
+                  <ComboBoxItem Tag="0" Content="{local:T set.pinChannel.auto}"/>
+                  <ComboBoxItem Tag="6" Content="6"/>
+                  <ComboBoxItem Tag="44" Content="44"/>
+                  <ComboBoxItem Tag="149" Content="149"/>
+                </ComboBox>
+                <StackPanel>
+                  <TextBlock Text="{local:T set.pinChannel}" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"/>
+                  <TextBlock Text="{local:T set.pinChannel.short}" Style="{StaticResource Sub12}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
               </DockPanel>
             </StackPanel>
           </Border>

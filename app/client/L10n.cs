@@ -473,6 +473,9 @@ public static class L
         ["set.optionsUnsupported"] = ("灰色的选项对当前网卡不起作用，不论开关是否打开。", "Greyed-out options do nothing on this card, whatever their setting."),
         // Restored in 0.1.37: removed by mistake with the A-MPDU switch in 0.1.35, so the
         // checkbox showed its key (#35).
+        ["set.pinChannel"] = ("AirDrop 固定信道", "Pin AirDrop to a channel"),
+        ["set.pinChannel.auto"] = ("自动（跟随对端）", "Automatic (follow peers)"),
+        ["set.pinChannel.short"] = ("默认自动。当对端需要不同信道时（例如 Mac 的 AWDL 停在 6、iPhone 一直在 149），固定成 Mac 所在的信道才能看见它。", "Automatic by default. When peers need different channels (a Mac whose AWDL sits on 6 while an iPhone keeps naming 149), pinning to the Mac channel is what makes it visible."),
         ["set.coexPlan"] = ("Wi-Fi 和 AirDrop 不在同一信道时按苹果的方式分时", "Apple-style time sharing when Wi-Fi and AirDrop use different channels"),
         ["set.coexPlan.hint"] = ("只在 nekodrop 连着 5 GHz Wi-Fi、而且和 AirDrop 不在同一个信道时起作用。照 macOS 的做法，把路由器写进 AirDrop 的 16 个时隙里（平时 4 个，传输时 1–6 个，按路由器流量决定），这些时隙里电脑不发 AirDrop 帧，让 iPhone 知道电脑什么时候在路由器那边。移植自 ForbiddenItlwm PR #30。一台 AX211 上，Wi-Fi 在 56、AirDrop 在 149 时，不开它电脑一个 AirDrop 帧都收不到，开了就正常；一台 AX200 上传输速度时快时慢。传输变差请关掉。切换时 AirDrop 会重启几秒。",
                                  "Only when nekodrop is on 5 GHz Wi-Fi on another channel than AirDrop. As macOS does, the router goes into some of AirDrop's 16 schedule entries (4 when idle, 1 to 6 while transferring, by the router's traffic), and the PC sends no AirDrop frames in them, so the iPhone knows when the PC is with the router. Ported from ForbiddenItlwm PR #30. On one AX211 with Wi-Fi on 56 and AirDrop on 149, the PC heard no AirDrop frame at all without it and worked with it; on one AX200 speeds went both up and down. Turn it off if transfers get worse. AirDrop restarts for a few seconds when this changes."),

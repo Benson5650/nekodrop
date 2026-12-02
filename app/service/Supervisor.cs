@@ -142,6 +142,7 @@ public sealed class Supervisor : IDisposable
                 ["country"] = _cfg.Country,
                 ["fastUnlock"] = _cfg.FastUnlock,
                 ["coexPlan"] = _cfg.CoexPlan,
+            ["pinChannel"] = _cfg.PinChannel,
                 ["highThroughput"] = _cfg.HighThroughput,
                 ["dataPlaneAccel"] = _cfg.DataPlaneAccel,
                 ["stationWifi6"] = _cfg.StationWifi6,
@@ -622,6 +623,26 @@ public sealed class Supervisor : IDisposable
         Publish();
     }
 
+    /// <summary>Keep AirDrop on this channel instead of following peers (0 = automatic).
+    /// For setups where the peers need different channels: a Mac whose AWDL listener sits
+    /// on 6 (its router in 36-64 at 160 MHz) is only reachable there, while an iPhone keeps
+    /// naming 149, so following the phone loses the Mac. A running radio restarts on it.</summary>
+    public void SetPinChannel(int channel)
+    {
+        if (channel is not (0 or 6 or 44 or 149)) channel = 0;
+        lock (_lock)
+        {
+            if (_cfg.PinChannel == channel) return;
+            _cfg.PinChannel = channel;
+            if (channel != 0) _cfg.PeerChannel = 0;
+            _cfg.Save();
+        }
+        Say(channel == 0 ? "AirDrop channel: automatic" : $"AirDrop channel pinned to {channel}");
+        if (State is RadioState.On or RadioState.Starting)
+            _ = Task.Run(() => Relaunch(channel != 0 ? channel : _cfg.StartChannel));
+        Publish();
+    }
+
     /// <summary>Experimental high-throughput mode (AWDL HE80 TLV 12 + MTU 1500, #65); a running daemon restarts to take it.</summary>
     public void SetHighThroughput(bool on)
     {
@@ -787,7 +808,11 @@ public sealed class Supervisor : IDisposable
         // arrives after the move, so every start sat on channel 6 first). On a
         // passive channel the radio waits for a beacon before transmitting, and
         // the 30 s check below falls back to the start channel.
-        _ = Task.Run(() => Launch(_cfg.PeerChannel != 0 ? _cfg.PeerChannel : _cfg.StartChannel, epoch, why));
+        // A pin wins over everything: a peer's channel must not move the radio away
+        // from the channel the user chose (Config.PinChannel).
+        var startChannel = _cfg.PinChannel != 0 ? _cfg.PinChannel
+            : _cfg.PeerChannel != 0 ? _cfg.PeerChannel : _cfg.StartChannel;
+        _ = Task.Run(() => Launch(startChannel, epoch, why));
     }
 
     public void Stop(string why, bool giveBack) => Stop(why, giveBack, background: false);
@@ -1512,6 +1537,7 @@ public sealed class Supervisor : IDisposable
                 if (value.Split(' ', 2) is [_, var seq] && seq.Split(',').Contains("149")) Saw149(name);
                 break;
             case "peer-channel":
+                if (_cfg.PinChannel != 0) break; // pinned: never follow a peer
                 if (int.TryParse(value, out var ch) && (ch == 44 || ch == 149))
                 {
                     if (ch == 149) Saw149(name);
@@ -1545,9 +1571,10 @@ public sealed class Supervisor : IDisposable
                                      _channel > 14 && !_channelOpen && _rxToUs == 0 && _wifi != "connected";
                         if (bounce)
                         {
-                            Say($"channel {passiveCh} stayed passive: back to {_cfg.StartChannel}");
+                            var backTo = _cfg.PinChannel != 0 ? _cfg.PinChannel : _cfg.StartChannel;
+                        Say($"channel {passiveCh} stayed passive: back to {backTo}");
                             lock (_lock) _cfg.PeerChannel = 0;
-                            Relaunch(_cfg.StartChannel);
+                            Relaunch(backTo);
                         }
                     });
                 }
