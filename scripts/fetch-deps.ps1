@@ -65,21 +65,21 @@ Get-Repo androp https://github.com/TakeruF/androp.git e16323d9adfc14af0683b5e8f6
 # file's "100" is the packaging version) from linux-firmware (Intel licence).
 $fwDir = Join-Path $tp 'firmware'
 New-Item -ItemType Directory -Force $fwDir | Out-Null
-Get-File 'https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/intel/iwlwifi/iwlwifi-bz-b0-hr-b0-100.ucode' `
+Get-File "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/$lfw/intel/iwlwifi/iwlwifi-bz-b0-hr-b0-100.ucode" `
          "$fwDir\iwlwifi-bz-b0-hr-b0-100.ucode" '589ACC51DD2753BE24C0355AF8074A72A43DBABCBF2A34D709F7D8AAE4FFC2ED'
-Get-File 'https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/intel/iwlwifi/iwlwifi-bz-b0-hr-b0.pnvm' `
+Get-File "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/$lfw/intel/iwlwifi/iwlwifi-bz-b0-hr-b0.pnvm" `
          "$fwDir\iwlwifi-bz-b0-hr-b0.pnvm" '9C6BFCD07D6E15711EB8E5E7ABA83018999C2D65079FE38997641001C0A46EEB'
 'iwlwifi-bz-b0-hr-b0-100.ucode + pnvm (Bz-hr, AX203)'
 # Bz-gf: the AX211 on Arrow Lake (8086:7740 with the GF radio, #30), same core 97.
-Get-File 'https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/intel/iwlwifi/iwlwifi-bz-b0-gf-a0-100.ucode' `
+Get-File "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/$lfw/intel/iwlwifi/iwlwifi-bz-b0-gf-a0-100.ucode" `
          "$fwDir\iwlwifi-bz-b0-gf-a0-100.ucode" 'FAC2D6609A1983CBDE715BF030F13116AC7D50252C22EDC62FFD260BC655CA3E'
-Get-File 'https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/intel/iwlwifi/iwlwifi-bz-b0-gf-a0.pnvm' `
+Get-File "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/$lfw/intel/iwlwifi/iwlwifi-bz-b0-gf-a0.pnvm" `
          "$fwDir\iwlwifi-bz-b0-gf-a0.pnvm" 'F9D1DB89359AF5426D4B912EDDBCCC29260C98991EA2B5BE07154519198F3572'
 'iwlwifi-bz-b0-gf-a0-100.ucode + pnvm (Bz-gf, AX211 on Arrow Lake)'
 # Ma-gf: the AX211 on Meteor Lake (8086:7E40), API 89 with the MLD command set.
-Get-File 'https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/intel/iwlwifi/iwlwifi-ma-b0-gf-a0-89.ucode' `
+Get-File "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/$lfw/intel/iwlwifi/iwlwifi-ma-b0-gf-a0-89.ucode" `
          "$fwDir\iwlwifi-ma-b0-gf-a0-89.ucode" 'FD745741F4B9D722CFDC313747F04B4375C1E30370B97DE59E2E9712E151822E'
-Get-File 'https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/intel/iwlwifi/iwlwifi-ma-b0-gf-a0.pnvm' `
+Get-File "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/$lfw/intel/iwlwifi/iwlwifi-ma-b0-gf-a0.pnvm" `
          "$fwDir\iwlwifi-ma-b0-gf-a0.pnvm" '9D540DDE17B8FCE6BC08D39AC7745BAFA724B6D49825C745AEB5650223424D98'
 'iwlwifi-ma-b0-gf-a0-89.ucode + pnvm (Ma-gf, AX211 on Meteor Lake)'
 
