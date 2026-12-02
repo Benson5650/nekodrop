@@ -175,6 +175,35 @@ int main(int argc, char **argv) {
     } else {
       std::printf("ok   late_listener is BE201/FM only\n");
     }
+
+    using iwx_listener::State;
+    using iwx_listener::SuspendAction;
+    const struct {
+      bool station_beside, spent;
+      State listener;
+      SuspendAction suspend;
+      bool allowed;
+    } decisions[] = {
+        {true,  false, State::PhyOnly, SuspendAction::Proceed,        true},  // First join/add
+        {true,  true,  State::Up,      SuspendAction::RequestRestart, false}, // Next join or live reconfiguration
+        {true,  true,  State::PhyOnly, SuspendAction::RequestRestart, false}, // First add rolled back
+        {false, true,  State::PhyOnly, SuspendAction::Proceed,        true},
+        {false, true,  State::Up,      SuspendAction::Teardown,       true},
+    };
+    bool ok = true;
+    for (const auto &d : decisions) {
+      const bool late = late_card.late_listener;
+      ok &= iwx_listener::suspend_action(late, d.station_beside, d.spent, d.listener) == d.suspend &&
+            iwx_listener::may_create(late, d.station_beside, d.spent) == d.allowed;
+    }
+    for (const bool late : {be200_card.late_listener, ax203_card.late_listener,
+                            qu_card.late_listener, so_card.late_listener}) {
+      for (const State listener : {State::Absent, State::PhyOnly, State::Up})
+        ok &= iwx_listener::suspend_action(late, true, true, listener) == SuspendAction::Proceed;
+      ok &= iwx_listener::may_create(late, true, true);
+    }
+    std::printf("%s BE201 station-beside listener can be created only once per firmware boot\n", ok ? "ok  " : "FAIL");
+    if (!ok) failures++;
   }
   {
     using iwx_listener::State;
@@ -185,8 +214,8 @@ int main(int argc, char **argv) {
     const State events[] = {
         state(false, false), // Absent: before start (or after stop)
         state(true, false),  // PhyOnly: start with station; first activation
-        state(true, true),   // Up: associated or station failed; receiver available
-        state(true, false),  // PhyOnly: suspend for next join/resume/reconfiguration
+        state(true, true),   // Up: listener added; receiver available
+        state(true, false),  // PhyOnly: rollback of a partially added listener
         state(true, false),  // PhyOnly: add waiting for the firmware scan
         state(true, true),   // Up: add completed after association/scan
         state(false, false), // Absent: stop
