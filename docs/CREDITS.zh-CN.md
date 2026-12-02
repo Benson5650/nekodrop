@@ -16,6 +16,8 @@
 - [@Futaoj](https://github.com/Futaoj)：一系列稳定性与性能修复：MediaTek 同时连 Wi-Fi 时并发发送的 Block Ack 与 QoS 单播拆分（[#139](../../../pull/139)）、MT7902 在 4 GiB 以下扫描 DMA 内存（[#138](../../../pull/138)）、服务生命周期竞态（[#114](../../../pull/114)）、radio DMA 关闭顺序（[#113](../../../pull/113)）、静默安装后的启动顺序（[#112](../../../pull/112)）、AWDL A-MSDU 接收边界检查（[#111](../../../pull/111)）、mDNS QU 单播跳数（[#110](../../../pull/110)）、MediaTek ROM 补丁区（[#106](../../../pull/106)）、上传完成提速到 40 ms（[#105](../../../pull/105)）和 slicing-by-8 CRC-32（[#104](../../../pull/104)）。
 - [@Benson5650](https://github.com/Benson5650)：MediaTek MT7925 支持，纯用户态的 5 GHz AirDrop 与同时连 Wi-Fi（[#123](../../../pull/123)）。
 - [@FaithAluten](https://github.com/FaithAluten)：修复托盘溢出菜单在鼠标悬停时意外关闭（[#124](../../../pull/124)）。
+- [@xiaohei2333](https://github.com/xiaohei2333)：提交了 RTL8922AE（Wi-Fi 7）的网卡列表适配（[#204](../../../pull/204)），同样的支持后来随 [#233](../../../pull/233) 合入。
+- [@GUOLTAI](https://github.com/GUOLTAI)：Apple ID 登录 -22410 的完整排查，找出旧版 iTunes 残留的陈旧 ADI 才是根因（[#244](../../../issues/244)），并第一时间提醒大家不要执行恶意评论里的命令。
 - 同时感谢所有提交完整诊断日志、帮助定位 AX211、AX411/AX1690i、BE200、RTL8852CE、MT7922 及 Apple ID 登录问题的热心测试者（[#30](../../../issues/30)、[#37](../../../issues/37)、[#42](../../../issues/42)、[#53](../../../issues/53)、[#54](../../../issues/54)、[#61](../../../issues/61)、[#62](../../../issues/62)、[#66](../../../issues/66) 等）。
 
 ## 代码来源
