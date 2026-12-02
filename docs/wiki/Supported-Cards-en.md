@@ -44,6 +44,7 @@ For what "Concurrent" and "On demand" mean, see [Modes](Modes-Concurrent-vs-On-D
 | Card | Radio driver | Modes | Status |
 |---|---|---|---|
 | RTL8852CE | `nekodrop-radio-rtl` (based on winawdl / devourer) | **On demand only** | ✅ Two-way AirDrop user-tested, peak about 24.5 MB/s ([#61](https://github.com/zheznanohana/nekodrop/issues/61)) |
+| RTL8852BE | `nekodrop-radio-rtl` (based on winawdl / devourer) | **On demand only** | 🧪 Experimental (bring-up & RXQ/RPQ DMA verified on `10EC:B852`; awaiting Apple-peer AirDrop verification) |
 
 ## What the table terms mean
 
@@ -62,7 +63,7 @@ These don't work today. Plain "please support my card" issues are closed (see [S
 - **Qualcomm** (WCN6855 / QCNFA765 / WCN7850 and others): not feasible as a user-mode driver today.
 - **Broadcom** (including Broadcom cards in Apple computers): AWDL lives in closed firmware with no open implementation.
 - **Intel Wi-Fi 7 CNVi cards** (BE211, Panther Lake `8086:E440`, which Windows may show as "AX211"), Meteor Lake `8086:7E40`, the old Intel 9260, and 9560 on 8th/9th-gen platforms (`9DF0` / `A370`).
-- **Other Realtek** (RTL8852BE, RTL8851BE, RTL8922AE, …) and **other MediaTek** (such as MT7927).
+- **Other Realtek** (RTL8851BE, RTL8852AE, …) and **other MediaTek** (such as MT7927).
 - **USB Wi-Fi adapters and wired Ethernet**: nekodrop uses the PC's built-in PCIe / CNVi Wi-Fi card; a wired adapter can't run AirDrop ([#144](https://github.com/zheznanohana/nekodrop/issues/144)).
 
 If you have an unsupported card and want to port it yourself, see the [guide to adding a card](https://github.com/zheznanohana/nekodrop/blob/main/docs/ADDING-A-CARD.md) and open a PR (with a diagnostic report showing two-way AirDrop on real hardware).
