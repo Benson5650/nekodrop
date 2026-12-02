@@ -294,6 +294,8 @@
   "main.from": "de ",
   "main.change": "Cambio...",
   "main.settings": "Configuración",
+  "main.pin": "Fijar ventana (para arrastrar y soltar)",
+  "main.unpin": "Desfijar ventana",
   "main.report": "El informe de diagnóstico",
   "report.missing": "report.ps1 está ausente; reinstalar nekodrop.",
   "pick.files": "Seleccione los archivos para AirDrop",

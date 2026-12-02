@@ -294,6 +294,8 @@
   "main.from": "de ",
   "main.change": "Changement...",
   "main.settings": "Paramètres",
+  "main.pin": "Épingler la fenêtre (pour glisser-déposer)",
+  "main.unpin": "Détacher la fenêtre",
   "main.report": "Rapport de diagnostic",
   "report.missing": "report.ps1 est en défaut; réinstaller nekodrop.",
   "pick.files": "Choisissez les fichiers pour AirDrop",

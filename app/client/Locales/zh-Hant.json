@@ -294,6 +294,8 @@
   "main.from": "來自 ",
   "main.change": "更改…",
   "main.settings": "設定",
+  "main.pin": "釘選視窗（方便拖放）",
+  "main.unpin": "取消釘選",
   "main.report": "診斷報告",
   "report.missing": "找不到診斷指令碼 report.ps1，請重新安裝 nekodrop。",
   "pick.files": "選擇要透過 AirDrop 傳送的檔案",

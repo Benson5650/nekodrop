@@ -402,6 +402,8 @@ public static class L
         ["main.from"] = ("来自 ", "from "),
         ["main.change"] = ("更改…", "Change…"),
         ["main.settings"] = ("设置", "Settings"),
+        ["main.pin"] = ("固定窗口（方便拖放）", "Pin window (for drag and drop)"),
+        ["main.unpin"] = ("取消固定", "Unpin window"),
         ["main.report"] = ("诊断报告", "Diagnostic report"),
         ["report.missing"] = ("找不到诊断脚本 report.ps1，请重新安装 nekodrop。", "report.ps1 is missing; reinstall nekodrop."),
         ["pick.files"] = ("选择要通过 AirDrop 发送的文件", "Choose files to AirDrop"),

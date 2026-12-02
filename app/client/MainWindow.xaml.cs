@@ -35,8 +35,16 @@ public partial class MainWindow : Window
         A.Model.PropertyChanged += OnModel;
         A.QuickModes.Changed += RefreshQuickMode;
         Drop += OnDrop;
-        DragEnter += (_, _) => _dragAt = DateTime.UtcNow;
-        DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
+        PreviewDragEnter += (_, _) => _dragAt = DateTime.UtcNow;
+        PreviewDragOver += (_, _) => _dragAt = DateTime.UtcNow;
+        PreviewDrop += (_, _) => _dragAt = DateTime.UtcNow;
+        DragOver += (_, e) => { e.Effects = DropData.CanDrop(e.Data) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
+        Activated += (_, _) => Topmost = true;
+        Deactivated += (_, _) =>
+        {
+            if (!_pinned && Application.Current.Windows.OfType<Window>().Any(w => w != this && w.IsActive))
+                Topmost = false;
+        };
         Closed += (_, _) =>
         {
             A.Model.Files.CollectionChanged -= OnFiles;
@@ -236,8 +244,7 @@ public partial class MainWindow : Window
 
     void OnDrop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths)
-            foreach (var p in paths) if (!A.Model.Files.Contains(p)) A.Model.Files.Add(p);
+        foreach (var p in DropData.ExtractDropped(e.Data)) if (!A.Model.Files.Contains(p)) A.Model.Files.Add(p);
     }
 
     void Add_Click(object sender, RoutedEventArgs e)
@@ -261,24 +268,46 @@ public partial class MainWindow : Window
     void Report_Click(object sender, RoutedEventArgs e) { StatusPopup.IsOpen = false; App.RunReport(); }
     void Close_Click(object sender, RoutedEventArgs e) => Shut();
 
+    bool _pinned;
+    void Pin_Click(object sender, RoutedEventArgs e)
+    {
+        _pinned = !_pinned;
+        Topmost = true;
+        PinGlyph.Text = _pinned ? "\uE840" : "\uE718";
+        var tip = L.T(_pinned ? "main.unpin" : "main.pin");
+        PinButton.ToolTip = tip;
+        System.Windows.Automation.AutomationProperties.SetName(PinButton, tip);
+        if (_pinned)
+        {
+            PinGlyph.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+            PinButton.SetResourceReference(BackgroundProperty, "AccentSubtle");
+        }
+        else
+        {
+            PinGlyph.ClearValue(TextBlock.ForegroundProperty);
+            PinButton.ClearValue(BackgroundProperty);
+        }
+    }
+
     bool _dialog;
+    bool _waitingRelease;
     internal bool HasActiveDialog => _dialog;
     internal bool Releasing;
 
     /// <summary>
-    /// Another program took the focus: go away, except just after opening.
+    /// Another program took the focus: go away, except just after opening or while pinned.
     /// A double click on the tray icon, or Explorer taking the focus back
     /// after starting nekodrop from a shortcut, would otherwise close it at once.
     /// </summary>
     void OnAppDeactivated(object? sender, EventArgs e)
     {
-        if (_dialog || !IsVisible) return;
+        if (_pinned || _dialog || !IsVisible) return;
         var left = Grace - (DateTime.UtcNow - ShownAt);
         if (left <= TimeSpan.Zero)
         {
-            // #45: pressing on a file in Explorer to drag it here takes the focus
-            // first. While the button is held, wait: a drag that reaches the
-            // panel keeps it out, a plain click elsewhere closes it on release.
+            // #45: pressing on a file or browser link to drag it here takes the focus
+            // first. Keep the panel topmost while the button is held: a drag that reaches
+            // the panel keeps it out, a plain click elsewhere closes it on release.
             if (Native.LeftButtonDown()) WaitForRelease();
             else Shut();
             return;
@@ -288,7 +317,7 @@ public partial class MainWindow : Window
         t.Tick += (_, _) =>
         {
             t.Stop();
-            if (IsVisible && !Application.Current.Windows.OfType<Window>().Any(w => w.IsActive)) Activate();
+            if (!_pinned && IsVisible && !Application.Current.Windows.OfType<Window>().Any(w => w.IsActive)) Activate();
         };
         t.Start();
     }
@@ -301,12 +330,16 @@ public partial class MainWindow : Window
     /// <summary>The focus went while the left button was down: decide when it comes up.</summary>
     void WaitForRelease()
     {
+        if (_waitingRelease) return;
+        _waitingRelease = true;
+        Topmost = true;
         var since = DateTime.UtcNow;
         var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
         t.Tick += (_, _) =>
         {
-            if (!IsVisible || _closing) { t.Stop(); return; }
+            if (_pinned || !IsVisible || _closing) { _waitingRelease = false; t.Stop(); return; }
             if (Native.LeftButtonDown()) return;
+            _waitingRelease = false;
             t.Stop();
             if (_dragAt >= since) Activate(); // dropped here (or dragged across): stay
             else if (!IsActive) Shut();
@@ -361,6 +394,7 @@ public partial class MainWindow : Window
             return;
         }
         Native.DockBottomRight(this, Width, 700, 12);
+        Topmost = true;
         ShownAt = DateTime.UtcNow;
     }
 

@@ -25,6 +25,7 @@ public sealed class App : Application
         if (args.Length > 0 && args[0] == "--tray-glyph-selftest") return TrayGlyph.SelfTest(args.Length > 1 ? args[1] : null);
         if (args.Contains("--mta-receive-selftest")) return MtaReceiveSelfTest.RunAsync().GetAwaiter().GetResult();
         if (args.Contains("--quickshare-selftest")) return QuickShareSelfTest.Run();
+        if (args.Contains("--drop-data-selftest")) return DropData.SelfTest();
         if (args.Contains("--quickshare-fixture-worker")) return QuickShareSelfTest.RunFixtureWorker();
         if (args.Contains("--unregister")) { Shell.Unregister(); try { AppleId.SignOut(); } catch (Exception) { } return 0; }
         // Chosen in the Share sheet: send what was shared, like Explorer's verb.

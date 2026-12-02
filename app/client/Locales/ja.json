@@ -294,6 +294,8 @@
   "main.from": "から ",
   "main.change": "変更...",
   "main.settings": "設定",
+  "main.pin": "ウィンドウを固定（ドラッグ＆ドロップ用）",
+  "main.unpin": "固定を解除",
   "main.report": "診断レポート",
   "report.missing": "report.ps1 が欠けています; nekodrop を再インストールします。",
   "pick.files": "ファイルを選択する AirDrop",

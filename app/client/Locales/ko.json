@@ -294,6 +294,8 @@
   "main.from": "에서부터 ",
   "main.change": "변화...",
   "main.settings": "설정",
+  "main.pin": "창 고정 (드래그 앤 드롭용)",
+  "main.unpin": "고정 해제",
   "main.report": "진단 보고서",
   "report.missing": "report.ps1 실종되었습니다; nekodrop 다시 설치합니다.",
   "pick.files": "파일을 선택 하 여 AirDrop",
