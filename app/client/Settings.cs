@@ -52,6 +52,14 @@ public sealed class Settings
     public bool ShowTransferSpeed { get; set; } = true;
     /// <summary>Experimental: use the Apple ID identity (AppleId) at all. Off, the engine stays anonymous (Everyone).</summary>
     public bool AppleIdOn { get; set; }
+    /// <summary>
+    /// Apple ID sign-in headers set by hand: X-MMe-Client-Info and User-Agent. Empty
+    /// keeps the built-in defaults (and the automatic fallback between client
+    /// profiles). For when Apple refuses the defaults with HTTP 503, 401 or -22410
+    /// (#166, SideStore#1793).
+    /// </summary>
+    public string AppleIdClientInfo { get; set; } = "";
+    public string AppleIdUserAgent { get; set; } = "";
     /// <summary>Who may send to this PC: "everyone", or "contacts" (needs AppleIdOn and an identity, see AppleId).</summary>
     public string Receive { get; set; } = "everyone";
     /// <summary>Nearby devices as a "radar" or a "list".</summary>

@@ -298,6 +298,18 @@
               </WrapPanel>
             </StackPanel>
           </Border>
+          <!-- Sign-in headers by hand (#166): empty keeps the defaults. -->
+          <Border Style="{StaticResource CardPad}">
+            <StackPanel>
+              <TextBlock Text="{local:T aid.headers}" Style="{StaticResource T13S}"/>
+              <TextBlock Text="{local:T aid.headersHint}" Style="{StaticResource Sub12}" TextWrapping="Wrap" Margin="0,2,0,8"/>
+              <TextBlock Text="Client Info (X-MMe-Client-Info)" Style="{StaticResource Sub12}" Margin="0,0,0,4"/>
+              <TextBox x:Name="AppleIdClientInfoBox" Style="{StaticResource WinTextBox}" MaxLength="256"/>
+              <TextBlock Text="User-Agent" Style="{StaticResource Sub12}" Margin="0,8,0,4"/>
+              <TextBox x:Name="AppleIdUserAgentBox" Style="{StaticResource WinTextBox}" MaxLength="256"/>
+              <TextBlock x:Name="AppleIdHeadersDefault" Style="{StaticResource Sub12}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+            </StackPanel>
+          </Border>
           <Border Style="{StaticResource CardPad}">
             <StackPanel>
               <TextBlock Text="{local:T aid.howTitle}" Style="{StaticResource T13S}"/>

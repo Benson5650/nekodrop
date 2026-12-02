@@ -42,6 +42,9 @@ public partial class SettingsWindow : Window
         ShowSpeedBox.IsChecked = s.ShowTransferSpeed;
         AppleIdOnBox.IsChecked = s.AppleIdOn;
         AppleIdOn_Changed(AppleIdOnBox, new RoutedEventArgs());
+        AppleIdClientInfoBox.Text = s.AppleIdClientInfo;
+        AppleIdUserAgentBox.Text = s.AppleIdUserAgent;
+        AppleIdHeadersDefault.Text = L.F("aid.headersDefault", AppleId.DefaultUserAgent, AppleId.SuggestedClientInfo);
         MtaOnBox.IsChecked = s.MtaOn;
         LocalSendOnBox.IsChecked = s.LocalSendOn;
         QuickShareOnBox.IsChecked = s.QuickShareOn;
@@ -357,6 +360,8 @@ public partial class SettingsWindow : Window
         var receiveChanged = receive != s.Receive || appleIdOn != s.AppleIdOn;
         s.AppleIdOn = appleIdOn;
         s.Receive = receive;
+        s.AppleIdClientInfo = AppleId.CleanHeader(AppleIdClientInfoBox.Text) ?? "";
+        s.AppleIdUserAgent = AppleId.CleanHeader(AppleIdUserAgentBox.Text) ?? "";
         s.MtaOn = MtaOnBox.IsChecked == true;
         s.LocalSendOn = LocalSendOnBox.IsChecked == true;
         s.QuickShareOn = QuickShareOnBox.IsChecked == true;

@@ -142,7 +142,24 @@ public static partial class AppleId
         psi.Environment["APPLEID_OUT"] = Out;
         psi.Environment["APPLEID_LOG"] = LogFile;
         psi.Environment["APPLEID_CC"] = CountryCode();
+        // Hand-set sign-in headers (Settings → Apple ID → Advanced); unset keeps the defaults.
+        var s = App.Instance.Settings;
+        if (CleanHeader(s.AppleIdClientInfo) is { } clientInfo) psi.Environment["APPLEID_CLIENT_INFO"] = clientInfo;
+        if (CleanHeader(s.AppleIdUserAgent) is { } userAgent) psi.Environment["APPLEID_USER_AGENT"] = userAgent;
         return psi;
+    }
+
+    /// <summary>appleid's built-in User-Agent (WirDrop gsa::AGENT), shown in the settings as the default.</summary>
+    public const string DefaultUserAgent = "akd/1.0 CFNetwork/3860.100.1 Darwin/25.7.0";
+    /// <summary>The newer macOS akd Client Info SideStore users reported working (SideStore#1793); also the last automatic profile.</summary>
+    public const string SuggestedClientInfo = "<MacBookPro13,3> <Mac OS X;27.2;26B118> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
+
+    /// <summary>A header value from the settings: trimmed, one line, at most 256 characters; null if empty or unusable.</summary>
+    internal static string? CleanHeader(string? value)
+    {
+        var v = value?.Trim();
+        if (string.IsNullOrEmpty(v) || v.Length > 256 || v.Any(char.IsControl)) return null;
+        return v;
     }
 
     static void AppendClientLog(string op, int exitCode, string? failure, string stderr)
@@ -153,6 +170,10 @@ public static partial class AppleId
             var sb = new StringBuilder();
             var ts = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
             sb.AppendLine($"[{ts}] [client] {op} exit={exitCode}" + (failure is not null ? $" error={failure}" : " ok"));
+            // Which sign-in headers were set by hand, so a log tells defaults from overrides.
+            var s = App.Instance.Settings;
+            if (CleanHeader(s.AppleIdClientInfo) is { } ci) sb.AppendLine($"[{ts}] [client] custom Client Info: {ci}");
+            if (CleanHeader(s.AppleIdUserAgent) is { } ua) sb.AppendLine($"[{ts}] [client] custom User-Agent: {ua}");
             if (!string.IsNullOrWhiteSpace(stderr))
             {
                 foreach (var line in stderr.Replace("\r\n", "\n").Split('\n'))

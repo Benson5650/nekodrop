@@ -609,3 +609,78 @@ fn current_user_sid() -> Option<String> {
     text = text.replace(old, new, 1)
     path.write_text(text, encoding='utf-8')
     print('appleid: aidc.rs locks the identity folder by SID and recovers when it cannot')
+
+# Custom sign-in headers (#166, SideStore#1793). Apple refuses some
+# client/user-agent pairs with HTTP 503, 401 or -22410, and which pair works
+# changes over time. APPLEID_CLIENT_INFO and APPLEID_USER_AGENT, set from the
+# Apple ID settings, replace X-MMe-Client-Info (the profile fallback then stops)
+# and User-Agent; empty or unset keeps the built-in defaults. A newer macOS akd
+# profile joins the fallback list.
+CUSTOM_MARK = 'nekodrop: custom sign-in headers'
+path = pathlib.Path(sys.argv[1]) / 'crates' / 'appleid' / 'src' / 'gsa.rs'
+text = path.read_text(encoding='utf-8')
+if CUSTOM_MARK in text:
+    print('appleid: custom sign-in headers already patched')
+else:
+    edits = [
+        ('the client profile list',
+         'pub const CLIENT_PROFILES: [(&str, &str); 4] = [',
+         'pub const CLIENT_PROFILES: [(&str, &str); 5] = ['),
+        ('the macOS akd profile',
+         '    ("macos-akd", "<MacPro7,1> <Mac OS X;15.3.1;24D70> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"),\n',
+         '    ("macos-akd", "<MacPro7,1> <Mac OS X;15.3.1;24D70> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"),\n'
+         '    // nekodrop: custom sign-in headers. The newer macOS akd header SideStore users\n'
+         '    // reported working against HTTP 503 / 401 / -22410 (SideStore#1793).\n'
+         '    ("macos-akd-27", "<MacBookPro13,3> <Mac OS X;27.2;26B118> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"),\n'),
+        ('client_info()',
+         'pub fn client_info() -> &\'static str {\n    CLIENT_PROFILES[client_profile_idx()].1\n}',
+         '/// nekodrop: custom sign-in headers. A value from the settings, passed in the\n'
+         '/// environment: trimmed, at most 256 characters, no control characters.\n'
+         'fn custom_header(name: &str) -> Option<&\'static str> {\n'
+         '    std::env::var(name)\n'
+         '        .ok()\n'
+         '        .map(|v| v.trim().to_string())\n'
+         '        .filter(|v| !v.is_empty() && v.len() <= 256 && !v.chars().any(char::is_control))\n'
+         '        .map(|v| &*Box::leak(v.into_boxed_str()))\n'
+         '}\n\n'
+         '/// X-MMe-Client-Info set in the settings, if any (APPLEID_CLIENT_INFO).\n'
+         'pub fn custom_client_info() -> Option<&\'static str> {\n'
+         '    static VALUE: std::sync::OnceLock<Option<&\'static str>> = std::sync::OnceLock::new();\n'
+         '    *VALUE.get_or_init(|| custom_header("APPLEID_CLIENT_INFO"))\n'
+         '}\n\n'
+         '/// The User-Agent: the one set in the settings (APPLEID_USER_AGENT), else AGENT.\n'
+         'pub fn agent() -> &\'static str {\n'
+         '    static VALUE: std::sync::OnceLock<Option<&\'static str>> = std::sync::OnceLock::new();\n'
+         '    (*VALUE.get_or_init(|| custom_header("APPLEID_USER_AGENT"))).unwrap_or(AGENT)\n'
+         '}\n\n'
+         'pub fn client_info() -> &\'static str {\n'
+         '    if let Some(custom) = custom_client_info() {\n'
+         '        return custom;\n'
+         '    }\n'
+         '    CLIENT_PROFILES[client_profile_idx()].1\n'
+         '}'),
+        ('the GrandSlam call User-Agent',
+         '        .header("User-Agent", AGENT)\n        .header("X-MMe-Client-Info", client_info())',
+         '        .header("User-Agent", agent())\n        .header("X-MMe-Client-Info", client_info())'),
+        ('the code headers User-Agent',
+         '        ("User-Agent".to_string(), AGENT.to_string()),',
+         '        ("User-Agent".to_string(), agent().to_string()),'),
+    ]
+    for what, old, new in edits:
+        if text.count(old) != 1:
+            sys.exit(f'gsa.rs: {what} moved; update patch-appleid.py (custom headers)')
+        text = text.replace(old, new, 1)
+    path.write_text(text, encoding='utf-8')
+    print('appleid: gsa.rs takes Client Info and User-Agent from the settings')
+
+path = pathlib.Path(sys.argv[1]) / 'crates' / 'appleid' / 'src' / 'anisette.rs'
+text = path.read_text(encoding='utf-8')
+old = '            ("User-Agent", crate::gsa::AGENT.to_string()),'
+new = '            ("User-Agent", crate::gsa::agent().to_string()), // nekodrop: custom sign-in headers'
+if CUSTOM_MARK in text:
+    print('appleid: anisette.rs custom User-Agent already patched')
+else:
+    if text.count(old) != 1:
+        sys.exit('anisette.rs: the User-Agent header moved; update patch-appleid.py (custom headers)')
+    path.write_text(text.replace(old, new, 1), encoding='utf-8')
+    print('appleid: anisette.rs uses gsa::agent()')
