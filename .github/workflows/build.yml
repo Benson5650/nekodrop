@@ -102,6 +102,8 @@ jobs:
           if ($roster.ExitCode -ne 0) { throw "device roster self-test: $($roster.ExitCode)" }
           $glyph = Start-Process $exe -ArgumentList '--tray-glyph-selftest', 'build\snapshots\tray' -Wait -PassThru
           if ($glyph.ExitCode -ne 0) { throw "tray glyph self-test: $($glyph.ExitCode)" }
+          $adi = Start-Process $exe -ArgumentList '--adi-reset-selftest' -Wait -PassThru
+          if ($adi.ExitCode -ne 0) { throw "ADI reset self-test: $($adi.ExitCode)" }
           foreach ($v in @(@('light', 'zh'), @('dark', 'zh'), @('light', 'en'), @('colourful', 'zh'),
                            @('light', 'zh-Hant'), @('light', 'fr'), @('light', 'es'), @('light', 'ko'), @('light', 'ja'))) {
             $out = "build\snapshots\$($v[0])-$($v[1])"

@@ -216,6 +216,82 @@ public static partial class AppleId
     /// </summary>
     public static async Task<string?> SignIn(string email, string password, Action<JsonObject> say, Func<bool, Task<string?>> code)
     {
+        var failure = await SignInOnce(email, password, say, code);
+        // A stale ADI (#244): an adi.pb left by an old iTunes makes Apple answer
+        // -22410 within a second, before the password is even checked. Move the
+        // old ADI aside (kept, not deleted) and try once more: AOSKit registers
+        // this PC again with a fresh one.
+        if (failure is not null && failure.Contains("-22410", StringComparison.Ordinal) && MoveStaleAdi() is { } moved)
+        {
+            say(new JsonObject { ["ev"] = "status", ["msg"] = L.T("aid.adiReset") });
+            AppendNote($"-22410 with an ADI older than 10 minutes: moved it to {moved}, trying again");
+            failure = await SignInOnce(email, password, say, code);
+        }
+        return failure;
+    }
+
+    /// <summary>Where Apple's ADI (adi.pb, adi-*.pb) lives: AOSKit's default, shared with iTunes.</summary>
+    static string AdiFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Apple Computer", "iTunes", "adi");
+
+    /// <summary>
+    /// Moves adi*.pb into a dated backup folder next to them when none was written
+    /// in the last 10 minutes (a fresh one is this PC's new registration, not a stale
+    /// one). Returns the backup folder, or null when nothing was moved.
+    /// </summary>
+    internal static string? MoveStaleAdi(string? folder = null)
+    {
+        try
+        {
+            var dir = folder ?? AdiFolder;
+            if (!Directory.Exists(dir)) return null;
+            var files = Directory.GetFiles(dir, "adi*.pb");
+            if (files.Length == 0 || files.Any(f => DateTime.UtcNow - File.GetLastWriteTimeUtc(f) < TimeSpan.FromMinutes(10))) return null;
+            var backup = Path.Combine(dir, "nekodrop-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
+            Directory.CreateDirectory(backup);
+            foreach (var f in files) File.Move(f, Path.Combine(backup, Path.GetFileName(f)));
+            return backup;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            AppendNote("could not move the old ADI aside: " + e.Message);
+            return null;
+        }
+    }
+
+    /// <summary>--adi-reset-selftest: a fresh ADI stays, an old one moves aside whole.</summary>
+    internal static int AdiSelfTest()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "nekodrop-adi-selftest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "adi.pb"), "x");
+            File.WriteAllText(Path.Combine(dir, "adi-2C7CFB60.pb"), "y");
+            if (MoveStaleAdi(dir) is not null) { Console.Error.WriteLine("adi: a fresh ADI was moved"); return 1; }
+            foreach (var f in Directory.GetFiles(dir, "adi*.pb")) File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddDays(-400));
+            var moved = MoveStaleAdi(dir);
+            if (moved is null || Directory.GetFiles(dir, "adi*.pb").Length != 0 || Directory.GetFiles(moved, "adi*.pb").Length != 2)
+            { Console.Error.WriteLine("adi: a stale ADI was not moved aside whole"); return 1; }
+            if (MoveStaleAdi(Path.Combine(dir, "missing")) is not null) { Console.Error.WriteLine("adi: a missing folder moved something"); return 1; }
+            Console.WriteLine("adi reset self-test passed");
+            return 0;
+        }
+        finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
+    }
+
+    static void AppendNote(string text)
+    {
+        try
+        {
+            Directory.CreateDirectory(Out);
+            var ts = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            File.AppendAllText(LogFile, $"[{ts}] [client] {text}{Environment.NewLine}", new UTF8Encoding(false));
+        }
+        catch (Exception) { }
+    }
+
+    static async Task<string?> SignInOnce(string email, string password, Action<JsonObject> say, Func<bool, Task<string?>> code)
+    {
         if (!CanSignIn) return L.T("aid.noTool");
         using var p = Process.Start(Info("--json"));
         if (p is null) return L.T("aid.noTool");

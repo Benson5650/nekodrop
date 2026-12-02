@@ -177,6 +177,7 @@
   "aid.headersHint": "Si Apple refuse la connexion (HTTP 503, 401 ou -22410), vous pouvez les définir vous-même. Laissez vide pour les valeurs par défaut ; les changements s'appliquent à la prochaine connexion.",
   "aid.headersDefault": "User-Agent par défaut : {0}. Client Info par défaut : alterne seul entre plusieurs identités iCloud / iTunes / macOS. Un Client Info que des utilisateurs de SideStore disent fonctionnel : {1}",
   "aid.headersMismatch": "Vous avez saisi des en-têtes de connexion personnalisés : Client Info et User-Agent doivent décrire la même version de macOS, sinon Apple refuse (-22410 ou HTTP 401). En cas de doute, videz les deux champs et réessayez avec les valeurs par défaut.",
+  "aid.adiReset": "Apple a refusé l’ancien enregistrement de ce PC (-22410) ; les anciens fichiers ADI ont été déplacés dans un dossier de sauvegarde. Nouvel enregistrement et nouvel essai…",
   "aid.logExported": "Rédaction du log de sign-in sauvé à {0}",
   "aid.noLog": "Aucun identifiant Apple n'est encore enregistré",
   "aid.signOutAsk": "Supprimer l'identité AirDrop et la session d'inscription de ce PC?",

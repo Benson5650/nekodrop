@@ -280,6 +280,8 @@ public static class L
                                  "Default User-Agent: {0}. Default Client Info: switches between several iCloud / iTunes / macOS identities by itself. A Client Info SideStore users report working: {1}"),
         ["aid.headersMismatch"] = ("你填了自定义登录请求头：Client Info 和 User-Agent 要对应同一个 macOS 版本，混搭会被 Apple 拒绝（-22410 或 HTTP 401）。不确定就把两项都清空，用默认值再试。",
                                   "You set custom sign-in headers: Client Info and User-Agent must describe the same macOS version, and Apple refuses a mix (-22410 or HTTP 401). If unsure, clear both and try again with the defaults."),
+        ["aid.adiReset"] = ("Apple 拒绝了这台电脑的旧注册信息（-22410），已把旧的 ADI 文件移到备份文件夹，正在重新注册并重试…",
+                            "Apple refused this PC's old registration (-22410); the old ADI files were moved to a backup folder. Registering again and retrying…"),
         ["aid.logExported"] = ("已导出脱敏日志到 {0}", "Redacted sign-in log saved to {0}"),
         ["aid.noLog"] = ("还没有 Apple ID 登录日志", "No Apple ID sign-in log yet"),
         ["aid.signOutAsk"] = ("删除这台电脑上的 AirDrop 身份和登录会话？之后只能用「所有人」模式。", "Remove the AirDrop identity and the sign-in session from this PC? Only Everyone works afterwards."),

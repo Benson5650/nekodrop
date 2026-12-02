@@ -177,6 +177,7 @@
   "aid.headersHint": "Apple 拒絕登入（HTTP 503、401 或 -22410）時，可以試著自己填這兩項。留空使用預設值；變更在下次登入時生效。",
   "aid.headersDefault": "預設 User-Agent：{0}。預設 Client Info：在幾種 iCloud / iTunes / macOS 身分之間自動切換。SideStore 使用者回報可用的 Client Info：{1}",
   "aid.headersMismatch": "你填了自訂登入請求標頭：Client Info 和 User-Agent 要對應同一個 macOS 版本，混搭會被 Apple 拒絕（-22410 或 HTTP 401）。不確定就把兩項都清空，用預設值再試。",
+  "aid.adiReset": "Apple 拒絕了這台電腦的舊註冊資訊（-22410），已把舊的 ADI 檔案移到備份資料夾，正在重新註冊並重試…",
   "aid.logExported": "已匯出脫敏日誌到 {0}",
   "aid.noLog": "還沒有 Apple ID 登入日誌",
   "aid.signOutAsk": "刪除這臺電腦上的 AirDrop 身份和登入會話？之後只能用「所有人」模式。",

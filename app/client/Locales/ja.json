@@ -177,6 +177,7 @@
   "aid.headersHint": "Apple がサインインを拒否する場合（HTTP 503、401、-22410）、この 2 つを自分で設定できます。空欄なら既定値を使います。変更は次回のサインインから反映されます。",
   "aid.headersDefault": "既定の User-Agent：{0}。既定の Client Info：いくつかの iCloud / iTunes / macOS の ID を自動で切り替えます。SideStore ユーザーが使えたと報告している Client Info：{1}",
   "aid.headersMismatch": "カスタムのサインインヘッダーが設定されています。Client Info と User-Agent は同じ macOS バージョンのものにしてください。組み合わせが合わないと Apple に拒否されます（-22410 または HTTP 401）。分からない場合は両方を空にして既定値で再試行してください。",
+  "aid.adiReset": "Apple がこの PC の古い登録情報を拒否しました（-22410）。古い ADI ファイルをバックアップフォルダーに移しました。再登録して再試行しています…",
   "aid.logExported": "編集されたサインインログは{0}に保存されました。",
   "aid.noLog": "Apple ID 登録はまだありません。",
   "aid.signOutAsk": "このPCからAirDropアイデンティティとサインインセッションを削除しますか? その後、誰もが動作します。",

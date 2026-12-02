@@ -177,6 +177,7 @@
   "aid.headersHint": "Si Apple rechaza el inicio de sesión (HTTP 503, 401 o -22410), puedes definirlos tú. Déjalos vacíos para usar los valores predeterminados; los cambios se aplican en el próximo inicio de sesión.",
   "aid.headersDefault": "User-Agent predeterminado: {0}. Client Info predeterminado: alterna solo entre varias identidades de iCloud / iTunes / macOS. Un Client Info que usuarios de SideStore dicen que funciona: {1}",
   "aid.headersMismatch": "Has puesto encabezados de inicio de sesión personalizados: Client Info y User-Agent deben corresponder a la misma versión de macOS; si no, Apple los rechaza (-22410 o HTTP 401). Si no estás seguro, vacía ambos campos e inténtalo con los valores predeterminados.",
+  "aid.adiReset": "Apple rechazó el registro antiguo de este PC (-22410); los archivos ADI antiguos se movieron a una carpeta de copia de seguridad. Registrando de nuevo y reintentando…",
   "aid.logExported": "El log de entrada editado se salvó a {0}",
   "aid.noLog": "No se registra Apple ID todavía",
   "aid.signOutAsk": "Eliminar la identidad de AirDrop y la sesión de registro de este PC? Sólo todo el mundo funciona después.",
