@@ -1462,6 +1462,10 @@ public sealed class Supervisor : IDisposable
             lock (_lock)
             {
                 if (!_wanted || generation != _launchGen) return;
+                // The on-demand idle clock starts when the radio is up, not when it was
+                // woken: a slow bring-up (MT7922 waiting for DMA pages, #239) used to use
+                // up the whole idle time, so the card went back 2 s after it was ready.
+                if (State != RadioState.On) _lastUse = DateTime.UtcNow;
                 State = RadioState.On;
                 Monitor.PulseAll(_lock);
                 bootScan = _wantBootScan;
