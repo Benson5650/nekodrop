@@ -5,10 +5,13 @@
 #include <timeapi.h>
 
 #include "awdl_policy.h"
+#include "awdl_schedule.h"
 #include "pipe_server.h"
 #include "radio_link.h"
 #include "rtw8922a.h"
+#include "rtw89_awdl_ba.h"
 #include "rtw89_radiotap.h"
+#include "../../mtkradio/src/rx_ba_reorder.h"
 
 #include <algorithm>
 #include <array>
@@ -142,6 +145,22 @@ struct PeerSequenceObservation {
     bool operator==(const PeerSequenceObservation&) const = default;
 };
 
+struct PendingRxBaAction {
+    enum class Kind { Addba, Delba } kind = Kind::Addba;
+    awdl::AddbaRequest addba{};
+    rtw89::MacAddress peer{};
+    uint8_t tid = 0;
+};
+
+struct RxBaSession {
+    bool active = false;
+    rtw89::MacAddress peer{};
+    uint8_t token = 0;
+    uint16_t ssn = 0;
+    uint16_t window = 0;
+    bool amsdu = false;
+};
+
 int default_width_for_channel(int ch) {
     if (ch <= 14) return 20;
     return 80;
@@ -155,7 +174,8 @@ std::string mac_string(const rtw89::MacAddress& mac) {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fputs("usage: nekodrop-radio-rtw89 <channel> [--width 20|40|80] [--country XX] [--fw-dir DIR]\n",
+        std::fputs("usage: nekodrop-radio-rtw89 <channel> [--width 20|40|80] [--country XX] "
+                   "[--fw-dir DIR] [--aggregate] [--no-rx-block-ack]\n",
                    stderr);
         return 2;
     }
@@ -169,6 +189,8 @@ int main(int argc, char** argv) {
     int width = default_width_for_channel(initial_ch);
     int width_5ghz = 80;
     std::string country;
+    bool aggregate = true;
+    bool rx_block_ack = true;
     std::filesystem::path fw_dir_arg;
     for (int i = 2; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -187,6 +209,10 @@ int main(int argc, char** argv) {
             }
             for (char& c : country)
                 if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+        } else if (arg == "--aggregate") {
+            aggregate = true;
+        } else if (arg == "--no-rx-block-ack") {
+            rx_block_ack = false;
         } else if (arg == "--fw-dir" && i + 1 < argc) {
             fw_dir_arg = argv[++i];
         } else {
@@ -329,22 +355,61 @@ int main(int argc, char** argv) {
     std::deque<PendingCmd> local_q;
     std::vector<uint8_t> rx_batch;
     auto last_report = std::chrono::steady_clock::now();
+    uint64_t last_bulk_report = 0;
     uint64_t session = 0;
     bool client_address_set = false;
     bool failed = false;
+    std::optional<rtw89::AwdlBaTx> ba;
+    mtk::RxBaReorder rx_reorder;
+    std::array<RxBaSession, 8> rx_ba_sessions{};
+    std::deque<PendingRxBaAction> rx_ba_actions;
+    uint16_t rx_ba_mgmt_seq = 0;
+    uint64_t rx_ba_frames = 0;
+    uint16_t rx_ba_last_rate = rtw89::HwRateV1::Ofdm6;
+    uint64_t last_rx_ba_report = 0;
+    bool rx_ba_aggregate_logged = false;
+    awdl_sched::PeerSchedule ba_schedule{};
+    ba_schedule.assumeZero = true;
+    std::optional<rtw89::MacAddress> ba_schedule_peer;
+    uint32_t ba_payload_frames = 0;
+    uint64_t ba_received = 0;
+    bool ba_configured = false;
+    std::vector<uint8_t> qos_frame;
+
+    const auto reset_rx_ba = [&] {
+        rx_reorder.clear();
+        rx_ba_sessions = {};
+        rx_ba_actions.clear();
+        rx_ba_aggregate_logged = false;
+    };
 
     while (!stopping()) {
         local_q.clear();
+        bool session_changed = false;
         {
             std::lock_guard lk(pipe_mu);
             const uint64_t next_session = hello_sent ? pipe_session : 0;
             if (session != next_session) {
+                session_changed = true;
                 session = next_session;
                 tx_q.clear();
                 client_address_set = false;
                 filter_active = false;
             }
             local_q.swap(cmds);
+        }
+        if (session_changed) {
+            reset_rx_ba();
+            ba.reset();
+            ba_schedule.reset();
+            ba_schedule_peer.reset();
+            ba_payload_frames = 0;
+            ba_configured = false;
+            if (!device.end_all_ba(err)) {
+                log_line("Block Ack teardown failed: " + err);
+                failed = true;
+                break;
+            }
         }
 
         for (auto& c : local_q) {
@@ -363,6 +428,12 @@ int main(int argc, char** argv) {
                             failed = true;
                             break;
                         } else {
+                            ba.reset();
+                            ba_schedule.reset();
+                            ba_schedule_peer.reset();
+                            ba_payload_frames = 0;
+                            ba_configured = false;
+                            reset_rx_ba();
                             tx_q.clear();
                             std::lock_guard lk(pipe_mu);
                             active_ch = static_cast<uint8_t>(next_ch);
@@ -382,6 +453,10 @@ int main(int argc, char** argv) {
                     break;
                 }
                 own_mac = mac;
+                ba.reset();
+                ba_payload_frames = 0;
+                ba_configured = false;
+                reset_rx_ba();
                 client_address_set = true;
                 log_line("address set to " + mac_string(own_mac));
             } else if (c.type == RADIO_LINK_SET_BSSID_FILTER && c.payload.size() == bssid_filter.size()) {
@@ -407,6 +482,58 @@ int main(int argc, char** argv) {
 
         const uint64_t now = now_us();
         const auto tuned = device.current_channel();
+        if (ba) {
+            const auto& stats = device.tx_stats();
+            ba->note_frame_count(now, ba_payload_frames);
+            const bool asking = ba->asking();
+            const unsigned asks = ba->ask_count();
+            ba->tick(now, tx_q.size(), !device.tx_idle());
+            if (asking && ba->cooldown())
+                log_line("TX Block Ack: no response after " + std::to_string(asks) + " requests");
+            if (ba->setup_pending()) {
+                if (device.begin_tx_ba(ba->peer(), ba->negotiated_window(), err)) {
+                    ba->confirm_setup(now, stats.ampdu_submitted, stats.ampdu_acked);
+                    ba_configured = true;
+                    log_line("TX Block Ack negotiated, window " + std::to_string(ba->negotiated_window()));
+                } else {
+                    log_line("TX Block Ack peer setup failed: " + err);
+                    ba->request_delba(now, true);
+                    ba_configured = true; // Complete any partial firmware teardown.
+                }
+            }
+            if (ba->tx_stalled(stats.ampdu_submitted, stats.ampdu_acked)) {
+                log_line("TX Block Ack made no progress, returning to single frames");
+                ba->request_delba(now, true);
+            }
+            if (ba_configured && !ba->active()) {
+                if (!device.end_tx_ba(err)) {
+                    log_line("TX Block Ack teardown failed: " + err);
+                    failed = true;
+                    break;
+                }
+                ba_configured = false;
+            }
+            std::array<uint8_t, rtw89::AwdlBaTx::kManagementFrameLength> action{};
+            size_t len = 0;
+            const bool peer_away = ba_schedule_peer == ba->peer() && ba_schedule.shouldPause(now);
+            if (ba->delba_pending()) {
+                if (!peer_away) len = ba->build_delba(action.data(), action.size());
+            } else if (ba->ask_count() == 0 || !peer_away) {
+                len = ba->build_addba_request(action, now);
+            }
+            if (len) {
+                const auto result = device.transmit(std::span(action).first(len), rtw89::HwRateV1::Ofdm12,
+                                                    0, false, err);
+                if (result == Rtw8922a::TxResult::Failed) {
+                    log_line("TX Block Ack action failed: " + err);
+                    failed = true;
+                    break;
+                }
+                if (ba->delba_pending()) ba->confirm_delba_submitted(result == Rtw8922a::TxResult::Submitted);
+                else if (ba->ask_count() == 1 && result == Rtw8922a::TxResult::Submitted)
+                    log_line("TX Block Ack requested");
+            }
+        }
         while (client_address_set && !tx_q.empty()) {
             const auto& c = tx_q.front();
             std::span<const uint8_t> frame;
@@ -422,9 +549,38 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 const auto rt_len = static_cast<uint16_t>(c.payload.size() - frame.size());
-                const auto sent = device.transmit(frame, tx_params.hw_rate, tx_params.bw,
-                                                  tx_params.no_ack, err, tx_params.gi_ltf, rt_len);
+                const bool ba_candidate = aggregate && tuned->width_mhz == 80 && frame.size() >= 1200 &&
+                    frame[0] == 0x08 && (frame[1] & 3u) == 0 && !(frame[4] & 1u) && !tx_params.no_ack &&
+                    tx_params.hw_rate == rtw89::HwRateV1::Ofdm12 &&
+                    std::memcmp(frame.data() + 16, rtw89::kAwdlBssid.data(), rtw89::kAwdlBssid.size()) == 0;
+                if (ba_candidate) {
+                    rtw89::MacAddress peer{};
+                    std::memcpy(peer.data(), frame.data() + 4, peer.size());
+                    if (!ba) ba.emplace(own_mac, peer);
+                    else if (ba->peer() != peer && !ba_configured && !ba->asking() &&
+                             !ba->setup_pending() && !ba->delba_pending()) {
+                        ba->set_peer(peer, now);
+                        ba_payload_frames = 0;
+                    }
+                }
+                const bool ba_peer = ba_candidate &&
+                    std::memcmp(frame.data() + 4, ba->peer().data(), ba->peer().size()) == 0;
+                if (ba_peer && ba->active() && ba_schedule_peer == ba->peer() &&
+                    ba_schedule.shouldPause(now_us())) break;
+                const bool qos = ba_peer && ba->prepare_qos_data(frame, qos_frame);
+                const auto sent = device.transmit(qos ? std::span<const uint8_t>(qos_frame) : frame,
+                                                  tx_params.hw_rate, tx_params.bw,
+                                                  tx_params.no_ack, err, tx_params.gi_ltf, rt_len,
+                                                  Rtw8922a::TxPublish::BatchData,
+                                                  qos ? Rtw8922a::TxRatePolicy::AggregateBulk :
+                                                        Rtw8922a::TxRatePolicy::AdaptiveBulk);
+                if (qos) ba->confirm_qos_submission(sent == Rtw8922a::TxResult::Submitted, now);
                 if (sent == Rtw8922a::TxResult::Busy) break;
+                if (qos && sent == Rtw8922a::TxResult::InvalidFrame) {
+                    log_line("TX Block Ack frame rejected, returning to single frames: " + err);
+                    ba->request_delba(now, true);
+                    break; // Retain the original frame for the single-frame path.
+                }
                 if (sent == Rtw8922a::TxResult::Failed) {
                     log_line("TX failed: " + err);
                     failed = true;
@@ -433,6 +589,7 @@ int main(int argc, char** argv) {
                 if (sent == Rtw8922a::TxResult::Submitted) {
                     ++tx_sent;
                     if (is_data) ++tx_data_sent;
+                    if (ba_peer) ++ba_payload_frames;
                 }
                 if (sent == Rtw8922a::TxResult::InvalidFrame) ++tx_invalid;
             } else {
@@ -441,6 +598,12 @@ int main(int argc, char** argv) {
             tx_q.pop_front();
         }
         if (failed) break;
+        // Publish queued data before polling for completions, even when the ring filled.
+        if (!device.flush_tx(err)) {
+            log_line("TX flush failed: " + err);
+            failed = true;
+            break;
+        }
 
         rx_batch.clear();
         uint64_t got = 0;
@@ -453,15 +616,86 @@ int main(int argc, char** argv) {
                 if (desc.hdr_cnv_size) { ++rx_converted; return; }
                 const auto f = rtw89::radiotap::strip_fcs(raw, true);
                 if (f.size() < 10) return;
+                if (ba && ba->active() && f.size() >= 16 && f[0] == 0x94 &&
+                    std::memcmp(f.data() + 4, own_mac.data(), own_mac.size()) == 0 &&
+                    std::memcmp(f.data() + 10, ba->peer().data(), ba->peer().size()) == 0)
+                    ++ba_received;
 
                 ++rx_total;
-                const auto addresses = rtw89::wifi_addresses(f);
-                if (!addresses) return;
-                const bool data = (f[0] & 0x0cu) == 0x08u;
-                if (std::memcmp(f.data() + 10, own_mac.data(), own_mac.size()) == 0) {
+                const bool addressed_to_us = f.size() >= 16 &&
+                    std::memcmp(f.data() + 4, own_mac.data(), own_mac.size()) == 0;
+                if (ba) {
+                    const auto t = now_us();
+                    if (ba->on_addba_answer(f, t))
+                        log_line(ba->setup_pending() ? "TX Block Ack accepted by peer" :
+                                                         "TX Block Ack declined by peer");
+                    ba->on_delba(f.data(), f.size(), t);
+                }
+                if (rx_block_ack && addressed_to_us) {
+                    awdl::AddbaRequest request{};
+                    if (awdl::parse_addba_request(f.data(), f.size(), own_mac.data(), &request)) {
+                        if (rx_ba_actions.size() < 16) {
+                            PendingRxBaAction action{};
+                            action.kind = PendingRxBaAction::Kind::Addba;
+                            action.addba = request;
+                            std::ranges::copy(request.peer, action.peer.begin());
+                            action.tid = request.tid;
+                            rx_ba_actions.push_back(action);
+                        }
+                    } else if (f.size() >= 33 && f[0] == 0xd0 && f[24] == 3 && f[25] == 0 &&
+                               ((f[27] | (f[28] << 8)) >> 2 & 0xfu) >= 8) {
+                        // awdl::parse_addba_request intentionally rejects TIDs 8..15;
+                        // retain enough fields to return the required decline status.
+                        const uint16_t params = static_cast<uint16_t>(f[27] | (f[28] << 8));
+                        const uint16_t seqctl = static_cast<uint16_t>(f[31] | (f[32] << 8));
+                        request.tid = static_cast<uint8_t>((params >> 2) & 0xfu);
+                        request.token = f[26];
+                        request.immediate = (params & 2u) != 0;
+                        request.amsdu = (params & 1u) != 0;
+                        const uint16_t asked = static_cast<uint16_t>(params >> 6);
+                        request.window = !asked || asked > awdl::kBaWindowMax ?
+                            awdl::kBaWindowMax : asked;
+                        request.ssn = static_cast<uint16_t>((seqctl >> 4) & 0xfffu);
+                        std::memcpy(request.peer, f.data() + 10, 6);
+                        std::memcpy(request.bssid, f.data() + 16, 6);
+                        if (rx_ba_actions.size() < 16) {
+                            PendingRxBaAction action{};
+                            action.kind = PendingRxBaAction::Kind::Addba;
+                            action.addba = request;
+                            std::ranges::copy(request.peer, action.peer.begin());
+                            action.tid = request.tid;
+                            rx_ba_actions.push_back(action);
+                        }
+                    }
+
+                    bool peer_was_sender = false;
+                    uint8_t tid = 0;
+                    if (awdl::parse_delba(f.data(), f.size(), own_mac.data(), &peer_was_sender, &tid) &&
+                        peer_was_sender && rx_ba_actions.size() < 16) {
+                        PendingRxBaAction action{};
+                        action.kind = PendingRxBaAction::Kind::Delba;
+                        std::memcpy(action.peer.data(), f.data() + 10, action.peer.size());
+                        action.tid = tid;
+                        rx_ba_actions.push_back(action);
+                    }
+                }
+
+                // BAR is a control frame and wifi_addresses() intentionally rejects it.
+                if (rx_block_ack && addressed_to_us && f.size() >= 20 && f[0] == 0x84u) {
+                    rx_reorder.on_bar(f.data(), f.size(), now_us(),
+                                      [&](const uint8_t* d, size_t n, uint8_t ch, int8_t dbm) {
+                                          if (client_address_set)
+                                              rtw89::radiotap::append_rx_wire(std::span<const uint8_t>(d, n), dbm, ch, rx_batch);
+                                      });
+                    return;
+                }
+                if (f.size() >= 16 && std::memcmp(f.data() + 10, own_mac.data(), own_mac.size()) == 0) {
                     ++rx_self;
                     return;
                 }
+                const auto addresses = rtw89::wifi_addresses(f);
+                if (!addresses) return;
+                const bool data = (f[0] & 0x0cu) == 0x08u;
                 if (data) {
                     ++rx_data;
                     if (addresses->bssid == rtw89::kAwdlBssid) {
@@ -478,8 +712,42 @@ int main(int argc, char** argv) {
                     }
                 }
                 if (filter_active && addresses->bssid != bssid_filter) return;
-                if (awdl::is_awdl_action(f.data(), f.size())) {
+                const bool awdl_action = awdl::is_awdl_action(f.data(), f.size());
+                if (aggregate) {
+                    const auto heard = now_us();
+                    const bool tracked = ba_schedule_peer == addresses->source;
+                    const bool want = ba ? ba->peer() == addresses->source :
+                                           tracked || !ba_schedule.fresh(heard);
+                    if (want && awdl_action) {
+                        awdl_sched::PeerSyncInfo sync{};
+                        bool bad_sequence = false;
+                        if (awdl_sched::peerSyncFromAction(f.data(), f.size(), &sync, &bad_sequence)) {
+                            if (!tracked) {
+                                ba_schedule.reset();
+                                ba_schedule_peer = addresses->source;
+                            }
+                            ba_schedule.notePeerFrame(heard);
+                            ba_schedule.note(sync, heard, active_ch);
+                        } else if (tracked) {
+                            if (bad_sequence) ba_schedule.invalidate();
+                            else ba_schedule.notePeerFrame(heard);
+                        }
+                    } else if (tracked) {
+                        ba_schedule.notePeerFrame(heard);
+                    }
+                }
+                if (awdl_action) {
                     ++rx_awdl;
+                    const auto vht = rtw89::awdl_vht_rx_capabilities(f);
+                    const auto ht = rtw89::awdl_ht_rx_capabilities(f);
+                    const uint8_t vht_streams = vht ? vht->rx_spatial_streams : 0;
+                    const bool ht_rates = ht && (ht->rx_mcs & 0xb0u) == 0xb0u;
+                    if ((vht_streams || ht_rates) &&
+                        device.note_awdl_peer_rates(addresses->source, ht_rates, vht_streams,
+                                                   ht ? ht->ampdu_density : 0)) {
+                        log_line("AWDL peer RX capabilities: HT MCS 4/5/7 " + std::to_string(ht_rates) +
+                                 ", VHT streams " + std::to_string(vht_streams));
+                    }
                     PeerSequenceObservation observed{addresses->source, {}};
                     if (awdl::peer_sequence(f.data(), f.size(), observed.slots.data())) {
                         if (observed.slots != peer_seq) {
@@ -522,6 +790,23 @@ int main(int argc, char** argv) {
                 if (desc.rssi > 1 && (desc.rssi >> 2) <= 110) {
                     dbm = static_cast<int>(desc.rssi >> 2) - 110;
                 }
+                const bool qos_data = rx_block_ack && data &&
+                    addresses->receiver == own_mac && (f[1] & 3u) == 0 &&
+                    (f[0] & 0x8cu) == 0x88u && (f[0] & 0xfcu) != 0xc8u;
+                if (qos_data && rx_reorder.process(
+                        f.data(), f.size(), active_ch,
+                        static_cast<int8_t>(std::clamp(dbm, -110, 0)), now_us(),
+                        [&](const uint8_t* d, size_t n, uint8_t ch, int8_t rssi) {
+                            rtw89::radiotap::append_rx_wire(std::span<const uint8_t>(d, n), rssi, ch, rx_batch);
+                        })) {
+                    ++rx_ba_frames;
+                    rx_ba_last_rate = desc.data_rate;
+                    if (desc.ampdu && !rx_ba_aggregate_logged) {
+                        log_line("RX Block Ack aggregate: rate=" + rtw89::format_rx_rate(desc.data_rate));
+                        rx_ba_aggregate_logged = true;
+                    }
+                    return;
+                }
                 // Owl decodes A-MSDUs and uses each subframe's source and destination.
                 rtw89::radiotap::append_rx_wire(f, static_cast<int8_t>(std::clamp(dbm, -110, 0)),
                                                active_ch, rx_batch);
@@ -531,6 +816,104 @@ int main(int argc, char** argv) {
             log_line("poll_raw failed: " + err);
             failed = true;
             break;
+        }
+        if (rx_block_ack) {
+            const auto emit_reordered = [&](const uint8_t* d, size_t n, uint8_t ch, int8_t dbm) {
+                if (client_address_set)
+                    rtw89::radiotap::append_rx_wire(std::span<const uint8_t>(d, n), dbm, ch, rx_batch);
+            };
+            constexpr bool kRxBaAmsduSupported = true; // OWL splits A-MSDU on this raw path.
+            while (!rx_ba_actions.empty()) {
+                PendingRxBaAction action = std::move(rx_ba_actions.front());
+                rx_ba_actions.pop_front();
+                if (action.kind == PendingRxBaAction::Kind::Delba) {
+                    if (action.tid >= rx_ba_sessions.size()) continue;
+                    auto& rx_session = rx_ba_sessions[action.tid];
+                    if (!rx_session.active || rx_session.peer != action.peer) continue;
+                    const auto peer = rx_session.peer;
+                    if (!device.end_rx_ba(action.tid, err)) {
+                        log_line("RX Block Ack DELBA failed TID " + std::to_string(action.tid) + ": " + err);
+                        continue;
+                    }
+                    rx_reorder.on_delba(peer.data(), action.tid, emit_reordered);
+                    rx_session = {};
+                    continue;
+                }
+
+                const auto& request = action.addba;
+                auto& rx_session = request.tid < rx_ba_sessions.size()
+                    ? rx_ba_sessions[request.tid] : rx_ba_sessions[0];
+                const bool duplicate = request.tid < rx_ba_sessions.size() && rx_session.active &&
+                    rx_session.peer == action.peer && rx_session.token == request.token &&
+                    rx_session.ssn == request.ssn && rx_session.window == request.window &&
+                    rx_session.amsdu == request.amsdu;
+                uint16_t status = 0;
+                std::string reason;
+                if (request.tid >= rx_ba_sessions.size()) {
+                    status = awdl::kAddbaDeclined;
+                    reason = "unsupported TID";
+                } else if (!request.immediate) {
+                    status = awdl::kAddbaDeclined;
+                    reason = "non-immediate policy";
+                } else if (!duplicate) {
+                    if (rx_session.active && rx_session.peer != action.peer) {
+                        status = awdl::kAddbaDeclined;
+                        reason = "TID reserved by another peer";
+                    } else if (rx_session.active) {
+                        const auto old_peer = rx_session.peer;
+                        if (!device.end_rx_ba(request.tid, err)) {
+                            status = awdl::kAddbaDeclined;
+                            reason = "old session teardown: " + err;
+                        } else {
+                            rx_reorder.on_delba(old_peer.data(), request.tid, emit_reordered);
+                            rx_session = {};
+                        }
+                    }
+                    if (!status && !device.begin_rx_ba(action.peer, request.tid, request.ssn,
+                                                       request.window, err)) {
+                        status = awdl::kAddbaDeclined;
+                        reason = "hardware setup: " + err;
+                        rx_session = {};
+                    }
+                    if (!status) {
+                        rx_session.active = true;
+                        rx_session.peer = action.peer;
+                        rx_session.token = request.token;
+                        rx_session.ssn = request.ssn;
+                        rx_session.window = request.window;
+                        rx_session.amsdu = request.amsdu;
+                        rx_reorder.on_addba(request.peer, request.tid, request.ssn, request.window,
+                                            now_us(), emit_reordered);
+                    }
+                }
+                std::array<uint8_t, awdl::kAddbaResponseLength> response{};
+                awdl::build_addba_response(response.data(), request, own_mac.data(),
+                                            rx_ba_mgmt_seq++ & 0x0fffu,
+                                            kRxBaAmsduSupported && status == 0, status);
+                const auto sent = device.transmit(response, rtw89::HwRateV1::Ofdm12, 0, false, err);
+                if (sent == Rtw8922a::TxResult::Failed) {
+                    log_line("RX Block Ack response failed: " + err);
+                    failed = true;
+                    break;
+                }
+                if (sent != Rtw8922a::TxResult::Submitted) {
+                    log_line(std::string("RX Block Ack response not submitted (") +
+                             (sent == Rtw8922a::TxResult::Busy ? "busy" : "invalid") + ")");
+                }
+                if (!duplicate || status != 0) {
+                    if (status == 0) {
+                        log_line("RX Block Ack accepted peer=" + mac_string(action.peer) +
+                                 " TID=" + std::to_string(request.tid) +
+                                 " window=" + std::to_string(request.window) +
+                                 " A-MSDU=" + std::to_string(request.amsdu ? 1 : 0));
+                    } else {
+                        log_line("RX Block Ack declined peer=" + mac_string(action.peer) +
+                                 " TID=" + std::to_string(request.tid) + " (" + reason + ")");
+                    }
+                }
+            }
+            if (failed) break;
+            rx_reorder.flush_expired(now_us(), emit_reordered);
         }
         // Wait until poll_raw releases the RX ring before a power refresh drains pending TX.
         if (country.empty() && country_confirmed &&
@@ -553,7 +936,8 @@ int main(int argc, char** argv) {
                         "%llu addressed to us (%llu hardware A1 matches) "
                         "(tx %llu [%llu CH0 data], ok %llu [%llu ACK requested, %llu no ACK], retry_fail %llu, "
                         "drop %llu, invalid %llu, unexpected RPQ %llu, firmware halts %llu) "
-                        "RX discarded [CRC %llu, ICV %llu, header conversion %llu]\n",
+                        "RX discarded [CRC %llu, ICV %llu, header conversion %llu] "
+                        "producer-index writes %llu\n",
                         static_cast<unsigned long long>(rx_total),
                         static_cast<unsigned long long>(rx_self),
                         static_cast<unsigned long long>(rx_awdl),
@@ -576,7 +960,31 @@ int main(int argc, char** argv) {
                         static_cast<unsigned long long>(device.firmware_halt_reports()),
                         static_cast<unsigned long long>(rx_crc),
                         static_cast<unsigned long long>(rx_icv),
-                        static_cast<unsigned long long>(rx_converted));
+                        static_cast<unsigned long long>(rx_converted),
+                        static_cast<unsigned long long>(st.producer_index_writes));
+            if (st.bulk_submitted != last_bulk_report) {
+                std::printf("radio: bulk TX rate %s (frames %llu, above 12 Mb/s %llu, "
+                            "retry failures %llu, upshifts %llu, fallbacks %llu, VHT80 %llu/%llu acked, "
+                            "A-MPDU %llu/%llu acked, Block Ack frames %llu)\n",
+                            rtw89::format_rx_rate(st.bulk_current_rate).c_str(),
+                            static_cast<unsigned long long>(st.bulk_submitted),
+                            static_cast<unsigned long long>(st.bulk_elevated_submitted),
+                            static_cast<unsigned long long>(st.bulk_retry_fail),
+                            static_cast<unsigned long long>(st.bulk_rate_upshifts),
+                            static_cast<unsigned long long>(st.bulk_rate_fallbacks),
+                            static_cast<unsigned long long>(st.bulk_vht_acked),
+                            static_cast<unsigned long long>(st.bulk_vht_submitted),
+                            static_cast<unsigned long long>(st.ampdu_acked),
+                            static_cast<unsigned long long>(st.ampdu_submitted),
+                            static_cast<unsigned long long>(ba_received));
+                last_bulk_report = st.bulk_submitted;
+            }
+            if (rx_ba_frames != last_rx_ba_report) {
+                std::printf("radio: RX Block Ack frames %llu, rate %s\n",
+                            static_cast<unsigned long long>(rx_ba_frames),
+                            rtw89::format_rx_rate(rx_ba_last_rate).c_str());
+                last_rx_ba_report = rx_ba_frames;
+            }
             std::fflush(stdout);
             last_report = tp;
         }

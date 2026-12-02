@@ -165,19 +165,47 @@ bool configure_tx_power_be(Rtw89Proxy &proxy, const TxPowerBeConfig &config,
 /* Build H2C payloads matching fw.c / cam.c / fw.h for RTL8922AE (0.35.80.3):
  *  - role_maintain (1/8/4, 4 bytes)
  *  - default CMAC control table g7 (1/5/0x11, 132 bytes)
+ *  - A-MPDU CMAC table g7 (1/5/0x11, 132 bytes)
  *  - default DMAC control table v2 (1/5/0x0c, 132 bytes)
  *  - macid pause/sleep v1 (1/9/0x28, 256 bytes)
- *  - address+BSSID CAM v0 (1/6/0, 60 bytes) */
-std::array<uint8_t, 4> build_role_maintain_h2c(uint8_t mac_id, bool remove);
+ *  - address+BSSID CAM v0 (1/6/0, 60 bytes)
+ *  - RX Block Ack CAM v1 (1/0xc/1, 8 bytes) */
+std::array<uint8_t, 4> build_role_maintain_h2c(
+    uint8_t mac_id, bool remove, NetType net_type = NetType::NoLink);
 /* Build the 12-byte BE v1 JOININFO payload used to disconnect the initial
  * station/no-link role before CAM creation. */
-std::array<uint8_t, 12> build_join_info_v1_h2c(uint8_t mac_id, bool dis_conn);
+std::array<uint8_t, 12> build_join_info_v1_h2c(
+    uint8_t mac_id, bool dis_conn, NetType net_type = NetType::NoLink);
 std::array<uint8_t, 132> build_default_cmac_tbl_g7(uint8_t mac_id, bool tx_rpt_en);
+/* Linux rtw89_fw_h2c_ampdu_cmac_tbl_g7: agg_num is the minimum negotiated
+ * TX BA window across the peer's active TIDs. The returned bytes are the
+ * command payload; the transport adds the H2C header. */
+std::array<uint8_t, 132> build_ampdu_cmac_tbl_g7(uint8_t mac_id,
+                                                 uint16_t agg_num);
 std::array<uint8_t, 132> build_default_dmac_tbl_v2(uint8_t mac_id);
 std::array<uint8_t, 256> build_macid_pause_sleep_h2c(uint8_t mac_id, bool pause);
+/* Build the two-dword RTL8922A RX BA CAM v1 payload.  `entry` is the
+ * physical BA CAM slot encoded in W1[31:24]; this helper does not allocate a
+ * slot or add the chip's dynamic-entry offset.  For Linux's RTL8922A
+ * allocator, static indices 0..23 become physical slots 8..31 because
+ * bacam_dynamic_num is 8.  `mac_feat_init` reserves physical slots 0..3 for
+ * band 0 and 4..7 for band 1 (the V1 dynamic-init helper itself is a no-op),
+ * so entry 0 is not a standard peer slot.  Band 0 and non-MLD are fixed here.
+ * `window` follows Linux's BA buffer-size mapping: <=64 -> 0, <=256 -> 4,
+ * <=512 -> 8, and >512 -> 10.  The transport adds the H2C header (cat=1,
+ * class=0xc, func=1, receive ack=0, done ack=1). */
+std::array<uint8_t, 8> build_rx_ba_cam_v1(
+    uint8_t mac_id, uint8_t entry, uint8_t tid, uint16_t ssn,
+    uint16_t window, bool valid);
 std::array<uint8_t, 60> build_addr_cam_v0_h2c(const std::array<uint8_t, 6> &self_mac,
                                               const std::array<uint8_t, 6> &bssid,
                                               uint8_t mac_id, bool valid,
                                               NetType net_type = NetType::NoLink);
+/* Build the ad-hoc peer entry at address-CAM index 1 / MACID 1. The shared
+ * BSSID-CAM index 0 remains valid even when valid=false invalidates the peer. */
+std::array<uint8_t, 60> build_peer_addr_cam_v0_h2c(
+    const std::array<uint8_t, 6> &self_mac,
+    const std::array<uint8_t, 6> &peer_mac,
+    const std::array<uint8_t, 6> &bssid, bool valid);
 
 } // namespace rtw89::mac

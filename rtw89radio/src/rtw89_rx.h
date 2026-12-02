@@ -21,6 +21,27 @@ struct WifiAddresses {
 
 std::optional<WifiAddresses> wifi_addresses(std::span<const uint8_t> frame);
 
+struct VhtRxCapabilities {
+    // VHT MCS map: two bits per receive spatial stream. Values 0, 1, and 2
+    // advertise MCS 0-7, 0-8, and 0-9 respectively; 3 means unavailable.
+    uint16_t rx_mcs_map = 0xffff;
+    // RTL8922AE has two receive chains; this is the contiguous supported prefix
+    // of the peer map, capped to those two local streams.
+    uint8_t rx_spatial_streams = 0;
+};
+
+std::optional<VhtRxCapabilities> awdl_vht_rx_capabilities(std::span<const uint8_t> frame);
+
+struct HtRxCapabilities {
+    // The first byte of the HT MCS set. Bits 6 and 7 are MCS 6 and 7.
+    uint8_t rx_mcs = 0;
+    uint8_t ampdu_density = 0;
+
+    bool supports_mcs6_7() const { return (rx_mcs & 0xc0u) == 0xc0u; }
+};
+
+std::optional<HtRxCapabilities> awdl_ht_rx_capabilities(std::span<const uint8_t> frame);
+
 enum class WifiFrameType : uint8_t { Management, Control, Data, Extension };
 
 struct MonitorFrame {

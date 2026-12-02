@@ -992,10 +992,12 @@ std::uint8_t addr_hash(const std::array<std::uint8_t, 6> &addr) {
 
 } // namespace
 
-std::array<std::uint8_t, 4> build_role_maintain_h2c(std::uint8_t mac_id, bool remove) {
+std::array<std::uint8_t, 4> build_role_maintain_h2c(std::uint8_t mac_id, bool remove,
+                                                    NetType net_type) {
   std::array<std::uint8_t, 4> buf{};
   const std::uint32_t upd_mode = remove ? 1u : 0u; // RTW89_ROLE_REMOVE / CREATE
-  const std::uint32_t wifi_role = 1u;              // RTW89_WIFI_ROLE_STATION
+  // core.c: station=1; NL80211_IFTYPE_ADHOC maps to RTW89_WIFI_ROLE_ADHOC=4.
+  const std::uint32_t wifi_role = net_type == NetType::AdHoc ? 4u : 1u;
   const std::uint32_t w0 = static_cast<std::uint32_t>(mac_id) | (upd_mode << 10) |
                            (wifi_role << 13);
   write_le32_word(buf, 0, w0);
@@ -1003,14 +1005,18 @@ std::array<std::uint8_t, 4> build_role_maintain_h2c(std::uint8_t mac_id, bool re
 }
 
 std::array<std::uint8_t, 12> build_join_info_v1_h2c(std::uint8_t mac_id,
-                                                     bool dis_conn) {
+                                                     bool dis_conn,
+                                                     NetType net_type) {
   std::array<std::uint8_t, 12> buf{};
   /* fw.c: rtw89_fw_h2c_join_info, BE v1.  The standalone backend has one
-   * station role on band 0 / port 0 and sends the disconnect/no-link update
+   * station/no-link role on band 0 / port 0 and sends the disconnect update
    * before installing the address CAM. */
+  // fw.h: NET_TYPE is W0[25:24], WIFI_ROLE is W0[29:26].
+  const std::uint32_t wifi_role = net_type == NetType::AdHoc ? 4u : 1u;
   const std::uint32_t w0 = static_cast<std::uint32_t>(mac_id) |
                            (dis_conn ? 1u << 8 : 0u) |
-                           (1u << 26); // RTW89_WIFI_ROLE_STATION
+                           (static_cast<std::uint32_t>(net_type) << 24) |
+                           (wifi_role << 26);
   // The unassociated single-link VIF has no negotiated HE/EHT capabilities.
   // fw.c: main MACID, MLSR, and the 256 us EMLSR padding/transition defaults.
   const std::uint32_t w1 = (static_cast<std::uint32_t>(mac_id) << 4) |
@@ -1046,6 +1052,36 @@ std::array<std::uint8_t, 132> build_default_cmac_tbl_g7(std::uint8_t mac_id, boo
   return buf;
 }
 
+std::array<std::uint8_t, 132> build_ampdu_cmac_tbl_g7(std::uint8_t mac_id,
+                                                       std::uint16_t agg_num) {
+  std::array<std::uint8_t, 132> buf{};
+
+  // fw.c: rtw89_fw_h2c_ampdu_cmac_tbl_g7.  The firmware's BA window
+  // selector is not the negotiated window itself:
+  //   <= 0x20 -> 3, <= 0x40 -> 0, <= 0x80 -> 1, <= 0x100 -> 2,
+  //   <= 0x200 -> 4, <= 0x400 -> 5; values above 0x400 retain 0.
+  std::uint32_t ba_bmap = 0;
+  if (agg_num <= 0x20u)
+    ba_bmap = 3u;
+  else if (agg_num <= 0x40u)
+    ba_bmap = 0u;
+  else if (agg_num <= 0x80u)
+    ba_bmap = 1u;
+  else if (agg_num <= 0x100u)
+    ba_bmap = 2u;
+  else if (agg_num <= 0x200u)
+    ba_bmap = 4u;
+  else if (agg_num <= 0x400u)
+    ba_bmap = 5u;
+
+  // CCTLINFO_G7_C0_MACID = GENMASK(6, 0), CCTLINFO_G7_C0_OP = BIT(7).
+  write_le32_word(buf, 0, static_cast<std::uint32_t>(mac_id & 0x7fu) | (1u << 7));
+  // CCTLINFO_G7_W3_BA_BMAP = GENMASK(14, 12); m3 carries the field mask.
+  write_le32_word(buf, 1 + 3, ba_bmap << 12);
+  write_le32_word(buf, 1 + 16 + 3, 0x00007000u);
+  return buf;
+}
+
 std::array<std::uint8_t, 132> build_default_dmac_tbl_v2(std::uint8_t mac_id) {
   std::array<std::uint8_t, 132> buf{};
   // Indices: 0=c0, 1..16=w0..w15, 17..32=m0..m15 (cam.h rtw89_h2c_dctlinfo_ud_v2)
@@ -1074,35 +1110,101 @@ std::array<std::uint8_t, 256> build_macid_pause_sleep_h2c(std::uint8_t mac_id, b
   return buf;
 }
 
-std::array<std::uint8_t, 60> build_addr_cam_v0_h2c(const std::array<std::uint8_t, 6> &self_mac,
-                                              const std::array<std::uint8_t, 6> &bssid,
-                                              std::uint8_t mac_id, bool valid, NetType net_type) {
+std::array<std::uint8_t, 8> build_rx_ba_cam_v1(std::uint8_t mac_id,
+                                                std::uint8_t entry,
+                                                std::uint8_t tid,
+                                                std::uint16_t ssn,
+                                                std::uint16_t window,
+                                                bool valid) {
+  std::array<std::uint8_t, 8> buf{};
+
+  // fw.c: rtw89_fw_h2c_ba_cam_v1.  This is the RX BA CAM bitmap-size
+  // selector, not the literal negotiated window.  Keep the strict Linux
+  // boundary: a 64-frame window remains selector 0; selector 4 starts at 65.
+  std::uint32_t bmap_size = 0;
+  if (window > 512u)
+    bmap_size = 10u;
+  else if (window > 256u)
+    bmap_size = 8u;
+  else if (window > 64u)
+    bmap_size = 4u;
+
+  // fw.h: RTW89_H2C_BA_CAM_V1_W0_*.  INIT_REQ is required for both adding
+  // and invalidating a standard entry; invalidation changes only VALID.
+  const std::uint32_t w0 = (valid ? 1u : 0u) | (1u << 1) |
+                           ((static_cast<std::uint32_t>(tid) & 0xfu) << 4) |
+                           (static_cast<std::uint32_t>(mac_id) << 8) |
+                           (bmap_size << 16) |
+                           ((static_cast<std::uint32_t>(ssn) & 0xfffu) << 20);
+  // Band-select and MLD-enable remain zero for the standalone band-0,
+  // non-MLD session.  `entry` is already the physical slot supplied by the
+  // caller; Linux adds bacam_dynamic_num before calling this command.  The
+  // preceding V1 BA-CAM init-users commands reserve physical slots 0..7.
+  const std::uint32_t w1 = (1u << 8) |
+                           (static_cast<std::uint32_t>(entry) << 24);
+  write_le32_word(buf, 0, w0);
+  write_le32_word(buf, 1, w1);
+  return buf;
+}
+
+namespace {
+
+std::array<std::uint8_t, 60> build_addr_cam_v0_h2c_impl(
+    const std::array<std::uint8_t, 6> &self_mac,
+    const std::array<std::uint8_t, 6> &tma,
+    const std::array<std::uint8_t, 6> &bssid,
+    std::uint8_t addr_cam_idx, std::uint8_t mac_id, bool valid,
+    NetType net_type, bool bssid_valid) {
   std::array<std::uint8_t, 60> buf{};
   const std::uint32_t v = valid ? 1u : 0u;
   const std::uint32_t sma_h = addr_hash(self_mac);
-  const std::uint32_t tma_h = addr_hash(bssid);
+  const std::uint32_t tma_h = addr_hash(tma);
   const auto u32_4 = [](const std::uint8_t *p) -> std::uint32_t {
     return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) |
            (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
   };
   // cam.c: RTL8922A uses a short CAM SRAM entry even with the v0 H2C.
-  write_le32_word(buf, 1, 0x20u << 16); // idx=0, offset=0, ADDR_CAM_ENT_SHORT_SIZE
+  // FWCMD_SET_ADDR_IDX/OFFSET/LEN occupy word 1; this keeps offset zero.
+  write_le32_word(buf, 1, static_cast<std::uint32_t>(addr_cam_idx) |
+                              (0x20u << 16)); // ADDR_CAM_ENT_SHORT_SIZE
   write_le32_word(buf, 2, v | (static_cast<std::uint32_t>(net_type) << 1) |
                               (sma_h << 16) | (tma_h << 24));
   write_le32_word(buf, 4, u32_4(self_mac.data()));
   write_le32_word(buf, 5, static_cast<std::uint32_t>(self_mac[4]) |
                               (static_cast<std::uint32_t>(self_mac[5]) << 8) |
-                              (static_cast<std::uint32_t>(bssid[0]) << 16) |
-                              (static_cast<std::uint32_t>(bssid[1]) << 24));
-  write_le32_word(buf, 6, u32_4(bssid.data() + 2));
+                              (static_cast<std::uint32_t>(tma[0]) << 16) |
+                              (static_cast<std::uint32_t>(tma[1]) << 24));
+  write_le32_word(buf, 6, u32_4(tma.data() + 2));
   write_le32_word(buf, 8, static_cast<std::uint32_t>(mac_id));
   write_le32_word(buf, 9, 2u << 16); // RTW89_ADDR_CAM_SEC_NORMAL; no keys installed
   write_le32_word(buf, 12, (8u << 16)); // bssid_idx=0, offset=0, len=BSSID_CAM_ENT_SIZE(8)
-  write_le32_word(buf, 13, v | (0x3fu << 2) |
+  write_le32_word(buf, 13, (bssid_valid ? 1u : 0u) | (0x3fu << 2) |
                                (static_cast<std::uint32_t>(bssid[0]) << 16) |
                                (static_cast<std::uint32_t>(bssid[1]) << 24));
   write_le32_word(buf, 14, u32_4(bssid.data() + 2));
   return buf;
+}
+
+} // namespace
+
+std::array<std::uint8_t, 60> build_addr_cam_v0_h2c(
+    const std::array<std::uint8_t, 6> &self_mac,
+    const std::array<std::uint8_t, 6> &bssid,
+    std::uint8_t mac_id, bool valid, NetType net_type) {
+  // Preserve the original self/no-link encoder: address-CAM index 0, with
+  // the BSSID also used as TMA and matching BSSID-CAM validity.
+  return build_addr_cam_v0_h2c_impl(self_mac, bssid, bssid, 0, mac_id, valid,
+                                    net_type, valid);
+}
+
+std::array<std::uint8_t, 60> build_peer_addr_cam_v0_h2c(
+    const std::array<std::uint8_t, 6> &self_mac,
+    const std::array<std::uint8_t, 6> &peer_mac,
+    const std::array<std::uint8_t, 6> &bssid, bool valid) {
+  // Linux cam.c: peer addr_cam uses link_sta->addr as TMA, while the shared
+  // AWDL BSSID-CAM remains index 0 and valid across peer invalidation.
+  return build_addr_cam_v0_h2c_impl(self_mac, peer_mac, bssid, 1, 1, valid,
+                                    NetType::AdHoc, true);
 }
 
 } // namespace rtw89::mac

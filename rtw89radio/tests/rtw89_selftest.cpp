@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0-only
 // Offline RTL8922AE firmware, DMA, monitor RX, and PHY table self-test.
 #include "../src/rtw8922a.h"
+#include "../src/rtw89_awdl_ba.h"
 #include "../src/rtw89_elm.h"
 #include "../src/rtw89_fw.h"
 #include "../src/rtw89_loopback_frame.h"
@@ -10,6 +11,7 @@
 #include "../src/rtw89_radiotap.h"
 #include "../src/rtw89_rfk.h"
 #include "../src/rtw89_txrx.h"
+#include "../../mtkradio/src/rx_ba_reorder.h"
 
 #include <algorithm>
 #include <array>
@@ -956,6 +958,89 @@ int run_hardware_packing_selftest(const std::filesystem::path &directory) {
     check(wrapped && wrap_tracker.producer() == 0 && wrapped_slot && *wrapped_slot == 0,
           "TxReleaseTracker wraps producer and reusable slots at ring end");
 
+    rtw89::TxReleaseTracker batch_tracker;
+    const auto run_batch = [&](uint16_t count, uint16_t producer) {
+      std::vector<uint16_t> slots;
+      for (uint16_t n = 0; n < count; ++n) {
+        const auto slot = batch_tracker.next_slot();
+        if (!slot) return false;
+        batch_tracker.commit(*slot);
+        slots.push_back(*slot);
+      }
+      if (batch_tracker.unpublished() != count || batch_tracker.producer() != producer ||
+          (count == rtw89::TxReleaseTracker::ring_size - 1 && batch_tracker.next_slot()))
+        return false;
+
+      batch_tracker.mark_published();
+      if (batch_tracker.unpublished() != 0 || !batch_tracker.consume(producer) ||
+          batch_tracker.pending() != count)
+        return false;
+      for (const auto slot : slots) {
+        if (!batch_tracker.release(slot)) return false;
+      }
+      return batch_tracker.pending() == 0;
+    };
+    check(batch_tracker.unpublished() == 0 && run_batch(1, 1) &&
+              run_batch(rtw89::TxReleaseTracker::ring_size - 1, 0) && run_batch(8, 8),
+          "TxReleaseTracker publishes single and full bursts across ring wrap");
+
+    rtw89::BulkRateControl rate;
+    const auto feed_acks = [&rate](unsigned count) {
+      const auto generation = rate.generation();
+      for (unsigned n = 0; n < count; ++n) rate.note(generation, true);
+    };
+    feed_acks(15);
+    check(rate.rate() == rtw89::HwRateV1::Ofdm12, "Bulk TX waits for a full clean ACK window");
+    feed_acks(1);
+    const auto first_24 = rate.generation();
+    check(rate.rate() == rtw89::HwRateV1::Ofdm24, "Bulk TX probes the next rate after 16 ACKs");
+    feed_acks(16);
+    const auto at_36 = rate.generation();
+    for (unsigned n = 0; n < 4; ++n) rate.note(at_36, false);
+    for (unsigned n = 0; n < 4; ++n) rate.note(first_24, false);
+    check(rate.rate() == rtw89::HwRateV1::Ofdm24 && rate.generation() != first_24,
+          "Bulk TX drops promptly and ignores stale feedback even at the same rate");
+    const auto current = rate.generation();
+    for (unsigned n = 0; n < 16; ++n) rate.note(current, n % 4 != 0);
+    check(rate.rate() == rtw89::HwRateV1::Ofdm12, "Bulk TX backs off on sustained intermittent loss");
+    for (unsigned n = 0; n < 4; ++n) feed_acks(16);
+    check(rate.rate() == rtw89::HwRateV1::Ofdm48, "Bulk TX caps the rate at 48 Mb/s");
+    rate.set_peer_modes(true, 0);
+    check(!rate.vht() && rate.rate() == rtw89::HwRateV1::HtMcs0 + 7,
+          "Bulk TX maps its top narrow rate to the Intel HT ladder for an HT peer");
+    rate.set_peer_modes(false, 1);
+    for (unsigned n = 0; n < 3; ++n) feed_acks(16);
+    check(rate.vht() && rate.rate() == rtw89::HwRateV1::VhtNss1Mcs0 + 7,
+          "Bulk TX respects a VHT peer's one-stream limit");
+    rate.set_peer_modes(false, 2);
+    feed_acks(16);
+    check(rate.vht() && rate.rate() == rtw89::HwRateV1::VhtNss2Mcs0 + 7,
+          "Bulk TX probes two-stream VHT only for a peer with two receive streams");
+    rate.set_peer_modes(false, 0);
+    check(!rate.vht() && rate.rate() == rtw89::HwRateV1::Ofdm48,
+          "Bulk TX returns to legacy OFDM when VHT is unavailable");
+    rate.reset();
+    check(rate.rate() == rtw89::HwRateV1::Ofdm12 && rate.generation() != current,
+          "Bulk TX resets its rate and invalidates feedback when changing peers or channels");
+
+    std::vector<uint8_t> peer_action(40);
+    peer_action[0] = 0xd0;
+    constexpr std::array<uint8_t, 5> awdl_action{0x7f, 0, 0x17, 0xf2, 8};
+    std::ranges::copy(awdl_action, peer_action.begin() + 24);
+    const std::array<uint8_t, 9> ht_tlv{7, 6, 0, 0, 0, 0, 0, 0xff, 0xff};
+    peer_action.insert(peer_action.end(), ht_tlv.begin(), ht_tlv.end());
+    const std::array<uint8_t, 17> vht_tlv{
+        17, 14, 0, 191, 12, 0, 0, 0, 0, 0xfa, 0xff, 0, 0, 0xfe, 0xff, 0, 0};
+    peer_action.insert(peer_action.end(), vht_tlv.begin(), vht_tlv.end());
+    peer_action.push_back(0); // AWDL padding.
+    const auto advertised_ht = rtw89::awdl_ht_rx_capabilities(peer_action);
+    const auto advertised_vht = rtw89::awdl_vht_rx_capabilities(peer_action);
+    check(advertised_ht && advertised_ht->rx_mcs == 0xff && advertised_vht &&
+              advertised_vht->rx_spatial_streams == 2,
+          "AWDL capability parser distinguishes VHT RX NSS from the TX MCS map");
+    peer_action.resize(peer_action.size() - 2);
+    check(!rtw89::awdl_vht_rx_capabilities(peer_action), "AWDL rejects a truncated VHT element");
+
     rtw89::RxBdCursor rx_cursor;
     const auto tagged_bd = [](uint16_t tag) {
       return static_cast<uint32_t>(tag << 16) | rtw89_regs::RTW89_PCI_RXBD_LS;
@@ -1061,6 +1146,108 @@ int run_hardware_packing_selftest(const std::filesystem::path &directory) {
               std::ranges::equal(std::span(cam).subspan(22), std::span(updated_cam).subspan(22)) &&
               std::ranges::equal(rtw89::kAwdlBssid, std::span(updated_cam).subspan(54, 6)),
           "AWDL identity installs an ad-hoc CAM with the client MAC and full BSSID match");
+    constexpr rtw89::MacAddress ba_peer{0x02, 0x11, 0x22, 0x33, 0x44, 0x55};
+    const auto ba_cam = rtw89::mac::build_peer_addr_cam_v0_h2c(assigned, ba_peer, rtw89::kAwdlBssid, true);
+    const auto drop_cam = rtw89::mac::build_peer_addr_cam_v0_h2c(assigned, ba_peer, rtw89::kAwdlBssid, false);
+    check(ba_cam[4] == 1 && ba_cam[32] == 1 && (ba_cam[8] & 1u) &&
+              std::ranges::equal(ba_peer, std::span(ba_cam).subspan(22, 6)) &&
+              !(drop_cam[8] & 1u) && std::ranges::equal(std::span(ba_cam).subspan(48),
+                                                       std::span(drop_cam).subspan(48)),
+          "TX Block Ack peer CAM preserves the shared AWDL BSSID during teardown");
+    const auto ba_role = rtw89::mac::build_role_maintain_h2c(1, false, NetType::AdHoc);
+    const auto ba_join = rtw89::mac::build_join_info_v1_h2c(1, false, NetType::AdHoc);
+    check(rtw89::read_le32(ba_role.data()) == 0x00008001u &&
+              rtw89::read_le32(ba_join.data()) == 0x11000001u,
+          "TX Block Ack peer uses the Linux ad-hoc role and network type");
+    const auto ba32 = rtw89::mac::build_ampdu_cmac_tbl_g7(1, 32);
+    const auto ba64 = rtw89::mac::build_ampdu_cmac_tbl_g7(1, 64);
+    check(rtw89::read_le32(ba32.data()) == 0x81u &&
+              rtw89::read_le32(ba32.data() + 4 * 4) == 0x3000u &&
+              rtw89::read_le32(ba64.data() + 4 * 4) == 0 &&
+              rtw89::read_le32(ba32.data() + 20 * 4) == 0x7000u &&
+              rtw89::read_le32(ba64.data() + 20 * 4) == 0x7000u,
+          "G7 TX Block Ack window command writes only the Linux W3 field and M3 mask");
+
+    const auto rx_ba_cam = rtw89::mac::build_rx_ba_cam_v1(1, 13, 5, 0xfff, 64, true);
+    const auto rx_ba_remove = rtw89::mac::build_rx_ba_cam_v1(1, 13, 5, 0, 0, false);
+    const auto rx_ba_wide = rtw89::mac::build_rx_ba_cam_v1(1, 13, 5, 0xfff, 65, true);
+    check(rtw89::read_le32(rx_ba_cam.data()) == 0xfff00153u &&
+              rtw89::read_le32(rx_ba_cam.data() + 4) == 0x0d000100u &&
+              rtw89::read_le32(rx_ba_remove.data()) == 0x00000152u &&
+              rtw89::read_le32(rx_ba_remove.data() + 4) == 0x0d000100u &&
+              rtw89::read_le32(rx_ba_wide.data()) == 0xfff40153u,
+          "Linux RX Block Ack CAM v1 encodes the physical entry, TID, SSN and bitmap size");
+
+    mtk::RxBaReorder rx_reorder;
+    std::vector<uint16_t> received_sequences;
+    const auto emit_rx = [&received_sequences](const uint8_t* frame, size_t, uint8_t, int8_t) {
+      received_sequences.push_back(static_cast<uint16_t>((frame[23] << 4) | (frame[22] >> 4)));
+    };
+    rx_reorder.on_addba(ba_peer.data(), 5, 4095, 64, 100, emit_rx);
+    std::array<uint8_t, 27> rx_qos{};
+    rx_qos[0] = 0x88;
+    rx_qos[24] = 5;
+    std::ranges::copy(assigned, rx_qos.begin() + 4);
+    std::ranges::copy(ba_peer, rx_qos.begin() + 10);
+    const bool held = rx_reorder.process(rx_qos.data(), rx_qos.size(), 149, -40, 110, emit_rx) &&
+                      received_sequences.empty();
+    rx_qos[22] = 0xf0;
+    rx_qos[23] = 0xff;
+    const bool released = rx_reorder.process(rx_qos.data(), rx_qos.size(), 149, -40, 120, emit_rx);
+    const bool duplicate = rx_reorder.process(rx_qos.data(), rx_qos.size(), 149, -40, 130, emit_rx);
+    rx_reorder.on_delba(ba_peer.data(), 5, emit_rx);
+    check(held && released && duplicate && rx_reorder.duplicates() == 1 &&
+              received_sequences == std::vector<uint16_t>{4095, 0} &&
+              !rx_reorder.process(rx_qos.data(), rx_qos.size(), 149, -40, 140, emit_rx),
+          "RX Block Ack reorders across sequence wrap, suppresses duplicates and handles teardown");
+
+    rtw89::AwdlBaTx agreement(assigned, ba_peer);
+    agreement.note_frame_count(1000, 0);
+    agreement.note_frame_count(5000, awdl::kBaTxBulkFrames);
+    std::array<uint8_t, rtw89::AwdlBaTx::kManagementFrameLength> request{}, repeat{};
+    const auto first_request = agreement.build_addba_request(request, 5000);
+    const auto repeated_request = agreement.build_addba_request(repeat, 5000 + awdl::kBaTxAskIntervalUS);
+    check(first_request && repeated_request && request[26] == repeat[26] && request[31] == repeat[31],
+          "TX Block Ack retries preserve the dialog token and first QoS sequence");
+    auto answer = request;
+    std::ranges::copy(assigned, answer.begin() + 4);
+    std::ranges::copy(ba_peer, answer.begin() + 10);
+    answer[25] = 1; // ADDBA Response, with status 0 and a 64-frame immediate agreement.
+    answer[27] = answer[28] = 0;
+    answer[29] = 2;
+    answer[30] = 16;
+    auto stale_answer = answer;
+    --stale_answer[26];
+    check(!agreement.on_addba_answer(stale_answer, 110000) &&
+              agreement.on_addba_answer(answer, 110000) && agreement.setup_pending() && !agreement.active() &&
+              agreement.negotiated_window() == awdl::kBaWindowMax && agreement.confirm_setup(111000, 850, 731),
+          "TX Block Ack requires the matching peer response and successful firmware setup");
+    const uint64_t stalled_frames = awdl::kBaTxNoBaFallbackFrames;
+    check(!agreement.tx_stalled(850 + stalled_frames - 1, 731) &&
+              !agreement.tx_stalled(1000, 810) &&
+              !agreement.tx_stalled(1000 + stalled_frames - 1, 810) &&
+              agreement.tx_stalled(1000 + stalled_frames, 810) &&
+              !agreement.tx_stalled(1001 + stalled_frames, 811),
+          "TX Block Ack detects a stalled window even after earlier acknowledgment progress");
+    std::array<uint8_t, 25> plain{};
+    plain[0] = 0x08;
+    std::ranges::copy(ba_peer, plain.begin() + 4);
+    std::ranges::copy(assigned, plain.begin() + 10);
+    std::ranges::copy(rtw89::kAwdlBssid, plain.begin() + 16);
+    std::vector<uint8_t> qos;
+    const auto sequence = agreement.next_sequence();
+    const bool prepared = agreement.prepare_qos_data(plain, qos);
+    agreement.confirm_qos_submission(false, 112000);
+    check(prepared && agreement.next_sequence() == sequence && agreement.prepare_qos_data(plain, qos) &&
+              qos.size() == plain.size() + 2 && qos[0] == 0x88 && qos[24] == 0 &&
+              agreement.confirm_qos_submission(true, 113000) && agreement.next_sequence() == sequence + 1,
+          "TX Block Ack advances its QoS sequence only after radio submission");
+    std::array<uint8_t, awdl::kDelbaLength> delba{};
+    awdl::build_delba(delba.data(), assigned.data(), ba_peer.data(), rtw89::kAwdlBssid.data(), 0, true, 1);
+    const bool other_direction = agreement.on_delba(delba.data(), delba.size(), 114000);
+    awdl::build_delba(delba.data(), assigned.data(), ba_peer.data(), rtw89::kAwdlBssid.data(), 0, false, 2);
+    check(!other_direction && agreement.on_delba(delba.data(), delba.size(), 115000) && !agreement.active(),
+          "TX Block Ack handles DELBA only for the matching direction and peer");
     constexpr rtw89::MacAddress ap{0x54, 0xb7, 0xbd, 0xaa, 0xe7, 0x59};
     const auto probe_cam = rtw89::mac::build_addr_cam_v0_h2c(assigned, ap, 0, true);
     check(probe_cam[8] == 1 && std::ranges::equal(assigned, std::span(probe_cam).subspan(16, 6)) &&
