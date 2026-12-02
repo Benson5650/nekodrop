@@ -629,6 +629,15 @@ public static extern bool MoveFileEx(string from, string to, int flags);
       Copy-Item "$Source\*" $Target -Recurse -Force -Exclude 'install.ps1', 'tap-windows.exe', 'shell'
       break
     } catch {
+      # A full disk is no lock: retrying does not help, and "close nekodrop"
+      # sent the user the wrong way. ERROR_DISK_FULL (112) / ERROR_HANDLE_DISK_FULL (39).
+      $cause = $_.Exception
+      while ($cause -and -not ($cause -is [System.IO.IOException])) { $cause = $cause.InnerException }
+      if ($cause -and (($cause.HResult -band 0xFFFF) -in 112, 39)) {
+        $drive = [IO.Path]::GetPathRoot($Target)
+        $free = try { [math]::Round((New-Object IO.DriveInfo $drive).AvailableFreeSpace / 1MB) } catch { '?' }
+        throw "not enough disk space on $drive to install nekodrop ($free MB free; about 400 MB needed). Free up space and run the setup again."
+      }
       $held = Stop-FromTarget
       if ($try -ge 5) {
         $who = ($held | ForEach-Object { "$($_.ProcessName) ($($_.Id))" }) -join ', '
