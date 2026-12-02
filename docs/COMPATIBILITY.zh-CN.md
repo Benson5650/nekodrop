@@ -29,7 +29,8 @@ nekodrop 在用户态直接驱动无线网卡芯片，使 Windows 原生运行�
 | Intel Wi-Fi 6E AX411 / Killer AX1690（CNVi） | 同 AX211 | `so-a0-gf4-a0-68` + PNVM | 同时连 Wi-Fi / 按需 | ⚠️ 已内置，待实测（[#7](../../../issues/7)） |
 | Intel Wi-Fi 6 AX203 / 9560（So CNVi） | 同 AX211 | `so-a0-hr/jf-b0-68` | 同时连 Wi-Fi / 按需 | ⚠️ 已内置，待实测 |
 | Intel Wi-Fi 6 AX201（SoF/HR2） | `7AF0`，`SUBSYS_00748086` | `so-a0-hr-b0-68` | [连信道 13 的 Wi-Fi 时两次上传成功，另一次停滞原因未定；按需发送和空闲归还成功，快速归还失败](AX201-SOF.md#mode-tests) | 电脑走有线且未连 Wi-Fi，[手动启用 149 / 20 MHz](AX201-SOF.md#channel-149-20-mhz) 后与 iPhone 双向各完成一次大文件传输；默认 80 MHz 在信道 149、44 均停发 |
-| Intel Meteor Lake `Ma` / `SnJ` | `7E40` `2729` `2726` | `ma-b0`（`linux-firmware`） | 同时连 Wi-Fi / 按需 | 🚧 规划中（高优先级） |
+| **Intel Wi-Fi 6E AX211**（Ma，Meteor Lake CNVi） | `7E40` | linux-firmware `ma-b0-gf-a0-89` + PNVM，MLD | 同时连 Wi-Fi / 按需 | 🧪 **已内置，实验性；在一台真机上与 iPhone 双向 AirDrop 可用**。iPhone 连着非 149 信道的家庭 Wi-Fi 时电脑 → iPhone 约 0.3 MB/s（它在 149 只留 2/16 的 AWDL 时隙），断开 iPhone 的 Wi-Fi 约 4.3 MB/s |
+| Intel `Ma`（其他）/ `SnJ` | `2729` `2726` | — | — | 🚧 规划中 |
 | **Intel Wi-Fi 7 BE200**（`bz`/`gl` 族） | `272B` | API 100，MLD | 同时连 Wi-Fi / 按需 | 🧪 **已内置，实验性，还没在真机上跑过**（[BE200.md](BE200.md)）；Panther Lake CNVi（`E440`）需要 CNVi 硬件 |
 | **Intel Wi-Fi 7 BE201**（`bz`，CNVi） | `A840` | linux-firmware `bz-b0-fm-c0-100`（内嵌 PNVM），MLD | 同时联网（实验性）与按需 | 🧪 **已内置，实验性；在一台真机上与 iPhone、Mac 双向 AirDrop 可用**（发送约 2–4 MB/s，接收最高约 8 MB/s；MLD 路径还没有 A-MPDU；同时联网先连 Wi-Fi、再创建 AWDL 监听端，但重连需要重启固件（Wi-Fi 和 AirDrop 中断约 13–25 秒），连着 Wi-Fi 时 iPhone 给电脑传大文件会卡住；[BE200.md](BE200.md)）。BE211（WH 射频）与它同 ID，会被拒绝 |
 | 老款 Intel 9260（`2526`）/ 8–9 代 9560（`9DF0`/`A370`） | `2526` `9DF0` `A370` | `iwm` 旧式 FH DMA | — | ❌ 暂不支持（上游 `hal_iwm` 无 AWDL 支持） |

@@ -37,6 +37,9 @@ Get-ChildItem "$repo\third_party\firmware" -Filter 'iwlwifi-bz-*.ucode' -ErrorAc
   Copy-Item -Destination $fwDest -Force
 Get-ChildItem "$repo\third_party\firmware" -Filter 'iwlwifi-bz-*.pnvm' -ErrorAction SilentlyContinue |
   Copy-Item -Destination $fwDest -Force
+# Ma-gf (AX211 on Meteor Lake, 8086:7E40): from linux-firmware too.
+Get-ChildItem "$repo\third_party\firmware" -Filter 'iwlwifi-ma-*' -ErrorAction SilentlyContinue |
+  Copy-Item -Destination $fwDest -Force
 Copy-Item "$repo\third_party\ForbiddenItlwm\iwlwifi-firmware-license" "$fwDest\LICENSE.iwlwifi-firmware" -Force
 
 & "$build\iwx_selftest.exe" $fwDest

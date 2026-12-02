@@ -148,6 +148,9 @@ int main(int argc, char **argv) {
       {0xA840, 0x4B0, 0x00112000, "iwlwifi-bz-b0-fm-c0-100.ucode", true, true, true, true},    /* BE201: Bz_W/FM */
       {0xA840, 0x460, 0x0010a000, nullptr, true, true, true, false},                            /* BE201 with HR radio */
       {0xA840, 0x460, 0x0010d000, nullptr, true, true, true, false},                            /* BE201 with GF radio */
+      {0x7E40, 0x444, 0x0010d000, "iwlwifi-ma-b0-gf-a0-89.ucode", true, false, true, false},    /* AX211 on Meteor Lake (Ma) */
+      {0x7E40, 0x444, 0x1010d000, nullptr, true, false, true, false},                           /* Ma with GF4: not yet */
+      {0x7E40, 0x370, 0x0010d000, nullptr, true, false, true, false},                           /* So MAC on the Ma ID */
       {0x2726, 0x420, 0x0010d000, nullptr, true, false, true, false},                           /* SnJ: no firmware */
       {0x1234, 0x354, 0x0010a100, nullptr, false, false, true, false},
   };

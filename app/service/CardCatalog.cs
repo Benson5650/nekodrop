@@ -137,6 +137,8 @@ public static class CardCatalog
         // Intel BE201 (Bz CNVi, FM radio): iwxradio identifies it by PCI ID.
         new AdapterProfile("8086", "A840", "Intel", "BE201 (experimental)", RadioBackendKind.Iwx, Be201Caps,
             ProxyInf, ProxyService, ProxyProvider, IntelProviders, Active: true),
+        // Intel AX211 on Meteor Lake (Ma MAC, MLD firmware API): experimental.
+        Intel("7E40", "AX211 (Ma, experimental)"),
         // Intel BE200 (Bz/Gl, Wi-Fi 7): experimental, untested on hardware; taken like
         // the other cards (the maintainer's call: restore gives the card back in one
         // step). Concurrent & on-demand, and --family be200 picks the Bz/MLD path in iwxradio.
@@ -311,10 +313,10 @@ public static class CardCatalog
         var fail = new List<string>();
         void Check(bool ok, string what) { if (!ok) fail.Add(what); }
 
-        // The Intel IDs checked below, plus BE200, RTL8852CE, RTL8922AE, MT7902, MT7925 and
-        // its RZ717 ID (#195), and four MT7922/MT7921 IDs: 27 active profiles.
+        // The Intel IDs checked below, plus the Ma AX211 (7E40), BE200, RTL8852CE, RTL8922AE, MT7902, MT7925 and
+        // its RZ717 ID (#195), and four MT7922/MT7921 IDs: 28 active profiles.
         string[] intel = ["43F0", "A0F0", "02F0", "06F0", "34F0", "3DF0", "4DF0",
-                          "2723", "2725", "7A70", "7AF0", "51F0", "51F1", "54F0", "7F70", "7740", "A840"];
+                          "2723", "2725", "7A70", "7AF0", "51F0", "51F1", "54F0", "7F70", "7740", "A840", "7E40"];
         Check(ActiveProfiles.Count == intel.Length + 10, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 10}");
         Check(AllProfiles.Count == ActiveProfiles.Count, $"{AllProfiles.Count} total profiles, expected {ActiveProfiles.Count}");
         foreach (var dev in intel)
@@ -729,7 +731,7 @@ public static class CardCatalog
 
         // Ethernet chips from the same vendors and Wi-Fi cards nekodrop does not know.
         foreach (var other in new[] { "PCI\\VEN_8086&DEV_15F3&SUBSYS_00008086\\1", "PCI\\VEN_10EC&DEV_8168&SUBSYS_00000000\\1",
-                                      "PCI\\VEN_14C3&DEV_7927&SUBSYS_00000000\\1", "PCI\\VEN_8086&DEV_7E40&SUBSYS_00908086\\1" })
+                                      "PCI\\VEN_14C3&DEV_7927&SUBSYS_00000000\\1", "PCI\\VEN_8086&DEV_2729&SUBSYS_00908086\\1" })
         {
             Check(MatchActive(other) is null, $"{other} would be taken");
             Check(Classify(other) is null, $"{other} is classified");

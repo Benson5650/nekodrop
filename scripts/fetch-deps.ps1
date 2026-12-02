@@ -76,6 +76,12 @@ Get-File 'https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/intel/iwl
 Get-File 'https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/intel/iwlwifi/iwlwifi-bz-b0-gf-a0.pnvm' `
          "$fwDir\iwlwifi-bz-b0-gf-a0.pnvm" 'F9D1DB89359AF5426D4B912EDDBCCC29260C98991EA2B5BE07154519198F3572'
 'iwlwifi-bz-b0-gf-a0-100.ucode + pnvm (Bz-gf, AX211 on Arrow Lake)'
+# Ma-gf: the AX211 on Meteor Lake (8086:7E40), API 89 with the MLD command set.
+Get-File 'https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/intel/iwlwifi/iwlwifi-ma-b0-gf-a0-89.ucode' `
+         "$fwDir\iwlwifi-ma-b0-gf-a0-89.ucode" 'FD745741F4B9D722CFDC313747F04B4375C1E30370B97DE59E2E9712E151822E'
+Get-File 'https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/intel/iwlwifi/iwlwifi-ma-b0-gf-a0.pnvm' `
+         "$fwDir\iwlwifi-ma-b0-gf-a0.pnvm" '9D540DDE17B8FCE6BC08D39AC7745BAFA724B6D49825C745AEB5650223424D98'
+'iwlwifi-ma-b0-gf-a0-89.ucode + pnvm (Ma-gf, AX211 on Meteor Lake)'
 
 # MT7902 firmware: three files, not a clone of all of linux-firmware. From its
 # GitLab copy: git.kernel.org answers scripts with a bot check page.

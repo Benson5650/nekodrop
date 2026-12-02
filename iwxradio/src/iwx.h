@@ -90,11 +90,14 @@ public:
   bool remove_rx_ba(unsigned tid, const uint8_t *peer = nullptr);
   /* On Bz the listener is never promiscuous (the firmware then stops matching
    * ACKs to its own unicast), so set_promiscuous is a no-op there. */
-  bool bz_card() const { return _card.bz; }
+  bool bz_card() const { return mld_path(); } /* Bz, or Ma on the MLD API */
   /* AX203: Bz MAC with the HR radio (not BE200's FM). The PR #95 transfer
    * fixes (station pause, declined ADDBA, station power save) are measured
    * on it only. */
   bool ax203_card() const { return _card.bz && _card.firmware.find("-hr-") != std::string::npos; }
+  /* Ma (AX211 on Meteor Lake, experimental): its firmware's receive Block
+   * Ack sessions stall the iPhone as on AX203, so it declines them too. */
+  bool ma_card() const { return _card.ma; }
   /* Bz with --mac-type sta: keeps a session protection running so the
    * unassociated BSS_STA listener link has the radio. Call often; no-op
    * otherwise. */
@@ -284,6 +287,9 @@ private:
   bool gen3() const { return _card.ax210; }
   bool bz() const { return _card.bz; }
   bool use_mld() const { return _use_mld; }
+  /* The MLD command path: always on Bz (as bz() was), and on Ma once its firmware
+   * reported the MLD API. Never true for the older cards. */
+  bool mld_path() const { return _card.bz || _use_mld; }
   void set_bits_prph(uint32_t addr, uint32_t bits);
   void clear_bits_prph(uint32_t addr, uint32_t bits);
   void sw_reset();
@@ -512,6 +518,10 @@ private:
     uint64_t last_us = 0;
   };
   static constexpr unsigned kBzPeers = 4;
+  /* Ma: peers from station 4, since 2 is the monitor (broadcast) station and
+   * a peer on it replaced that entry, so the firmware matched no iPhone frame
+   * to a station (hardware, 7E40, 2026-12-01). Bz keeps its numbering. */
+  unsigned bz_peer_sta_id(unsigned slot) const;
   BzPeer _bz_peers[kBzPeers];
   unsigned _ba_logged = 0, _ba_rm_logged = 0;
   /* The listener link's session protection on Bz. */
@@ -530,4 +540,9 @@ private:
   TxHist _tx_hist[8] = {};
   unsigned _tx_hist_at = 0;
   unsigned _tx_fail_logged = 0;
+  /* Ma (experimental): frames dropped for CRC/overrun, data frames logged. */
+  uint64_t _ma_rx_bad = 0;
+  unsigned _ma_rx_logged = 0;
+  bool _ma_link_bssid = false; /* AWDL BSSID on the link (receive Block Ack open) */
+  uint64_t _ma_ba_seen_us = 0;  /* last ADDBA or frame of a receive session */
 };
