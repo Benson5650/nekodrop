@@ -337,8 +337,23 @@ public static class Shell
                 Windows.ApplicationModel.Activation.ShareTargetActivatedEventArgs share) return [];
             var op = share.ShareOperation;
             string[] paths = [];
-            try { paths = SharedPaths(op.Data); }
-            finally { op.ReportCompleted(); }
+            try
+            {
+                op.ReportStarted();
+                // Read off this STA thread, with a limit: Edge renders a shared
+                // link on request, and a blocking WinRT wait on the UI thread can
+                // leave the share sheet (and Edge with it) waiting for an answer
+                // that never comes (#167).
+                var read = Task.Run(() => SharedPaths(op.Data));
+                if (read.Wait(TimeSpan.FromSeconds(20))) paths = read.Result;
+                op.ReportDataRetrieved();
+            }
+            catch (Exception) { }
+            finally
+            {
+                // Always answer the sheet, whatever happened above.
+                try { op.ReportCompleted(); } catch (Exception) { }
+            }
             return paths;
         }
         catch (Exception) { return []; /* not packaged, or not a share */ }
