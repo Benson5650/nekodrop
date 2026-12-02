@@ -104,7 +104,7 @@ public sealed class MtaEngine : IDisposable
         public DateTime LastSeen;
     }
 
-    internal sealed class MtaPeer
+    sealed class MtaPeer
     {
         public required string Id;
         public ulong Address;
@@ -115,40 +115,6 @@ public sealed class MtaEngine : IDisposable
         public DateTime LastSeen;
         /// <summary>MTA v1 discovery only: no send path exists for these yet (#221).</summary>
         public bool ReceiveOnly;
-        /// <summary>The Bluetooth MAC the phone names (v1 status "mac", v2 0x3333 identity), lower-case hex, or null.</summary>
-        public string? MacKey;
-    }
-
-    /* One phone that advertises both MTA v1 (3331) and v2 (3333/3334) showed as two
-     * rows. v2 wins, since it can send; a v1-only phone stays as a receive-only row,
-     * and falls back to one when its v2 row goes quiet. The same phone: the same
-     * Bluetooth address, the same Bluetooth MAC, or the same name. */
-    internal static bool SameDevice(MtaPeer peer, ulong address, string? macKey, string name)
-    {
-        if (peer.Address == address) return true;
-        if (macKey is not null && peer.MacKey == macKey) return true;
-        var a = peer.Name.Trim();
-        var b = name.Trim();
-        return a.Length > 0 && !a.Equals("Android", StringComparison.OrdinalIgnoreCase) &&
-               a.Equals(b, StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>The Bluetooth MAC in a v2 0x3333 identity key ("mta11:aabbccddeeff"), or null.</summary>
-    static string? MacOf(string? identity3333) =>
-        identity3333 is { Length: > 6 } k && k.StartsWith("mta11:", StringComparison.Ordinal) ? k[6..] : null;
-
-    /// <summary>Removes the receive-only (v1) rows of a phone that now shows as a v2 peer.</summary>
-    void DropV1RowsOf(MtaPeer v2)
-    {
-        foreach (var (id, p) in _peers)
-        {
-            if (!p.ReceiveOnly || ReferenceEquals(p, v2) || !SameDevice(p, v2.Address, v2.MacKey, v2.Name)) continue;
-            if (_peers.TryRemove(id, out _))
-            {
-                Emit(new JsonObject { ["event"] = "peer_gone", ["id"] = id });
-                Say($"v1 row of {p.Name} dropped: the phone also shows as a v2 peer");
-            }
-        }
     }
 
     sealed class ReceiveSession
@@ -447,14 +413,12 @@ public sealed class MtaEngine : IDisposable
                         Name = normName,
                         Brand = partial.Brand ?? "OPPO/OnePlus",
                         Kind = normKind,
-                        MacKey = MacOf(partial.Identity3333),
                         LastSeen = now,
                     };
                 },
                 (_, existing) =>
                 {
                     existing.Address = e.BluetoothAddress;
-                    existing.MacKey ??= MacOf(partial.Identity3333);
                     if (existing.Name != normName) { existing.Name = normName; changed = true; }
                     if (!string.IsNullOrEmpty(partial.Brand) && existing.Brand != partial.Brand) { existing.Brand = partial.Brand!; changed = true; }
                     if (!string.IsNullOrEmpty(partial.Kind) && existing.Kind != partial.Kind) { existing.Kind = partial.Kind!; changed = true; }
@@ -462,7 +426,6 @@ public sealed class MtaEngine : IDisposable
                     return existing;
                 });
 
-            DropV1RowsOf(peer);
             var modelTag = BuildModelLabel(peer.Brand, peer.Kind);
             if (isNew || changed || peer.LastEmittedModel != modelTag)
             {
@@ -533,19 +496,13 @@ public sealed class MtaEngine : IDisposable
             // the fallback and "Android" the last resort.
             string name = !string.IsNullOrWhiteSpace(localName) ? localName
                         : !string.IsNullOrWhiteSpace(dev.Name) ? dev.Name : "Android";
-            // The phone also shows as a v2 peer: keep that row, which can send.
-            if (_peers.Values.FirstOrDefault(p => !p.ReceiveOnly && SameDevice(p, address, key, name)) is { } v2)
-            {
-                Say($"v1 peer {name} ({key}) also shows as v2 peer {v2.Name}: one row, the v2 one");
-                return;
-            }
             bool changed = false;
             var peer = _peers.AddOrUpdate(
                 peerId,
                 _ => new MtaPeer
                 {
                     Id = peerId, Address = address, Name = name, Brand = "MTA v1", Kind = "phone",
-                    ReceiveOnly = true, MacKey = key, LastSeen = now,
+                    ReceiveOnly = true, LastSeen = now,
                 },
                 (_, existing) =>
                 {

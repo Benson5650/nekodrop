@@ -100,8 +100,6 @@ jobs:
           if ($portal.ExitCode -ne 0) { throw "Wi-Fi portal self-test: $($portal.ExitCode)" }
           $roster = Start-Process $exe -ArgumentList '--device-roster-selftest' -Wait -PassThru
           if ($roster.ExitCode -ne 0) { throw "device roster self-test: $($roster.ExitCode)" }
-          $mta = Start-Process $exe -ArgumentList '--mta-receive-selftest' -Wait -PassThru
-          if ($mta.ExitCode -ne 0) { throw "MTA receive self-test: $($mta.ExitCode)" }
           $glyph = Start-Process $exe -ArgumentList '--tray-glyph-selftest', 'build\snapshots\tray' -Wait -PassThru
           if ($glyph.ExitCode -ne 0) { throw "tray glyph self-test: $($glyph.ExitCode)" }
           foreach ($v in @(@('light', 'zh'), @('dark', 'zh'), @('light', 'en'), @('colourful', 'zh'),
