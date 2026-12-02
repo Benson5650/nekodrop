@@ -85,7 +85,7 @@ public sealed class ControlPipe(Supervisor sup)
                         break;
                     case "fast-unlock": sup.SetFastUnlock((bool?)cmd?["on"] ?? false); break;
                     case "coex-plan": sup.SetCoexPlan((bool?)cmd?["on"] ?? false); break;
-                case "pin-channel": sup.SetPinChannel((int?)cmd?["channel"] ?? 0); break;
+                    case "pin-channel": sup.SetPinChannel((int?)cmd?["channel"] ?? 0); break;
                     case "high-throughput": sup.SetHighThroughput((bool?)cmd?["on"] ?? false); break;
                     case "data-plane-accel": sup.SetDataPlaneAccel((bool?)cmd?["on"] ?? false); break;
                     case "station-wifi6": sup.SetStationWifi6((bool?)cmd?["on"] ?? false); break;

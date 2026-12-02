@@ -431,7 +431,8 @@ public partial class SettingsWindow : Window
         var fastUnlock = FastUnlockBox.IsChecked == true;
         if (fastUnlock != ((bool?)A.Service.Last?["fastUnlock"] ?? false)) A.Service.SetFastUnlock(fastUnlock);
         var coexPlan = CoexPlanBox.IsChecked == true;
-        if (coexPlan != ((bool?)A.Service.Last?["coexPlan"] ?? false)) A.Service.SetCoexPlan(coexPlan);        var pinChannel = PinChannelBox.SelectedItem is ComboBoxItem { Tag: string pinTag } && int.TryParse(pinTag, out var pinValue)
+        if (coexPlan != ((bool?)A.Service.Last?["coexPlan"] ?? false)) A.Service.SetCoexPlan(coexPlan);
+        var pinChannel = PinChannelBox.SelectedItem is ComboBoxItem { Tag: string pinTag } && int.TryParse(pinTag, out var pinValue)
             ? pinValue : 0;
         if (pinChannel != ((int?)A.Service.Last?["pinChannel"] ?? 0)) A.Service.SetPinChannel(pinChannel);
         var highThroughput = HighThroughputBox.IsChecked == true;

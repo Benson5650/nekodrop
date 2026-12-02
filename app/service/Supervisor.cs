@@ -142,7 +142,7 @@ public sealed class Supervisor : IDisposable
                 ["country"] = _cfg.Country,
                 ["fastUnlock"] = _cfg.FastUnlock,
                 ["coexPlan"] = _cfg.CoexPlan,
-            ["pinChannel"] = _cfg.PinChannel,
+                ["pinChannel"] = _cfg.PinChannel,
                 ["highThroughput"] = _cfg.HighThroughput,
                 ["dataPlaneAccel"] = _cfg.DataPlaneAccel,
                 ["stationWifi6"] = _cfg.StationWifi6,
@@ -1572,7 +1572,7 @@ public sealed class Supervisor : IDisposable
                         if (bounce)
                         {
                             var backTo = _cfg.PinChannel != 0 ? _cfg.PinChannel : _cfg.StartChannel;
-                        Say($"channel {passiveCh} stayed passive: back to {backTo}");
+                            Say($"channel {passiveCh} stayed passive: back to {backTo}");
                             lock (_lock) _cfg.PeerChannel = 0;
                             Relaunch(backTo);
                         }
