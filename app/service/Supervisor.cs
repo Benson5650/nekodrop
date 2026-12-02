@@ -135,6 +135,10 @@ public sealed class Supervisor : IDisposable
                 ["highThroughput"] = _cfg.HighThroughput,
                 ["dataPlaneAccel"] = _cfg.DataPlaneAccel,
                 ["stationWifi6"] = _cfg.StationWifi6,
+                // The experimental options this card's radio acts on; Settings greys out the rest.
+                ["supportedOptions"] = new JsonArray(Enum.GetValues<RadioOptions>()
+                    .Where(o => o != RadioOptions.None && RadioBackends.Get(_profile.Backend).Supported(_profile).HasFlag(o))
+                    .Select(o => (JsonNode)JsonValue.Create(char.ToLowerInvariant(o.ToString()[0]) + o.ToString()[1..])!).ToArray()),
                 ["keepWindowsMac"] = _cfg.KeepWindowsMac,
                 ["quickReleaseOnDemand"] = _cfg.QuickReleaseOnDemand,
                 ["idleSeconds"] = _cfg.IdleSeconds,

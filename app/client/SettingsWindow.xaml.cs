@@ -77,6 +77,18 @@ public partial class SettingsWindow : Window
         HighThroughputBox.IsChecked = (bool?)A.Service.Last?["highThroughput"] ?? false;
         DataPlaneAccelBox.IsChecked = (bool?)A.Service.Last?["dataPlaneAccel"] ?? false;
         StationWifi6Box.IsChecked = (bool?)A.Service.Last?["stationWifi6"] ?? false;
+        var supported = A.Service.Last?["supportedOptions"] as JsonArray;
+        var anyUnsupported = false;
+        foreach (var (box, name) in new[] { (FastUnlockBox, "fastUnlock"), (CoexPlanBox, "coexPlan"), (HighThroughputBox, "highThroughput"),
+                                            (DataPlaneAccelBox, "dataPlaneAccel"), (StationWifi6Box, "stationWifi6") })
+        {
+            // An older service does not say: every option stays usable.
+            if (supported is null || supported.Any(n => (string?)n == name)) continue;
+            anyUnsupported = true;
+            box.IsEnabled = false;
+            ((UIElement)box.Parent).Opacity = 0.5;
+        }
+        OptionsUnsupportedNote.Visibility = anyUnsupported ? Visibility.Visible : Visibility.Collapsed;
         KeepMacBox.IsChecked = (bool?)A.Service.Last?["keepWindowsMac"] ?? true;
         QuickReleaseBox.IsChecked = (bool?)A.Service.Last?["quickReleaseOnDemand"] ?? false;
         var idleSec = (int?)A.Service.Last?["idleSeconds"] ?? 90;

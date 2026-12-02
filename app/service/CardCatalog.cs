@@ -247,7 +247,9 @@ public static class CardCatalog
         if (narrow)
             start = start with { Width = 20, HighThroughput = false };
         var args = backend.BuildArgs(start);
-        bool? awdlHe80 = narrow ? false : Mt76RadioBackend.IsMt7925(profile) ? args.Contains("--he80") : null;
+        // awdld advertises HE80 only where the radio takes --he80 too.
+        bool? awdlHe80 = narrow || !backend.Supported(profile).HasFlag(RadioOptions.HighThroughput) ? false
+            : Mt76RadioBackend.IsMt7925(profile) ? args.Contains("--he80") : null;
         return new RadioLaunch(backend.ExeName, args, awdlHe80);
     }
 
@@ -650,6 +652,22 @@ public static class CardCatalog
                          "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP",
                          "--sta-config", @"C:\run\sta.conf"),
               "8086:A840 concurrent launch args");
+        // Every experimental option on: the radio takes the station ones, and neither it nor awdld gets high throughput
+        // (the Bz/MLD radio has no A-MPDU sending to carry HE80).
+        var be201All = be201 is null ? null : BuildRadioLaunch(be201, 149, false, "JP", @"C:\run\sta.conf", true, true, true, true, true);
+        Check(be201All is not null &&
+              SameLaunch(be201All, "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP", "--sta-config", @"C:\run\sta.conf",
+                         "--fast-unlock", "--coex-plan", "--bt-coex", "1") &&
+              be201All.AwdlHe80Override is false,
+              "8086:A840 experimental options");
+        Check(be201 is not null &&
+              RadioBackends.Get(be201.Backend).Supported(be201) ==
+                  (RadioOptions.FastUnlock | RadioOptions.CoexPlan | RadioOptions.DataPlaneAccel | RadioOptions.StationWifi6),
+              "8086:A840 supported options");
+        Check(MatchActive(@"PCI\VEN_8086&DEV_43F0") is { } ax201 &&
+              RadioBackends.Get(ax201.Backend).Supported(ax201) == (RadioOptions)31, "8086:43F0 supported options");
+        Check(MatchActive(@"PCI\VEN_10EC&DEV_C852") is { } rtl852 &&
+              RadioBackends.Get(rtl852.Backend).Supported(rtl852) == RadioOptions.HighThroughput, "10EC:C852 supported options");
 
         // Experimental Intel BE200 (8086:272B): active like the other cards, Concurrent & on demand, --family be200.
         const string be200 = "PCI\\VEN_8086&DEV_272B&SUBSYS_00F48086&REV_1A\\4&1";
