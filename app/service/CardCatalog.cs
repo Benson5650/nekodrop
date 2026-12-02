@@ -94,8 +94,9 @@ public static class CardCatalog
      * assert on every start (#153, LINK_CONFIG timed out, then SYSASSERT). It runs on
      * demand until that is fixed on hardware. */
     static readonly AdapterCapabilities Be200Caps = new(false, false, false, false, 0x2000);
-    // Concurrent Wi-Fi is being trialled on real BE201 hardware; default to OnDemand.
-    static readonly AdapterCapabilities Be201Caps = new(false, false, false, false, 0x2000);
+    // BE201 (FM radio, integrated CNVi): iwxradio creates the AWDL listener only after the
+    // station associates, which is what lets the firmware run both (docs/BE200.md).
+    static readonly AdapterCapabilities Be201Caps = new(true, false, false, false, 0x2000);
 
     /* The card completes no frame that waits for an acknowledgement on 2.4 GHz
      * (mtradio's --test-kinds), and a station's every frame does: 5 GHz only. */
@@ -642,6 +643,13 @@ public static class CardCatalog
               SameLaunch(BuildRadioLaunch(be201, 6, false, "", null, true, false),
                          "nekodrop-radio.exe", "6", "--width", "20"),
               "8086:A840 launch args must use PCI detection");
+        Check(be201 is not null && EffectiveMode(NetMode.Concurrent, be201.Capabilities) == NetMode.Concurrent,
+              "8086:A840 Concurrent changed");
+        Check(be201 is not null &&
+              SameLaunch(BuildRadioLaunch(be201, 149, false, "JP", @"C:\run\sta.conf", true, false),
+                         "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP",
+                         "--sta-config", @"C:\run\sta.conf"),
+              "8086:A840 concurrent launch args");
 
         // Experimental Intel BE200 (8086:272B): active like the other cards, Concurrent & on demand, --family be200.
         const string be200 = "PCI\\VEN_8086&DEV_272B&SUBSYS_00F48086&REV_1A\\4&1";
