@@ -31,10 +31,30 @@ public sealed record RadioStart(AdapterProfile Profile, int Channel, bool Kernel
 public interface IRadioBackend
 {
     RadioBackendKind Kind { get; }
+    /// <summary>The experimental options (Settings, "Experimental") this card's radio, or the
+    /// awdld beside it, acts on. The settings page greys out the others.</summary>
+    RadioOptions Supported(AdapterProfile profile);
     /// <summary>The daemon's file name in the install folder's radio\ directory.</summary>
     string ExeName { get; }
     /// <summary>Its command line. Pass only options this daemon accepts: unknown ones make winawdl's exit with status 2.</summary>
     IReadOnlyList<string> BuildArgs(RadioStart s);
+}
+
+/// <summary>The experimental Settings options that depend on what the card's radio can do.</summary>
+[Flags]
+public enum RadioOptions
+{
+    None = 0,
+    /// <summary>radio --fast-unlock</summary>
+    FastUnlock = 1,
+    /// <summary>radio --coex-plan</summary>
+    CoexPlan = 2,
+    /// <summary>radio --he80 and awdld -H -M 1500</summary>
+    HighThroughput = 4,
+    /// <summary>sta.conf ba=1 (Intel only; the MediaTek stations always have it) and tap_writers=2 (every station)</summary>
+    DataPlaneAccel = 8,
+    /// <summary>sta.conf he=1 (Intel station only; the MediaTek stations are not Wi-Fi 6 capable)</summary>
+    StationWifi6 = 16,
 }
 
 /// <summary>The backends the service can start, by kind.</summary>
@@ -65,6 +85,18 @@ public sealed class IwxRadioBackend : IRadioBackend
     public RadioBackendKind Kind => RadioBackendKind.Iwx;
     public string ExeName => "nekodrop-radio.exe";
 
+    /// <summary>The station options need Concurrent (the radio runs the station); the high-throughput
+    /// mode needs A-MPDU sending, which the Bz/MLD cards (BE200, BE201) do not have.</summary>
+    public RadioOptions Supported(AdapterProfile profile)
+    {
+        var caps = profile.Capabilities;
+        var options = RadioOptions.None;
+        if (caps.SupportsConcurrentWifi)
+            options |= RadioOptions.FastUnlock | RadioOptions.CoexPlan | RadioOptions.DataPlaneAccel | RadioOptions.StationWifi6;
+        if (caps.SupportsAggregate) options |= RadioOptions.HighThroughput;
+        return options;
+    }
+
     public IReadOnlyList<string> BuildArgs(RadioStart s)
     {
         var args = new List<string> { s.Channel.ToString(), "--width", s.Width.ToString() };
@@ -76,13 +108,13 @@ public sealed class IwxRadioBackend : IRadioBackend
         if (s.Aggregate && !s.Kernel && caps.SupportsAggregate) args.Add("--aggregate");
         // The firmware scan and country notice it needs are the user-mode Intel radio's,
         // the radio that also runs the Wi-Fi station; not with nekodrop-wlan.sys.
-        if (s.FastUnlock && !s.Kernel && caps.SupportsConcurrentWifi) args.Add("--fast-unlock");
+        if (s.FastUnlock && !s.Kernel && Supported(s.Profile).HasFlag(RadioOptions.FastUnlock)) args.Add("--fast-unlock");
         // Only the user-mode Intel radio runs the station whose channel the plan names.
-        if (s.CoexPlan && !s.Kernel && caps.SupportsConcurrentWifi) args.Add("--coex-plan");
+        if (s.CoexPlan && !s.Kernel && Supported(s.Profile).HasFlag(RadioOptions.CoexPlan)) args.Add("--coex-plan");
         // Balanced Wi-Fi/Bluetooth arbitration in the firmware the user-mode radio boots;
         // nekodrop-wlan.sys keeps its own.
         if (s.BtCoexBalanced && !s.Kernel) args.AddRange(["--bt-coex", "1"]);
-        if (s.HighThroughput && !s.Kernel && caps.SupportsAggregate) args.Add("--he80");
+        if (s.HighThroughput && !s.Kernel && Supported(s.Profile).HasFlag(RadioOptions.HighThroughput)) args.Add("--he80");
         if (!s.Kernel && s.Profile.RadioFamily is { Length: > 0 } family) args.AddRange(["--family", family]);
         return args;
     }
@@ -98,6 +130,9 @@ public sealed class DevourerRadioBackend : IRadioBackend
     public RadioBackendKind Kind => RadioBackendKind.Devourer;
     public string ExeName => "nekodrop-radio-rtl.exe";
 
+    /// <summary>Only awdld's side of the high-throughput mode reaches this card.</summary>
+    public RadioOptions Supported(AdapterProfile profile) => RadioOptions.HighThroughput;
+
     public IReadOnlyList<string> BuildArgs(RadioStart s) => [s.Channel.ToString(), "--width", s.Width.ToString()];
 }
 
@@ -109,6 +144,9 @@ public sealed class Rtw89RadioBackend : IRadioBackend
 {
     public RadioBackendKind Kind => RadioBackendKind.Rtw89;
     public string ExeName => "nekodrop-radio-rtw89.exe";
+
+    /// <summary>Only awdld's side of the high-throughput mode reaches this card.</summary>
+    public RadioOptions Supported(AdapterProfile profile) => RadioOptions.HighThroughput;
 
     public IReadOnlyList<string> BuildArgs(RadioStart s)
     {
@@ -128,6 +166,11 @@ public sealed class Mt76RadioBackend : IRadioBackend
 {
     public RadioBackendKind Kind => RadioBackendKind.Mt76;
     public string ExeName => "nekodrop-radio-mt.exe";
+
+    /// <summary>The MT7925 takes --he80; the MT7902's awdld takes the high-throughput flags alone.
+    /// The station writes its TAP frames on the threads sta.conf asks for.</summary>
+    public RadioOptions Supported(AdapterProfile profile) =>
+        RadioOptions.HighThroughput | (profile.Capabilities.SupportsConcurrentWifi ? RadioOptions.DataPlaneAccel : RadioOptions.None);
 
     /// <summary>The MT7925, under MediaTek's ID or AMD's RZ717 one (#195).</summary>
     internal static bool IsMt7925(AdapterProfile profile) => profile is { VendorId: "14C3", DeviceId: "7925" or "0717" };
@@ -172,6 +215,9 @@ public sealed class MtkRadioBackend : IRadioBackend
 {
     public RadioBackendKind Kind => RadioBackendKind.MtkRadio;
     public string ExeName => "nekodrop-radio-mtk.exe";
+
+    public RadioOptions Supported(AdapterProfile profile) =>
+        RadioOptions.HighThroughput | (profile.Capabilities.SupportsConcurrentWifi ? RadioOptions.DataPlaneAccel : RadioOptions.None);
 
     public IReadOnlyList<string> BuildArgs(RadioStart s)
     {

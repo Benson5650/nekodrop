@@ -348,6 +348,7 @@
   "set.card.recognized": "已識別",
   "set.card.unrecognized": "未識別",
   "set.experimental": "實驗性功能",
+  "set.optionsUnsupported": "灰色的選項對目前的網絡卡不起作用，不論開關是否開啟。",
   "set.coexPlan": "Wi-Fi 和 AirDrop 不在同一通道時按蘋果的方式分時",
   "set.coexPlan.hint": "只在 nekodrop 連著 5 GHz Wi-Fi、而且和 AirDrop 不在同一個通道時起作用。照 macOS 的做法，把路由器寫進 AirDrop 的 16 個時隙裡（平時 4 個，傳輸時 1–6 個，按路由器流量決定），這些時隙裡電腦不發 AirDrop 幀，讓 iPhone 知道電腦什麼時候在路由器那邊。移植自 ForbiddenItlwm PR #30。一臺 AX211 上，Wi-Fi 在 56、AirDrop 在 149 時，不開它電腦一個 AirDrop 幀都收不到，開了就正常；一臺 AX200 上傳輸速度時快時慢。傳輸變差請關掉。切換時 AirDrop 會重啟幾秒。",
   "set.fastUnlock": "更快解鎖被動 5 GHz 通道",

@@ -348,6 +348,7 @@
   "set.card.recognized": "détecté",
   "set.card.unrecognized": "Pas détecté",
   "set.experimental": "expérimental",
+  "set.optionsUnsupported": "Les options grisées n'ont aucun effet sur cette carte réseau, qu'elles soient activées ou non.",
   "set.coexPlan": "Partage de temps Apple-style lorsque Wi-Fi et AirDrop utilisent des canaux différents",
   "set.coexPlan.hint": "Seulement lorsque nekodrop est sur 5 GHz Wi-Fi sur un autre canal que AirDrop. Comme macOS fait, le routeur entre dans certaines des entrées de calendrier 16 d'AirDrop (4 quand idle, 1 à 6 pendant le transfert, par le trafic du routeur), et le PC n'envoie aucun cadre AirDrop dans eux, de sorte que l'iPhone sait quand le PC est avec le routeur. Porté de ForbiddenItlwm PR #30. Sur un AX211 avec Wi-Fi sur 56 et AirDrop sur 149, le PC n'a entendu aucun cadre AirDrop en tout cas sans lui et a travaillé avec lui; sur un AX200 vitesses sont allées au-dessus et au-dessus.",
   "set.fastUnlock": "Lancement rapide d'un canal 5 GHz passif",

@@ -94,8 +94,9 @@ public static class CardCatalog
      * assert on every start (#153, LINK_CONFIG timed out, then SYSASSERT). It runs on
      * demand until that is fixed on hardware. */
     static readonly AdapterCapabilities Be200Caps = new(false, false, false, false, 0x2000);
-    // Concurrent Wi-Fi is being trialled on real BE201 hardware; default to OnDemand.
-    static readonly AdapterCapabilities Be201Caps = new(false, false, false, false, 0x2000);
+    // BE201 (FM radio, integrated CNVi): iwxradio creates the AWDL listener only after the
+    // station associates, which is what lets the firmware run both (docs/BE200.md).
+    static readonly AdapterCapabilities Be201Caps = new(true, false, false, false, 0x2000);
 
     /* The card completes no frame that waits for an acknowledgement on 2.4 GHz
      * (mtradio's --test-kinds), and a station's every frame does: 5 GHz only. */
@@ -246,7 +247,9 @@ public static class CardCatalog
         if (narrow)
             start = start with { Width = 20, HighThroughput = false };
         var args = backend.BuildArgs(start);
-        bool? awdlHe80 = narrow ? false : Mt76RadioBackend.IsMt7925(profile) ? args.Contains("--he80") : null;
+        // awdld advertises HE80 only where the radio takes --he80 too.
+        bool? awdlHe80 = narrow || !backend.Supported(profile).HasFlag(RadioOptions.HighThroughput) ? false
+            : Mt76RadioBackend.IsMt7925(profile) ? args.Contains("--he80") : null;
         return new RadioLaunch(backend.ExeName, args, awdlHe80);
     }
 
@@ -642,6 +645,49 @@ public static class CardCatalog
               SameLaunch(BuildRadioLaunch(be201, 6, false, "", null, true, false),
                          "nekodrop-radio.exe", "6", "--width", "20"),
               "8086:A840 launch args must use PCI detection");
+        Check(be201 is not null && EffectiveMode(NetMode.Concurrent, be201.Capabilities) == NetMode.Concurrent,
+              "8086:A840 Concurrent changed");
+        Check(be201 is not null &&
+              SameLaunch(BuildRadioLaunch(be201, 149, false, "JP", @"C:\run\sta.conf", true, false),
+                         "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP",
+                         "--sta-config", @"C:\run\sta.conf"),
+              "8086:A840 concurrent launch args");
+        // Every experimental option on: the radio takes the station ones, and neither it nor awdld gets high throughput
+        // (the Bz/MLD radio has no A-MPDU sending to carry HE80).
+        var be201All = be201 is null ? null : BuildRadioLaunch(be201, 149, false, "JP", @"C:\run\sta.conf", true, true, true, true, true);
+        Check(be201All is not null &&
+              SameLaunch(be201All, "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP", "--sta-config", @"C:\run\sta.conf",
+                         "--fast-unlock", "--coex-plan", "--bt-coex", "1") &&
+              be201All.AwdlHe80Override is false,
+              "8086:A840 experimental options");
+        Check(be201 is not null &&
+              RadioBackends.Get(be201.Backend).Supported(be201) ==
+                  (RadioOptions.FastUnlock | RadioOptions.CoexPlan | RadioOptions.DataPlaneAccel | RadioOptions.StationWifi6),
+              "8086:A840 supported options");
+        Check(MatchActive(@"PCI\VEN_8086&DEV_43F0") is { } ax201 &&
+              RadioBackends.Get(ax201.Backend).Supported(ax201) ==
+                  (RadioOptions.FastUnlock | RadioOptions.CoexPlan | RadioOptions.HighThroughput | RadioOptions.DataPlaneAccel | RadioOptions.StationWifi6),
+              "8086:43F0 supported options");
+        Check(MatchActive(@"PCI\VEN_10EC&DEV_C852") is { } rtl852 &&
+              RadioBackends.Get(rtl852.Backend).Supported(rtl852) == RadioOptions.HighThroughput, "10EC:C852 supported options");
+        // Every card with every experimental option on: the launch carries only what its backend says it acts on.
+        foreach (var p in ActiveProfiles)
+        {
+            var supported = RadioBackends.Get(p.Backend).Supported(p);
+            var launch = BuildRadioLaunch(p, 149, false, "JP", @"C:\run\sta.conf", true, true, true, true, true);
+            string id = $"{p.VendorId}:{p.DeviceId}";
+            Check(supported.HasFlag(RadioOptions.FastUnlock) || !launch.Args.Contains("--fast-unlock"), $"{id} --fast-unlock without support");
+            Check(supported.HasFlag(RadioOptions.CoexPlan) || !launch.Args.Contains("--coex-plan"), $"{id} --coex-plan without support");
+            Check(supported.HasFlag(RadioOptions.HighThroughput) || (!launch.Args.Contains("--he80") && launch.AwdlHe80Override is false),
+                  $"{id} high throughput without support");
+            Check(p.Backend != RadioBackendKind.Iwx || supported.HasFlag(RadioOptions.HighThroughput) == launch.Args.Contains("--he80"),
+                  $"{id} --he80 disagrees with its supported options");
+        }
+        // The MediaTek stations write their TAP frames on the threads sta.conf asks for; no card but the Intel ones is Wi-Fi 6 capable.
+        Check(MatchActive(@"PCI\VEN_14C3&DEV_7902") is { } mt7902Profile &&
+              RadioBackends.Get(mt7902Profile.Backend).Supported(mt7902Profile) == (RadioOptions.HighThroughput | RadioOptions.DataPlaneAccel) &&
+              BuildRadioLaunch(mt7902Profile, 44, false, "JP", null, true, false, highThroughput: true).AwdlHe80Override is null,
+              "14C3:7902 supported options");
 
         // Experimental Intel BE200 (8086:272B): active like the other cards, Concurrent & on demand, --family be200.
         const string be200 = "PCI\\VEN_8086&DEV_272B&SUBSYS_00F48086&REV_1A\\4&1";

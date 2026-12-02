@@ -466,6 +466,7 @@ public static class L
         ["set.card.recognized"] = ("已识别", "detected"),
         ["set.card.unrecognized"] = ("未识别", "not detected"),
         ["set.experimental"] = ("实验性功能", "Experimental"),
+        ["set.optionsUnsupported"] = ("灰色的选项对当前网卡不起作用，不论开关是否打开。", "Greyed-out options do nothing on this card, whatever their setting."),
         // Restored in 0.1.37: removed by mistake with the A-MPDU switch in 0.1.35, so the
         // checkbox showed its key (#35).
         ["set.coexPlan"] = ("Wi-Fi 和 AirDrop 不在同一信道时按苹果的方式分时", "Apple-style time sharing when Wi-Fi and AirDrop use different channels"),

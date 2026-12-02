@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace NekoDrop.Service;
@@ -114,6 +115,15 @@ public sealed class Supervisor : IDisposable
     string _fallbackReason = "";
     static readonly TimeSpan UnsupportedMemory = TimeSpan.FromDays(7);
 
+    /// <summary>The experimental options this card acts on, by their setting names in the snapshot.</summary>
+    JsonArray SupportedOptions()
+    {
+        var supported = RadioBackends.Get(_profile.Backend).Supported(_profile);
+        return new JsonArray(Enum.GetValues<RadioOptions>()
+            .Where(o => o != RadioOptions.None && supported.HasFlag(o))
+            .Select(o => (JsonNode)JsonValue.Create(JsonNamingPolicy.CamelCase.ConvertName(o.ToString()))!).ToArray());
+    }
+
     public JsonObject Snapshot()
     {
         lock (_lock)
@@ -135,6 +145,8 @@ public sealed class Supervisor : IDisposable
                 ["highThroughput"] = _cfg.HighThroughput,
                 ["dataPlaneAccel"] = _cfg.DataPlaneAccel,
                 ["stationWifi6"] = _cfg.StationWifi6,
+                // The experimental options this card's radio acts on; Settings greys out the rest.
+                ["supportedOptions"] = SupportedOptions(),
                 ["keepWindowsMac"] = _cfg.KeepWindowsMac,
                 ["quickReleaseOnDemand"] = _cfg.QuickReleaseOnDemand,
                 ["idleSeconds"] = _cfg.IdleSeconds,
