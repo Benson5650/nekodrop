@@ -189,6 +189,7 @@ public sealed class App : Application
         foreach (var rec in TransferHistory.Load()) Model.History.Add(rec);
         Shell.SetIdentity();
         Shell.Log = EngineLog;
+        SmoothScroll.Register();
         try { Shell.Register(Settings.StartWithWindows); } catch (Exception) { }
         ApplyTheme();
         CreateTray();

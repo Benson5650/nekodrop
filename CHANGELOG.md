@@ -6,6 +6,10 @@
 
 ---
 
+## Unreleased
+
+- **触屏支持**：所有列表和设置页现在可以用手指上下滑动（之前触屏拖动没反应），快速一划会带惯性；滑到头时整个窗口不再跟着弹。鼠标滚轮和触控板改为平滑滚动，每格滚动距离略小于原来（40 px，原为 48 px），不再一下跳很远；系统关闭了「动画效果」时直接跳到位。只经过编译和自测，未在触屏真机上验证。/ **Touch support**: every list and settings page now scrolls with a finger drag (touch drags did nothing before), with inertia on a flick, and the window no longer bounces at the end. Mouse wheel and touchpad scrolling now glide smoothly with a slightly shorter step (40 px per notch instead of 48); with Windows animations turned off it jumps straight there. Build and self-tests only; not verified on a touch screen.
+
 ## v2.6.0 (Stable / 稳定版)
 
 汇总 v2.5.0 稳定版之后（v2.5.1–v2.5.11 预览版）的改动，另有本版新增的两项。/ Everything since the v2.5.0 stable release (previews v2.5.1–v2.5.11), plus two changes new in this release.
