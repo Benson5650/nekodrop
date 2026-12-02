@@ -6,15 +6,17 @@
 
 ---
 
-## Unreleased
+## v2.5.6 (Preview / 预览版)
 
 ### 中文
 
-- **同一台 iPhone 在雷达上出现两行**：接收请求先到、设备发现后到时（例如面板闲置一段时间后才重新打开），界面会先给请求建一个占位行，随后又在真实设备地址下建一行。现在引擎在 `asked`、`incoming`、`peer` 等事件里带上发送方的地址，界面按地址（其他协议按引擎的设备 id）关联请求和设备，先到的请求会由真实设备行接管；名字只用于显示，两台同名但地址不同的设备不会再被并成一台。没有地址的旧引擎仍按唯一的同名设备兜底。LocalSend、Quick Share、华为分享和互传联盟共用这条路径，行为不变。
+- **同一台 iPhone 在雷达上出现两行**（[#235](https://github.com/zheznanohana/nekodrop/pull/235)，感谢 @Zhanyuanium）：iPhone 先发来接收请求、之后才被发现时，雷达上会多出一行重复的设备。现在请求按发送方的地址（其他协议按设备 id）对上真实的设备行，只显示一行；两台同名但不是同一台的设备也不会再被并成一台。LocalSend、Quick Share、华为分享和互传联盟行为不变。
+- **重启电脑后互相发现不了，要等好几分钟**（[#186](https://github.com/zheznanohana/nekodrop/issues/186)，感谢 @lukaschan 的日志）：radio 启动时会回到上次记住的 44 信道，如果 iPhone 已经不在 44，电脑要等满 5 分钟没信号才回到每台 iPhone 都会经过的 149。现在启动后在 44 上**一帧 AirDrop 信号都没听到**时，90 秒就回 149；启动后听到过对端的情况仍按原来的 5 分钟。对所有网卡生效。
 
 ### English
 
-- **The same iPhone appeared twice on the radar**: when an incoming request arrived before device discovery (for example after the panel had been idle), the request got a placeholder row and the later peer row was added separately. The engine now carries the sender's address on `asked`, `incoming` and `peer` events, and the client matches a request to its device by address (or by the engine's peer id for other protocols); a request that arrived first is taken over by the real device row. The name is display only, so two devices with the same name but different addresses stay apart. An older engine that reports no address still falls back to a unique name. LocalSend, Quick Share, Huawei Share and Android Share use the same path and keep working.
+- **The same iPhone showed twice on the radar** ([#235](https://github.com/zheznanohana/nekodrop/pull/235), thanks @Zhanyuanium): when an iPhone's request arrived before the iPhone itself was discovered, the radar showed a second row for it. Requests are now matched to the device row by the sender's address (or the engine's device id for other protocols), so it shows once, and two different devices with the same name are no longer merged. LocalSend, Quick Share, Huawei Share and Android Share behave as before.
+- **After a reboot the PC and iPhone took minutes to find each other** ([#186](https://github.com/zheznanohana/nekodrop/issues/186), thanks @lukaschan for the logs): the radio starts on the remembered channel 44, and if the iPhone had moved on, the PC waited five silent minutes before going back to 149, which every iPhone visits. A start that hears no AirDrop frame at all on 44 now goes back to 149 after 90 seconds; once a peer was heard there, the five minutes stay. Applies to every card.
 
 ---
 
