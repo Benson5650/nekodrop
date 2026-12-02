@@ -180,6 +180,10 @@ public static class WlanBackup
                                          string? hardwareMac = null)
     {
         if (token.IsCancellationRequested) return false;
+        // A static IPv4 setup set by hand comes back first, before Windows joins
+        // and DHCP answers on an interface that lost it (#225).
+        if (Card.NetworkInterfaceId(instanceId) is Guid back) WlanIpv4.Restore(say, back, TimeSpan.FromSeconds(15), token);
+        if (token.IsCancellationRequested) return false;
         // Windows often auto-joins as soon as the Intel interface is back.
         // Wlan.Current can still fail for a few seconds on that fresh
         // interface; the IP state is the ground truth, and avoids a pointless

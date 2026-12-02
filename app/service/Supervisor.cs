@@ -2167,6 +2167,8 @@ public sealed class Supervisor : IDisposable
         {
             WlanBackup.Restore(Say, TimeSpan.Zero, card.InstanceId);
             WlanBackup.Save(Say, card);
+            // A static IPv4 setup is kept by interface GUID too (#225).
+            if (card.NetworkInterfaceId is Guid wifi) WlanIpv4.Save(Say, wifi);
             if (_windowsRadioBeforeTake is not { } saved ||
                 !string.Equals(saved.InstanceId, card.InstanceId, StringComparison.OrdinalIgnoreCase))
             {
