@@ -7,6 +7,17 @@
 name: build
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/build.yml'
+      - 'driver/regproxy/regproxy_ioctl.h'
+      - 'mtradio/src/dma.cpp'
+      - 'mtradio/src/dma.h'
+      - 'iwxradio/src/**'
+      - 'rtw89radio/**'
+      - 'scripts/build-radio-rtw89.ps1'
+      - 'scripts/fetch-deps.ps1'
+      - 'scripts/toolchain.ps1'
   workflow_call:
     outputs:
       signed:
@@ -16,7 +27,19 @@ permissions:
   contents: read
   actions: read
 jobs:
+  rtw89:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch RTL8922AE firmware
+        shell: pwsh
+        run: .\scripts\fetch-deps.ps1 -Rtw89Only
+      - name: Build RTL8922AE radio and self-test
+        shell: pwsh
+        run: .\scripts\build-radio-rtw89.ps1
   installer:
+    if: github.event_name != 'pull_request'
     runs-on: windows-2025
     outputs:
       signed: ${{ steps.signed.outputs.signed }}
