@@ -183,6 +183,7 @@ public sealed class App : Application
         if (snap >= 0 && snap + 1 < _startArgs.Length) { Snapshot(_startArgs[snap + 1]); return; }
         foreach (var rec in TransferHistory.Load()) Model.History.Add(rec);
         Shell.SetIdentity();
+        Shell.Log = EngineLog;
         try { Shell.Register(Settings.StartWithWindows); } catch (Exception) { }
         ApplyTheme();
         CreateTray();

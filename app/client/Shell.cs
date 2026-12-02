@@ -53,18 +53,53 @@ public static class Shell
             app.SetValue("Language", L.Code);
             app.SetValue("SendMenuTitle", L.T("verb"));
         });
-        Try(() =>
-        {
-            using var run = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-            if (startWithWindows) run.SetValue("nekodrop", $"\"{exe}\" --background");
-            else run.DeleteValue("nekodrop", false);
-        });
+        RegisterStartup(exe, startWithWindows);
         Try(() =>
         {
             var sendTo = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), "nekodrop.lnk");
             if (!File.Exists(sendTo)) CreateShortcut(sendTo, exe, "--send");
         });
         _ = RegisterMenuPackage();
+    }
+
+    /// <summary>Where Register's failures go (the client sets it to engine.log).</summary>
+    public static Action<string>? Log;
+
+    /// <summary>
+    /// Starting with Windows: the HKCU Run value, read back afterwards. Some
+    /// security software drops that write without an error (#239), so when
+    /// the value is not there a shortcut in the Startup folder does the job.
+    /// Off removes both.
+    /// </summary>
+    static void RegisterStartup(string exe, bool on)
+    {
+        var command = $"\"{exe}\" --background";
+        var link = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "nekodrop.lnk");
+        bool inRun = false;
+        try
+        {
+            using var run = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+            if (on) run.SetValue("nekodrop", command);
+            else run.DeleteValue("nekodrop", false);
+        }
+        catch (Exception e) { Log?.Invoke("startup: Run value not written: " + e.Message); }
+        try
+        {
+            using var check = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+            inRun = check?.GetValue("nekodrop") is string v && v == command;
+        }
+        catch (Exception) { }
+        try
+        {
+            if (on && !inRun)
+            {
+                if (!File.Exists(link)) CreateShortcut(link, exe, "--background");
+                Log?.Invoke(File.Exists(link) ? "startup: the Run value did not stick; using a Startup folder shortcut"
+                                              : "startup: neither the Run value nor a Startup folder shortcut could be written");
+            }
+            else if (File.Exists(link)) File.Delete(link);
+        }
+        catch (Exception e) { Log?.Invoke("startup: Startup folder shortcut: " + e.Message); }
     }
 
     static void Try(Action step)

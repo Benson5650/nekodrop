@@ -243,6 +243,10 @@ public static partial class AppleId
                     break;
                 case "error":
                     failure = (string?)e["msg"] ?? L.T("aid.ended");
+                    // Hand-set headers that don't match each other are refused like ADP (#244): say so first.
+                    var custom = CleanHeader(App.Instance.Settings.AppleIdClientInfo) is not null || CleanHeader(App.Instance.Settings.AppleIdUserAgent) is not null;
+                    if (custom && (failure.Contains("-22410", StringComparison.Ordinal) || failure.Contains("401", StringComparison.Ordinal)))
+                        failure += "\n" + L.T("aid.headersMismatch");
                     if (failure.Contains("-22410", StringComparison.Ordinal))
                         failure += "\n" + L.T("aid.fidoHint");
                     break;

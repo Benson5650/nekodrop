@@ -52,11 +52,16 @@ static class WlanIpv4
         try
         {
             using var key = Registry.LocalMachine.OpenSubKey(KeyPath(interfaceId));
-            if (key is null) return;
+            if (key is null) { say("Wi-Fi: no TCP/IP settings for Windows' Wi-Fi interface; static IPv4 not checked"); return; }
             var now = Read(key);
+            // Windows can keep a manual address only in its persistent store, with
+            // EnableDHCP 0 and no IPAddress value here (#225): take it from the live interface.
+            if (!now.Static && key.GetValue("EnableDHCP") is int d && d == 0 && Live(interfaceId) is { } live)
+                now = (true, live.Addresses, live.Masks, live.Gateways, now.Dns);
             if (!now.Static && now.Dns.Length == 0)
             {
                 if (System.IO.File.Exists(File)) { System.IO.File.Delete(File); say("Wi-Fi: Windows' Wi-Fi is on DHCP now; no static IPv4 to keep"); }
+                else say("Wi-Fi: Windows' Wi-Fi uses DHCP; no static IPv4 to keep");
                 return;
             }
             Directory.CreateDirectory(ServiceConfig.Folder);
@@ -91,6 +96,8 @@ static class WlanIpv4
                 if (key is not null)
                 {
                     var now = Read(key);
+                    if (!now.Static && key.GetValue("EnableDHCP") is int d && d == 0 && Live(interfaceId) is { } live)
+                        now = (true, live.Addresses, live.Masks, live.Gateways, now.Dns);
                     bool sameAddress = setup.Addresses.Length == 0 || now.Addresses.SequenceEqual(setup.Addresses);
                     bool sameDns = setup.Dns.Length == 0 || now.Dns.SequenceEqual(setup.Dns);
                     if (sameAddress && sameDns) return; /* kept by Windows (same GUID) */
@@ -208,6 +215,8 @@ static class WlanIpv4
             r = Read(key);
             if (r.Static || r.Addresses.Length != 0 || r.Dns.Length != 1 || r.Dns[0] != "1.1.1.1")
                 failures.Add("ipv4: DHCP address with static DNS not read");
+            if (Mask(24) != "255.255.255.0" || Mask(32) != "255.255.255.255" || Mask(20) != "255.255.240.0" || Mask(0) != "0.0.0.0")
+                failures.Add("ipv4: prefix length to mask wrong");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
@@ -219,6 +228,29 @@ static class WlanIpv4
         }
         return failures;
     }
+
+    /// <summary>The manual IPv4 addresses the interface has now (null when none or on DHCP).</summary>
+    static (string[] Addresses, string[] Masks, string[] Gateways)? Live(Guid id)
+    {
+        try
+        {
+            var props = Find(id)?.GetIPProperties();
+            if (props is null || props.GetIPv4Properties() is not { IsDhcpEnabled: false }) return null;
+            var unicast = props.UnicastAddresses
+                .Where(u => u.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+                            !u.Address.ToString().StartsWith("169.254.", StringComparison.Ordinal) && u.PrefixLength is > 0 and <= 32)
+                .ToArray();
+            if (unicast.Length == 0) return null;
+            string[] gateways = [.. props.GatewayAddresses.Select(g => g.Address)
+                .Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !a.Equals(IPAddress.Any))
+                .Select(a => a.ToString())];
+            return ([.. unicast.Select(u => u.Address.ToString())], [.. unicast.Select(u => Mask(u.PrefixLength))], gateways);
+        }
+        catch (NetworkInformationException) { return null; }
+    }
+
+    internal static string Mask(int prefix) =>
+        new IPAddress(BitConverter.GetBytes(System.Net.IPAddress.HostToNetworkOrder(prefix == 0 ? 0 : unchecked((int)(uint.MaxValue << (32 - prefix)))))).ToString();
 
     static NetworkInterface? Find(Guid id)
     {
