@@ -27,6 +27,7 @@ nekodrop 不是普通的 App，它要直接驱动网卡芯片，所以**只有�
 | AX211 | 同时 / 按需 | ✅ 能 | ✅ 用户实测（[#29](https://github.com/zheznanohana/nekodrop/issues/29)）；v2.4.1 起发往 iPhone 大幅提速 |
 | AX411 / Killer AX1690 | 同时 / 按需 | ✅ 能 | ✅ 用户实测（[#37](https://github.com/zheznanohana/nekodrop/issues/37)） |
 | AX203（Arrow Lake，`8086:7740`）；同一 ID 上的 AX211 | 同时 / 按需 | ✅ 能 | 🧪 实验性；AX203 已真机测过，Arrow Lake 上的 AX211 从 v2.4.5 起支持（[#30](https://github.com/zheznanohana/nekodrop/issues/30)） |
+| AX211（Meteor Lake，`8086:7E40`） | 同时 / 按需 | ✅ 能 | 🧪 实验性，v2.5.10 起支持（[#246](https://github.com/zheznanohana/nekodrop/pull/246)）；一台真机上同时模式与 iPhone 双向可用，按需模式未测。iPhone 连着非 149 信道的 Wi-Fi 时电脑 → iPhone 约 0.3 MB/s（[#245](https://github.com/zheznanohana/nekodrop/issues/245)） |
 | BE200（Wi-Fi 7，`8086:272B`） | **只有按需** | — | 🧪 实验性。同时模式会让固件崩溃，修好之前选“同时”也按需工作（[#153](https://github.com/zheznanohana/nekodrop/issues/153)） |
 | BE201（Wi-Fi 7，CNVi，`8086:A840`） | **只有按需** | — | 🧪 实验性。一台真机上与 iPhone、Mac 双向 AirDrop 可用（发送约 2–4 MB/s，接收最高约 8 MB/s）；同时模式还没有试。同一 ID 的 BE211 不支持 |
 
@@ -61,7 +62,7 @@ nekodrop 不是普通的 App，它要直接驱动网卡芯片，所以**只有�
 
 - **高通 Qualcomm**（如 WCN6855 / QCNFA765 / WCN7850）：用户态驱动目前做不到。
 - **博通 Broadcom**（包括苹果电脑里的博通卡）：AWDL 在闭源固件里，没有开源实现。
-- **Intel Wi-Fi 7 的 CNVi 版本**（BE211、Panther Lake `8086:E440`，Windows 里可能显示成“AX211”）、Meteor Lake `8086:7E40`、老款 Intel 9260 和 8–9 代平台上的 9560（`9DF0` / `A370`）。
+- **Intel Wi-Fi 7 的 CNVi 版本**（BE211、Panther Lake `8086:E440`，Windows 里可能显示成“AX211”）、老款 Intel 9260 和 8–9 代平台上的 9560（`9DF0` / `A370`）。
 - **其他 Realtek**（如 RTL8852BE、RTL8851BE、RTL8922AE）和**其他 MediaTek**（如 MT7927）。
 - **USB 无线网卡、有线网卡**：nekodrop 用的是电脑内置的 PCIe / CNVi 无线网卡，有线网卡跑不了 AirDrop（[#144](https://github.com/zheznanohana/nekodrop/issues/144)）。
 
