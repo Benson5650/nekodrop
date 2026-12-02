@@ -1369,6 +1369,7 @@ bool IwxDevice::stop() {
   _open = false;
   _phy_added = _mac_added = _binding_added = _link_added = _link_active = _sta_added = _queue_enabled = false;
   _station_beside = _listener_pending = false;
+  _listener_spent = _listener_restart_requested = false;
   _listener_epoch = 0;
   _sta_link_added = _sta_link_active = _sta_paused = false;
   _use_mld = false;
@@ -2821,11 +2822,24 @@ void IwxDevice::listener_require_reset() {
   _fw_error = true;
 }
 
+void IwxDevice::listener_request_restart(const char *reason) {
+  _listener_restart_requested = true;
+  _fw_error = true;
+  _log(std::string("event: radio-restart listener ") + reason);
+}
+
 /* Adds MAC 0, link 0, station 2 and the AWDL TX queue while PHY 0 stays.
  * Roll back known additions on rejection. A timeout or failed rollback leaves
  * ownership uncertain, in which case only a radio reset can clear it. */
 bool IwxDevice::listener_add(const char *reason) {
-  if (!healthy() || listener_state() != iwx_listener::State::PhyOnly || !nic_lock()) return false;
+  if (!healthy()) return false;
+  if (!iwx_listener::may_create(late_listener(), _station_beside, _listener_spent)) {
+    listener_request_restart(reason);
+    return false;
+  }
+  if (listener_state() != iwx_listener::State::PhyOnly || !nic_lock()) return false;
+  /* Even a rolled-back attempt uses this boot's one listener creation. */
+  if (late_listener() && _station_beside) _listener_spent = true;
   int err = mld_mac_cmd(IWX_FW_CTXT_ACTION_ADD);
   _mac_added = err == 0;
   bool ok = listener_step_ok("MAC_CONFIG ADD", err);
@@ -2860,6 +2874,7 @@ bool IwxDevice::listener_add(const char *reason) {
   } else {
     _log(std::string("station: listener add failed after ") + reason);
     if (err == ETIMEDOUT || !healthy() || !listener_drop(false)) listener_require_reset();
+    else if (_listener_spent) listener_request_restart(reason); /* the one creation of this boot is gone */
   }
   nic_unlock();
   return ok;
@@ -2913,10 +2928,16 @@ bool IwxDevice::listener_drop(bool flush) {
 }
 
 bool IwxDevice::listener_suspend(const char *reason) {
-  /* A pending fallback/add belongs to the previous association attempt. */
+  /* A pending add belongs to the previous association attempt. */
   _listener_pending = false;
   if (!healthy()) return false;
-  if (iwx_listener::may_activate_client(listener_state())) return true;
+  const auto action = iwx_listener::suspend_action(late_listener(), _station_beside, _listener_spent,
+                                                   listener_state());
+  if (action == iwx_listener::SuspendAction::RequestRestart) {
+    listener_request_restart(reason);
+    return false;
+  }
+  if (action == iwx_listener::SuspendAction::Proceed) return true;
   if (!nic_lock()) {
     listener_require_reset();
     return false;
@@ -2941,6 +2962,11 @@ bool IwxDevice::listener_ensure(const char *reason) {
     _listener_pending = false;
     return true;
   }
+  /* AWDL stays unavailable while Wi-Fi keeps failing to associate. */
+  if (_station_beside && !_sta_assoc) {
+    _listener_pending = false;
+    return false;
+  }
   if (_scan_running) {
     if (!_listener_pending) _log("station: listener waits for the firmware scan");
     _listener_pending = true;
@@ -2951,6 +2977,14 @@ bool IwxDevice::listener_ensure(const char *reason) {
 }
 
 bool IwxDevice::set_listener_channel(uint8_t channel, unsigned width_mhz) {
+  if (!iwx_listener::may_create(late_listener(), _station_beside, _listener_spent)) {
+    _log("channel change refused: this firmware boot already created its listener");
+    return false;
+  }
+  if ((_channel <= 14) != (channel <= 14)) {
+    _log("channel change across bands is not supported live");
+    return false;
+  }
   const bool restore = listener_state() == iwx_listener::State::Up;
   const bool pending = _listener_pending;
   const uint8_t old_channel = _channel;
@@ -2986,13 +3020,7 @@ bool IwxDevice::set_listener_channel(uint8_t channel, unsigned width_mhz) {
 bool IwxDevice::set_channel(uint8_t channel, unsigned width_mhz) {
   if (!_phy_added) return false;
   if (channel == _channel && width_mhz == _width) return true;
-  if (late_listener()) {
-    if ((_channel <= 14) != (channel <= 14)) {
-      _log("channel change across bands is not supported live");
-      return false;
-    }
-    return set_listener_channel(channel, width_mhz);
-  }
+  if (late_listener()) return set_listener_channel(channel, width_mhz);
   const uint8_t old_channel = _channel;
   const unsigned old_width = _width;
   _channel = channel;

@@ -247,10 +247,7 @@ bool IwxDevice::sta_join(const StaParams &p) {
     if (late_listener() && !listener_suspend("station join")) return false;
     _sta = p;
     _sta_shared_binding = false;
-    if (!nic_lock()) {
-      if (late_listener()) listener_ensure("station join failure");
-      return false;
-    }
+    if (!nic_lock()) return false;
     char diag[224];
     plat_snprintf(diag, sizeof(diag),
                   "station: MLD join diag: listener addr %02x:%02x:%02x:%02x:%02x:%02x, "
@@ -324,7 +321,6 @@ bool IwxDevice::sta_join(const StaParams &p) {
         listener_require_reset();
       }
       sta_leave();
-      if (late_listener()) listener_ensure("station join failure");
       return false;
     }
     char b[96];

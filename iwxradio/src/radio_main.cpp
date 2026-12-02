@@ -952,10 +952,11 @@ int main(int argc, char **argv) {
         log_line("station: " + err);
         log_line("event: wifi failed");
         sta.reset();
-        /* BE201: with the station gone the deferred listener must come up,
-         * so AirDrop is not left deaf. */
+        /* BE201: no station will ever join here, so the listener is created
+         * now (the first creation of this boot) and AirDrop is not left deaf. */
         if constexpr (std::is_same_v<Dev, IwxDevice>) {
-          if (dev.late_listener()) dev.listener_ensure("station start failure");
+          dev.set_station_beside(false);
+          dev.listener_ensure("station start failure");
         }
       } else {
         tap_thread = std::thread([&] {
@@ -1381,8 +1382,10 @@ int main(int argc, char **argv) {
           update_listener();
           if constexpr (std::is_same_v<Dev, IwxDevice>) {
             if (dev.uses_mld_listener() && !updated) {
-              log_line("could not set the firmware's AWDL address");
-              failed = true;
+              if (!dev.listener_restart_requested()) {
+                log_line("could not set the firmware's AWDL address");
+                failed = true;
+              }
               g_stop = true;
               break;
             }
@@ -1775,9 +1778,6 @@ int main(int argc, char **argv) {
          * (Codex review #14). */
         if (sta->state() != published_wifi) {
           published_wifi = sta->state();
-          if constexpr (std::is_same_v<Dev, IwxDevice>)
-            if (dev.late_listener() && published_wifi == WifiStation::State::Failed)
-              dev.listener_ensure("station failure");
           /* Before "failed", so the service knows the cause when it sees the failure (#97). */
           if (published_wifi == WifiStation::State::Failed && !sta->unsupported().empty())
             log_line("event: wifi-unsupported " + sta->unsupported());
@@ -2025,7 +2025,12 @@ int main(int argc, char **argv) {
       g_stop = true;
       tap_thread.join();
     }
-    if (!dev.healthy()) log_line("the card stopped answering or the firmware failed");
+    if (!dev.healthy()) {
+      bool listener_restart = false;
+      if constexpr (std::is_same_v<Dev, IwxDevice>) listener_restart = dev.listener_restart_requested();
+      log_line(listener_restart ? "restarting for a fresh firmware boot (BE201 listener)"
+                                : "the card stopped answering or the firmware failed");
+    }
     bool clean = true;
     if constexpr (std::is_same_v<Dev, IwxDevice>) clean = dev.stop();
     else dev.stop();

@@ -75,12 +75,12 @@ public:
   unsigned awdl_listener_epoch() const { return _listener_epoch; }
   unsigned awdl_tx_queue() const { return _dataq.qid; }
   /* radio_main tells the device whether a station will run beside the
-   * listener before start_monitor. */
+   * listener before start_monitor, and clears it again if that station cannot start. */
   void set_station_beside(bool beside) { _station_beside = beside; }
   bool listener_pending() const { return _listener_pending; }
-  /* Adds the late listener after the station associated (or after a failed
-   * station start); a no-op for every other card and while a firmware scan
-   * runs (the add is then deferred to the main loop). */
+  bool listener_restart_requested() const { return _listener_restart_requested; }
+  /* Adds the late listener after association when a station runs beside it.
+   * A no-op on other cards; a firmware scan defers the add to the main loop. */
   bool listener_ensure(const char *reason);
   /* A Block Ack receive session with `peer` (ForbiddenItlwm's awdlBaHandle):
    * a firmware station for the peer, bound to the listener, and an immediate
@@ -357,6 +357,7 @@ private:
   bool listener_drop(bool flush);
   bool listener_step_ok(const char *step, int result);
   void listener_require_reset();
+  void listener_request_restart(const char *reason);
   bool set_listener_channel(uint8_t channel, unsigned width_mhz);
   std::string bz_boot_regs(); /* FSEQ/IML/ROM status; caller holds nic_lock */
   /* 0: healthy, 1: firmware/DMA error, 2: the device dropped off the bus.
@@ -473,8 +474,9 @@ private:
        _link_added = false, _link_active = false, _sta_added = false, _queue_enabled = false;
   /* The BE201 late listener: a station runs beside it and its MAC 0/link 0/
    * station 2/queue are created only after association; a firmware scan can
-   * defer that add. Both are false on every other card. */
+   * defer that add. */
   bool _station_beside = false, _listener_pending = false;
+  bool _listener_spent = false, _listener_restart_requested = false;
   unsigned _listener_epoch = 0; /* changes even for a synchronous suspend/re-create */
   uint8_t _channel = 0;
   unsigned _width = 20;
