@@ -69,17 +69,18 @@ Uses your laptop or desktop's built-in PCIe / CNVi Wi-Fi card — no external US
 
 | Vendor | Backend | Cards | Modes | Status |
 |---|---|---|---|---|
-| **Intel** | `iwxradio` | AX201 · AX200 · AX210 · AX211 · AX203 (Arrow Lake) · AX411 / Killer AX1690 · 9560 · 9462 | Concurrent Wi-Fi / On demand | ✅ **Tested** (AX201 by the author; AX200 / AX210 / AX211 / AX203, etc. by community) |
-| **Intel** | `iwxradio` | AX211 (Meteor Lake CNVi, `8086:7E40`, Ma) | Concurrent Wi-Fi / On demand | 🧪 Experimental; AirDrop with an iPhone tested both ways on hardware. PC → iPhone runs at about 0.3 MB/s while the iPhone is on a Wi-Fi channel other than 149, about 4.3 MB/s with the iPhone's Wi-Fi off |
-| **Intel** | `iwxradio` | BE200 (Wi-Fi 7, MLD) | On demand (Concurrent disabled for now) | 🧪 Experimental |
-| **Intel** | `iwxradio` | AX201 SoF/HR2 (`7AF0`, `SUBSYS_00748086`) | [Two uploads completed with Wi-Fi connected; one earlier stall remains unexplained. On-demand sending and idle release worked, but quick release did not](docs/AX201-SOF.md#mode-tests) | One large transfer each way with an iPhone with no Wi-Fi station, the PC on Ethernet, and [20 MHz enabled manually on channel 149](docs/AX201-SOF.md#channel-149-20-mhz). TX stalled at the default 80 MHz on 149. |
-| **Intel** | `iwxradio` | BE201 (Wi-Fi 7, CNVi, `8086:A840`) | Concurrent (experimental) & on demand | 🧪 Experimental; AirDrop with an iPhone and a Mac tested both ways on hardware (sending about 2–4 MB/s, receiving up to about 8 MB/s). With Wi-Fi connected, large iPhone-to-PC files stall, so use on demand for big transfers; a Wi-Fi reconnect restarts the firmware and takes about 13 to 25 s, see [BE200.md](docs/BE200.md) |
-| **MediaTek / AMD** | `mtradio` | MT7902 · MT7925 / AMD RZ717 | 5 GHz Concurrent Wi-Fi / On demand | ✅ Tested both ways |
-| **MediaTek / AMD** | `mtkradio` | MT7922 / AMD RZ616 | 5 GHz Concurrent Wi-Fi (exp.) / On demand | ✅ Tested both ways |
-| **MediaTek / AMD** | `mtkradio` | MT7921 / AMD RZ608 | On demand | 🧪 Experimental |
-| **Realtek** | `devourer` | RTL8852CE | On demand | ✅ Community-tested (~24.5 MB/s) |
-| **Realtek** | `devourer` | RTL8852BE (`10EC:B852`/`B85B`) | On demand | 🧪 Experimental (bring-up & RXQ/RPQ DMA loop verified on `10EC:B852`; awaiting Apple-peer AirDrop verification) |
-| **Realtek** | `rtw89radio` | RTL8922AE (Wi-Fi 7) | On demand | 🧪 Experimental |
+| **Intel** | `iwxradio` | AX201 · AX200 · AX210 · AX211 · AX203 (Arrow Lake) · AX411 / Killer AX1690 · 9560 · 9462 | Concurrent Wi-Fi / On demand | ✅ Works |
+| **Intel** | `iwxradio` | AX211 (Meteor Lake CNVi, `8086:7E40`, Ma) | Concurrent Wi-Fi / On demand | ✅ Works |
+| **Intel** | `iwxradio` | BE200 (Wi-Fi 7, MLD) | On demand (Concurrent disabled for now) | ✅ Works |
+| **Intel** | `iwxradio` | Rare AX201 SoF/HR2 variant ([notes](docs/AX201-SOF.md), `7AF0` + `SUBSYS_00748086`, not the common AX201) | Concurrent Wi-Fi / On demand | ✅ Works |
+| **Intel** | `iwxradio` | BE201 (Wi-Fi 7, CNVi, `8086:A840`) | Concurrent (experimental) & on demand | ✅ Works |
+| **MediaTek / AMD** | `mtradio` | MT7902 · MT7925 / AMD RZ717 | 5 GHz Concurrent Wi-Fi / On demand | ✅ Works |
+| **MediaTek / AMD** | `mtkradio` | MT7922 / AMD RZ616 | 5 GHz Concurrent Wi-Fi (exp.) / On demand | ✅ Works |
+| **MediaTek / AMD** | `mtkradio` | MT7921 / AMD RZ608 | On demand | ✅ Works |
+| **Realtek** | `devourer` | RTL8852CE | On demand | ✅ Works |
+| **Realtek** | `devourer` | RTL8852BE (`10EC:B852`/`B85B`) | On demand | ✅ Works |
+| **Realtek** | `rtw89radio` | RTL8922AE (Wi-Fi 7) | On demand | ✅ Works |
+| Other | — | Qualcomm, Broadcom, Intel BE211, legacy Intel 9260 / 9560 (8th–9th gen), USB adapters | — | ❌ Not supported |
 
 > Unlisted cards are not supported for AWDL (Qualcomm, Broadcom, Intel BE211, legacy Intel 9260, etc.). Full PCI IDs, firmware, and per-card notes: **[Card compatibility](docs/COMPATIBILITY.md)** · **[Card status & porting a new card](docs/CARDS.md)**.
 

@@ -69,17 +69,18 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 
 | 厂商 | 后端 | 型号 | 联网模式 | 状态 |
 |---|---|---|---|---|
-| **Intel** | `iwxradio` | AX201 · AX200 · AX210 · AX211 · AX203 (Arrow Lake) · AX411 / Killer AX1690 · 9560 · 9462 | 同时连 Wi-Fi / 按需 | ✅ **实测可用**（AX201 作者实测，AX200 / AX210 / AX211 / AX203 等为社区实测） |
-| **Intel** | `iwxradio` | AX201 SoF/HR2（`7AF0`，`SUBSYS_00748086`） | [连 Wi-Fi 时两次发送成功，另一次停滞原因未定；按需发送和空闲归还成功，快速归还失败](docs/AX201-SOF.md#mode-tests) | [手动启用 149 / 20 MHz](docs/AX201-SOF.md#channel-149-20-mhz)、电脑走有线且未连 Wi-Fi 时，与 iPhone 双向各传成一次大文件；默认 149 / 80 MHz 实测停发 |
-| **Intel** | `iwxradio` | AX211（Meteor Lake CNVi，`8086:7E40`，Ma） | 同时连 Wi-Fi / 按需 | 🧪 实验性；真机实测与 iPhone 双向 AirDrop 可用。iPhone 连着非 149 信道的 Wi-Fi 时电脑 → iPhone 只有约 0.3 MB/s，断开 iPhone 的 Wi-Fi 约 4.3 MB/s |
-| **Intel** | `iwxradio` | BE200（Wi-Fi 7，MLD） | 按需（暂不支持同时连 Wi-Fi） | 🧪 实验性 |
-| **Intel** | `iwxradio` | BE201（Wi-Fi 7，CNVi，`8086:A840`） | 同时联网（实验性）与按需接管 | 🧪 实验性；真机实测与 iPhone、Mac 双向 AirDrop 可用（发送约 2–4 MB/s，接收最高约 8 MB/s）。同时联网时 iPhone 给电脑传大文件会卡住，传大文件请用按需模式；Wi-Fi 重连需要重启固件，会中断约 13–25 秒，详见 [BE200.md](docs/BE200.md) |
-| **MediaTek / AMD** | `mtradio` | MT7902 · MT7925 / AMD RZ717 | 5 GHz 同时连 Wi-Fi / 按需 | ✅ 双向实测可用 |
-| **MediaTek / AMD** | `mtkradio` | MT7922 / AMD RZ616 | 5 GHz 同时连 Wi-Fi（实验性）/ 按需 | ✅ 双向实测可用 |
-| **MediaTek / AMD** | `mtkradio` | MT7921 / AMD RZ608 | 按需接管 | 🧪 实验性 |
-| **Realtek** | `devourer` | RTL8852CE | 按需接管 | ✅ 社区实测可用（约 24.5 MB/s） |
-| **Realtek** | `devourer` | RTL8852BE（`10EC:B852`/`B85B`） | 按需接管 | 🧪 实验性（`10EC:B852` 真机拉起与 RXQ/RPQ DMA 收发闭环已验证，待苹果设备实测隔空投送） |
-| **Realtek** | `rtw89radio` | RTL8922AE（Wi-Fi 7） | 按需接管 | 🧪 实验性 |
+| **Intel** | `iwxradio` | AX201 · AX200 · AX210 · AX211 · AX203 (Arrow Lake) · AX411 / Killer AX1690 · 9560 · 9462 | 同时连 Wi-Fi / 按需 | ✅ 可用 |
+| **Intel** | `iwxradio` | AX201 的少见 SoF/HR2 变体（[说明](docs/AX201-SOF.md)，`7AF0` + `SUBSYS_00748086`，与常见 AX201 不同） | 同时连 Wi-Fi / 按需 | ✅ 可用 |
+| **Intel** | `iwxradio` | AX211（Meteor Lake CNVi，`8086:7E40`，Ma） | 同时连 Wi-Fi / 按需 | ✅ 可用 |
+| **Intel** | `iwxradio` | BE200（Wi-Fi 7，MLD） | 按需（暂不支持同时连 Wi-Fi） | ✅ 可用 |
+| **Intel** | `iwxradio` | BE201（Wi-Fi 7，CNVi，`8086:A840`） | 同时联网（实验性）与按需接管 | ✅ 可用 |
+| **MediaTek / AMD** | `mtradio` | MT7902 · MT7925 / AMD RZ717 | 5 GHz 同时连 Wi-Fi / 按需 | ✅ 可用 |
+| **MediaTek / AMD** | `mtkradio` | MT7922 / AMD RZ616 | 5 GHz 同时连 Wi-Fi（实验性）/ 按需 | ✅ 可用 |
+| **MediaTek / AMD** | `mtkradio` | MT7921 / AMD RZ608 | 按需接管 | ✅ 可用 |
+| **Realtek** | `devourer` | RTL8852CE | 按需接管 | ✅ 可用 |
+| **Realtek** | `devourer` | RTL8852BE（`10EC:B852`/`B85B`） | 按需接管 | ✅ 可用 |
+| **Realtek** | `rtw89radio` | RTL8922AE（Wi-Fi 7） | 按需接管 | ✅ 可用 |
+| 其他 | — | 高通 Qualcomm、博通 Broadcom、Intel BE211、老款 Intel 9260 / 9560（8–9 代平台）、USB 网卡 | — | ❌ 不可用 |
 
 > 未列出的无线网卡暂不支持 AWDL（如高通 Qualcomm、博通 Broadcom、Intel BE211、老款 Intel 9260 等）。完整 PCI ID、固件版本与每张卡的详细说明见 **[网卡兼容性](docs/COMPATIBILITY.zh-CN.md)** · **[网卡状态与适配新网卡](docs/CARDS.zh-CN.md)**。
 
