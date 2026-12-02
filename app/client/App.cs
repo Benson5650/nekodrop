@@ -770,13 +770,27 @@ public sealed class App : Application
     }
 
     ResourceDictionary? _styles;
+    ResourceDictionary? _skin;
 
     /// <summary>The design's control styles (Styles.xaml), after the colours they use.</summary>
     void EnsureStyles()
     {
-        if (_styles is not null) return;
-        _styles = new ResourceDictionary { Source = new Uri("/nekodrop;component/Styles.xaml", UriKind.Relative) };
-        Resources.MergedDictionaries.Add(_styles);
+        if (_styles is null)
+        {
+            _styles = new ResourceDictionary { Source = new Uri("/nekodrop;component/Styles.xaml", UriKind.Relative) };
+            Resources.MergedDictionaries.Add(_styles);
+        }
+        // The manga themes (ink, comic) redraw some controls: their styles go after the design's, so they win.
+        if (Theme.Manga && _skin is null)
+        {
+            _skin = new ResourceDictionary { Source = new Uri("/nekodrop;component/SkinManga.xaml", UriKind.Relative) };
+            Resources.MergedDictionaries.Add(_skin);
+        }
+        else if (!Theme.Manga && _skin is not null)
+        {
+            Resources.MergedDictionaries.Remove(_skin);
+            _skin = null;
+        }
     }
 
     SettingsWindow? _settings;

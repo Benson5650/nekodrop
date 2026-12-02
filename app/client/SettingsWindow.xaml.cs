@@ -149,7 +149,7 @@ public partial class SettingsWindow : Window
             Content = L.T("set.accent.system"),
             Tag = null,
             GroupName = "accent",
-            IsChecked = chosen != Theme.Colourful && Theme.Accents.All(a => a.Key != chosen),
+            IsChecked = chosen != Theme.Colourful && !Theme.IsManga(chosen) && Theme.Accents.All(a => a.Key != chosen),
             Margin = new Thickness(0, 0, 8, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -165,6 +165,19 @@ public partial class SettingsWindow : Window
                 Background = new SolidColorBrush(Theme.Dark ? a.Dark : a.Light),
                 ToolTip = a.Key,
                 IsChecked = a.Key == chosen,
+            });
+        }
+        // The manga themes: ink (black and white) and comic (several colours). They also change the controls' shapes.
+        foreach (var (key, name) in Theme.Mangas)
+        {
+            AccentPanel.Children.Add(new RadioButton
+            {
+                Style = (Style)FindResource("Swatch"),
+                Tag = key,
+                GroupName = "accent",
+                Background = Theme.Swatch(key),
+                ToolTip = name,
+                IsChecked = key == chosen,
             });
         }
     }

@@ -40,9 +40,9 @@
       <Setter Property="Foreground" Value="{DynamicResource Text3}"/>
       <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
       <Style.Triggers>
-        <DataTrigger Binding="{Binding State}" Value="asking"><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger>
-        <DataTrigger Binding="{Binding State}" Value="sending"><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger>
-        <DataTrigger Binding="{Binding State}" Value="finishing"><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="asking"><Setter Property="Foreground" Value="{DynamicResource Asking}"/></DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="sending"><Setter Property="Foreground" Value="{DynamicResource Sending}"/></DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="finishing"><Setter Property="Foreground" Value="{DynamicResource Sending}"/></DataTrigger>
         <DataTrigger Binding="{Binding State}" Value="sent"><Setter Property="Foreground" Value="{DynamicResource Success}"/></DataTrigger>
         <DataTrigger Binding="{Binding State}" Value="declined"><Setter Property="Foreground" Value="{DynamicResource Declined}"/></DataTrigger>
         <DataTrigger Binding="{Binding State}" Value="cancelled"><Setter Property="Foreground" Value="{DynamicResource Text3}"/></DataTrigger>
@@ -53,7 +53,7 @@
     <!-- The rings around a device's icon, one per state -->
     <Style x:Key="WaitRing" TargetType="Ellipse">
       <Setter Property="Visibility" Value="Collapsed"/>
-      <Setter Property="Stroke" Value="{DynamicResource Accent}"/>
+      <Setter Property="Stroke" Value="{DynamicResource Asking}"/>
       <Setter Property="StrokeThickness" Value="2.5"/>
       <Setter Property="StrokeDashArray" Value="2.4 2"/>
       <Setter Property="StrokeDashCap" Value="Round"/>
@@ -74,7 +74,7 @@
     </Style>
     <Style x:Key="SendRing" TargetType="local:ProgressRing">
       <Setter Property="Visibility" Value="Collapsed"/>
-      <Setter Property="Stroke" Value="{DynamicResource Accent}"/>
+      <Setter Property="Stroke" Value="{DynamicResource Sending}"/>
       <Setter Property="Track" Value="{DynamicResource Border}"/>
       <Setter Property="Thickness" Value="3"/>
       <Style.Triggers>
@@ -113,7 +113,7 @@
       <Setter Property="CornerRadius" Value="10"/>
       <Setter Property="Padding" Value="8,7"/>
       <Setter Property="Background" Value="{DynamicResource MicaSolid}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BubbleFrame}"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Effect"><Setter.Value><DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.16"/></Setter.Value></Setter>
     </Style>
@@ -144,7 +144,7 @@
           <StackPanel Margin="0,4">
             <Grid Width="50" Height="50" HorizontalAlignment="Center">
               <!-- A request: a soft accent halo that breathes -->
-              <Ellipse x:Name="AskGlow" Margin="-5" Fill="{DynamicResource AccentSubtle}" Visibility="Hidden" RenderTransformOrigin="0.5,0.5">
+              <Ellipse x:Name="AskGlow" Margin="-5" Fill="{DynamicResource AskingBg}" Visibility="Hidden" RenderTransformOrigin="0.5,0.5">
                 <Ellipse.RenderTransform><ScaleTransform x:Name="askBreath"/></Ellipse.RenderTransform>
               </Ellipse>
               <Ellipse x:Name="Glow" Margin="-6" Fill="{DynamicResource AccentSubtle}" Visibility="Hidden"/>
@@ -161,7 +161,7 @@
                     StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" StrokeDashArray="12 12" StrokeDashOffset="12"
                     Visibility="Collapsed" IsHitTestVisible="False"/>
               <!-- A ring that leaves the icon once: blue when the files set off, green when they arrive -->
-              <Ellipse x:Name="wave" StrokeThickness="2" Opacity="0" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5" Stroke="{DynamicResource Accent}">
+              <Ellipse x:Name="wave" StrokeThickness="2" Opacity="0" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5" Stroke="{DynamicResource Sending}">
                 <Ellipse.RenderTransform><ScaleTransform x:Name="waveScale"/></Ellipse.RenderTransform>
               </Ellipse>
             </Grid>
@@ -176,9 +176,9 @@
         <Canvas x:Name="bubbleHost" Visibility="Collapsed" Panel.ZIndex="5">
           <Grid x:Name="bubble" Canvas.Left="-14" Canvas.Top="98" RenderTransformOrigin="0.5,0">
             <Grid.RenderTransform><ScaleTransform x:Name="bubbleScale"/></Grid.RenderTransform>
-            <Path x:Name="notchUp" Data="M0,6 L6,0 L12,6" Fill="{DynamicResource MicaSolid}" Stroke="{DynamicResource Accent}" StrokeThickness="1"
+            <Path x:Name="notchUp" Data="M0,6 L6,0 L12,6" Fill="{DynamicResource MicaSolid}" Stroke="{DynamicResource BubbleFrame}" StrokeThickness="1"
                   HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,-5,0,0" Panel.ZIndex="1"/>
-            <Path x:Name="notchDown" Data="M0,0 L6,6 L12,0" Fill="{DynamicResource MicaSolid}" Stroke="{DynamicResource Accent}" StrokeThickness="1"
+            <Path x:Name="notchDown" Data="M0,0 L6,6 L12,0" Fill="{DynamicResource MicaSolid}" Stroke="{DynamicResource BubbleFrame}" StrokeThickness="1"
                   HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,-5" Panel.ZIndex="1" Visibility="Collapsed"/>
             <Border Style="{StaticResource AskBubble}" DataContext="{Binding Ask}">
               <Grid>
@@ -230,6 +230,7 @@
         </Trigger>
         <!-- Off they go: a blue ring leaves the icon once -->
         <DataTrigger Binding="{Binding State}" Value="sending">
+          <Setter TargetName="Disc" Property="Fill" Value="{DynamicResource SendDisc}"/>
           <DataTrigger.EnterActions>
             <BeginStoryboard>
               <Storyboard>
@@ -310,6 +311,7 @@
           <Setter TargetName="bubbleHost" Property="Visibility" Value="Visible"/>
           <Setter TargetName="AskGlow" Property="Visibility" Value="Visible"/>
           <Setter TargetName="status" Property="Visibility" Value="Hidden"/>
+          <Setter TargetName="Disc" Property="Fill" Value="{DynamicResource AskDisc}"/>
           <MultiDataTrigger.EnterActions>
             <BeginStoryboard>
               <Storyboard>
@@ -341,7 +343,7 @@
           <Setter TargetName="AskGlow" Property="Visibility" Value="Hidden"/>
           <Setter TargetName="status" Property="Visibility" Value="Visible"/>
           <Setter TargetName="status" Property="Text" Value="{Binding Ask.Status}"/>
-          <Setter TargetName="status" Property="Foreground" Value="{DynamicResource Accent}"/>
+          <Setter TargetName="status" Property="Foreground" Value="{DynamicResource Sending}"/>
         </DataTrigger>
         <!-- Armed cancel (1st click during transfer): red X + prompt; 2nd click cancels, outside/Esc/3s disarms -->
         <DataTrigger Binding="{Binding ConfirmCancel}" Value="True">
@@ -371,12 +373,12 @@
               <Button Style="{StaticResource WinPrimary}" Content="{local:T accept}" Tag="{Binding Id}" Click="Accept_Click" Padding="12,6"/>
               <Button Style="{StaticResource WinButton}" Content="{local:T decline}" Tag="{Binding Id}" Click="Decline_Click" Padding="12,6" Margin="6,0,0,0"/>
             </StackPanel>
-            <TextBlock x:Name="waiting" Text="{local:T dev.waiting}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Visibility="Collapsed"/>
+            <TextBlock x:Name="waiting" Text="{local:T dev.waiting}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Asking}" Visibility="Collapsed"/>
             <Border x:Name="bar" Width="96" Height="6" CornerRadius="3" Background="{DynamicResource Border}" Visibility="Collapsed" ClipToBounds="True">
-              <local:Bar Progress="{Binding Progress}" Fill="{DynamicResource Accent}"/>
+              <local:Bar Progress="{Binding Progress}" Fill="{DynamicResource Sending}"/>
             </Border>
             <Border x:Name="inbar" Width="96" Height="6" CornerRadius="3" Background="{DynamicResource Border}" Visibility="Collapsed" ClipToBounds="True">
-              <local:Bar Progress="{Binding Ask.Progress}" Fill="{DynamicResource Accent}"/>
+              <local:Bar Progress="{Binding Ask.Progress}" Fill="{DynamicResource Sending}"/>
             </Border>
             <StackPanel x:Name="done" Orientation="Horizontal" Visibility="Collapsed">
               <TextBlock FontFamily="{DynamicResource IconFont}" Text="&#xE73E;" FontSize="12" Foreground="{DynamicResource Success}" VerticalAlignment="Center" Margin="0,1,4,0"/>
@@ -416,13 +418,13 @@
         </DataTrigger>
         <DataTrigger Binding="{Binding Ask, Converter={x:Static local:IsSet.Instance}}" Value="True">
           <Setter TargetName="send" Property="Visibility" Value="Collapsed"/><Setter TargetName="answer" Property="Visibility" Value="Visible"/>
-          <Setter TargetName="row" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-          <Setter TargetName="row" Property="Background" Value="{DynamicResource AccentSubtle}"/>
+          <Setter TargetName="row" Property="BorderBrush" Value="{DynamicResource BubbleFrame}"/>
+          <Setter TargetName="row" Property="Background" Value="{DynamicResource AskingBg}"/>
         </DataTrigger>
         <DataTrigger Binding="{Binding Ask.Receiving}" Value="True">
           <Setter TargetName="answer" Property="Visibility" Value="Collapsed"/><Setter TargetName="inbar" Property="Visibility" Value="Visible"/>
           <Setter TargetName="listStatus" Property="Text" Value="{Binding Ask.Status}"/>
-          <Setter TargetName="listStatus" Property="Foreground" Value="{DynamicResource Accent}"/>
+          <Setter TargetName="listStatus" Property="Foreground" Value="{DynamicResource Sending}"/>
           <Setter TargetName="row" Property="Cursor" Value="Hand"/>
         </DataTrigger>
         <DataTrigger Binding="{Binding ConfirmCancel}" Value="True">
@@ -443,7 +445,12 @@
   <DockPanel>
     <!-- Header: section title and the radar / list switch -->
     <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
-      <TextBlock x:Name="Heading" Text="{local:T main.nearby}" Style="{StaticResource H14}" VerticalAlignment="Center"/>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <!-- Manga themes: a small colour bar before the heading -->
+        <Border Width="5" Height="14" CornerRadius="1.5" Margin="0,1,7,0" Background="{DynamicResource Accent}" BorderBrush="{DynamicResource Frame}"
+                BorderThickness="1" VerticalAlignment="Center" Visibility="{DynamicResource SkinOnly}"/>
+        <TextBlock x:Name="Heading" Text="{local:T main.nearby}" Style="{StaticResource H14}" VerticalAlignment="Center"/>
+      </StackPanel>
       <Border Style="{StaticResource SegmentBox}" HorizontalAlignment="Right">
         <StackPanel Orientation="Horizontal">
           <RadioButton x:Name="RadarChoice" Style="{StaticResource Segment}" Content="{local:T view.radar}" Tag="&#xEB44;"
@@ -455,11 +462,22 @@
     </Grid>
 
     <!-- The stage -->
-    <Border x:Name="Stage" Background="{DynamicResource RadarBg}" BorderBrush="{DynamicResource Border}" BorderThickness="1"
+    <Border x:Name="Stage" Background="{DynamicResource RadarBg}" BorderBrush="{DynamicResource Frame}" BorderThickness="1"
             CornerRadius="12" ClipToBounds="True">
       <Grid>
         <!-- Radar -->
         <Grid x:Name="RadarLayer" SizeChanged="RadarLayer_SizeChanged">
+          <!-- Manga themes: fine halftone dots in two corners -->
+          <Rectangle Fill="{DynamicResource Halftone}" Visibility="{DynamicResource SkinOnly}" IsHitTestVisible="False">
+            <Rectangle.OpacityMask>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#FF000000" Offset="0"/>
+                <GradientStop Color="#00000000" Offset="0.32"/>
+                <GradientStop Color="#00000000" Offset="0.70"/>
+                <GradientStop Color="#FF000000" Offset="1"/>
+              </LinearGradientBrush>
+            </Rectangle.OpacityMask>
+          </Rectangle>
           <Canvas x:Name="Rings" IsHitTestVisible="False"/>
           <ItemsControl x:Name="RadarItems" ItemTemplate="{StaticResource RadarNode}" Focusable="False">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><local:RadarPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
