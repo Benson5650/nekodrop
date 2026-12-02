@@ -6,6 +6,16 @@
 
 ---
 
+## Unreleased / 未发布
+
+### 中文
+
+- **新增 Meteor Lake（`8086:7E40`）上的 Intel AX211 支持（实验性）**（[#194](https://github.com/zheznanohana/nekodrop/issues/194)）：Ma MAC 配 GF 射频，用 linux-firmware 的 `iwlwifi-ma-b0-gf-a0-89` 固件和 PNVM；传输层沿用 AX210 家族，命令走 Bz 已有的 MLD 路径。已在真机上双向实测（同时连 Wi-Fi 模式）。已知限制：iPhone 连着非 149 信道的家庭 Wi-Fi（如 161）时，电脑 → iPhone 只有约 0.3 MB/s（iPhone 接收时只把 2/16 的时隙留在 149）；断开 iPhone 的 Wi-Fi 后约 4.3 MB/s。
+
+### English
+
+- **Intel AX211 on Meteor Lake (`8086:7E40`), experimental** ([#194](https://github.com/zheznanohana/nekodrop/issues/194)): the Ma MAC with the GF radio, on linux-firmware `iwlwifi-ma-b0-gf-a0-89` and its PNVM. It keeps the AX210-family transport and uses the MLD command path from Bz. Tested on a real card in both directions (Concurrent mode). Known limit: when the iPhone is on a home Wi-Fi channel other than 149 (e.g. 161), PC → iPhone runs at about 0.3 MB/s, because the receiving iPhone keeps only 2 of 16 slots on 149; with the iPhone's Wi-Fi off it reaches about 4.3 MB/s.
+
 ## v2.5.9 (Preview / 预览版)
 
 ### 中文

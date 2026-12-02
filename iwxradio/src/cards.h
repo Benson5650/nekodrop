@@ -16,6 +16,7 @@ struct CardInfo {
   std::string pnvm;       /* iwlwifi-*.pnvm, AX210 family with a GF radio; else empty */
   bool ax210 = false;     /* AX210 family: gen3 context info, PNVM, gen3 TX/RX formats */
   bool bz = false;        /* Bz family (BE200): BZ CSR bits, 4B RX completion, 8 KiB BC table, MLD API */
+  bool ma = false;        /* Ma MAC (Meteor Lake CNVi): AX210 transport, MLD command API (experimental) */
   bool integrated = true; /* CNVi (MAC in the chipset) or discrete */
   uint32_t xtal_latency = 0;
   uint32_t ltr_delay = 0; /* IWX_SOC_FLAGS_LTR_APPLY_DELAY_* */
@@ -47,7 +48,7 @@ constexpr bool is_ax201_sof_hr2(uint16_t device, uint32_t subsystem_id, uint32_t
 /* The PCI device IDs nekodrop binds to (the register proxy's INF lists the same). */
 constexpr uint16_t kDeviceIds[] = {0x02F0, 0x06F0, 0x34F0, 0x3DF0, 0x4DF0, 0x43F0, 0xA0F0, 0x2723,
                                    0x2725, 0x7A70, 0x7AF0, 0x51F0, 0x51F1, 0x54F0, 0x7F70, 0x7740,
-                                   0xA840};
+                                   0xA840, 0x7E40};
 
 /* --family <name>: a representative device ID of each family, for a card
  * the user matched to a model by hand (Settings, "Wi-Fi card"). The keys are
@@ -91,7 +92,9 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
     c.xtal_latency = 12000; c.ltr_delay = kLtr2500; c.low_latency_xtal = true; break;
   case 0x2720: c.why = "Intel QnJ (8086:2720): its firmware (QuQnj, API 48) is not shipped upstream"; return c;
   case 0x2726: c.why = "Intel SnJ (8086:2726): its firmware (SoSnj, API 63) is not shipped upstream"; return c;
-  case 0x2729: case 0x7E40: c.why = "Intel Ma (Meteor Lake CNVi): its firmware (ma, API 63) is not shipped upstream"; return c;
+  case 0x7E40: /* iwl_ma_trans_cfg: Ma CNVi on Meteor Lake (experimental; no xtal/LTR settings) */
+    c.ax210 = true; c.ma = true; break;
+  case 0x2729: c.why = "Intel Ma (8086:2729): not supported yet"; return c;
   default: c.why = "not an Intel Wi-Fi 6/6E card nekodrop knows"; return c;
   }
 
@@ -117,7 +120,7 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
       c.why = "unknown radio type " + std::to_string(rf) + " on a Qu MAC"; return c;
     }
   } else if (mac == 0x37 || mac == 0x43) { /* So, SoF */
-    if (!c.ax210 || c.bz) { c.why = "an So MAC on a non-AX210 device ID"; return c; }
+    if (!c.ax210 || c.bz || c.ma) { c.why = "an So MAC on a non-So device ID"; return c; }
     if (gf && rf_cdb(rf_id)) {
       c.firmware = "iwlwifi-so-a0-gf4-a0-68.ucode"; c.pnvm = "iwlwifi-so-a0-gf4-a0.pnvm";
       c.name = "Intel(R) Wi-Fi 6E AX411 160MHz";
@@ -134,6 +137,14 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
       c.name = "Intel(R) Wireless-AC 9560 (So)";
     } else {
       c.why = "unknown radio type " + std::to_string(rf) + " on an So MAC"; return c;
+    }
+  } else if (c.ma) { /* Ma MAC (0x44): firmware with the MLD command API */
+    if (mac != 0x44) { c.why = "a non-Ma MAC (" + std::to_string(mac) + ") on a Ma device ID"; return c; }
+    if (gf && !rf_cdb(rf_id)) {
+      c.firmware = "iwlwifi-ma-b0-gf-a0-89.ucode"; c.pnvm = "iwlwifi-ma-b0-gf-a0.pnvm";
+      c.name = "Intel(R) Wi-Fi 6E AX211 160MHz (Ma)";
+    } else {
+      c.why = "unsupported radio type " + std::to_string(rf) + " on a Ma MAC"; return c;
     }
   } else if (mac == 0x42 && device == 0x2725) { /* Ty: the discrete AX210 */
     c.firmware = "iwlwifi-ty-a0-gf-a0-68.ucode"; c.pnvm = "iwlwifi-ty-a0-gf-a0.pnvm";

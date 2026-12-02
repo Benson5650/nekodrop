@@ -32,7 +32,8 @@ nekodrop 通过模块化底层驱动后端（`CardCatalog` + `radio_backend.h`�
 | **MediaTek MT7922 / AMD RZ616** | `14C3:0616` `14C3:7922` | linux-firmware `WIFI_RAM_CODE_MT7922_1`（`mtkradio`，同时连 Wi-Fi（仅 5 GHz，实验性）与按需接管） | 🧪 实验性，已内置；双向 AirDrop 已实测（[#40](../../../pull/40)，[docs/MT7922.md](MT7922.md)）；`v2.2.8`–`v2.2.9` 已补齐 HE80 2SS LWTBL、扫描 `FIF_BIT_CLR`、固件 RA 与 RX A-MSDU 修复（[#65](../../../pull/65)、[#66](../../../issues/66)） |
 | **MediaTek MT7921 / AMD RZ608** | `14C3:7961` `14C3:0608` | linux-firmware `WIFI_RAM_CODE_MT7961_1`（`mtkradio`，同时连 Wi-Fi（仅 5 GHz，实验性）与按需接管） | ⚠️ 实验性，已内置；按需与同时连 Wi-Fi 均尚未在真机上测试 |
 | **Intel Wi-Fi 6 AX203**（Arrow Lake，CNVi） | `8086:7740` | linux-firmware `bz-b0-hr-b0-100` + PNVM（`iwx` 的 Bz/MLD 路径，同时连 Wi-Fi / 按需） | ✅ 已在真机实测：Mac ↔ PC 双向 AirDrop，Mac 能看到本机 |
-| Intel SnJ `2726`、QnJ `2720`、Meteor Lake `7E40`/`2729` | `8086:` | 上游没有固件 | ❌ |
+| Meteor Lake 上的 Intel Wi-Fi 6E AX211（Ma，CNVi） | `8086:7E40` | linux-firmware `ma-b0-gf-a0-89` + PNVM（`iwx` 的 AX210 传输 + MLD 路径，同时连 Wi-Fi / 按需） | 🧪 实验性，已内置；在一台真机上双向 AirDrop 可用 |
+| Intel SnJ `2726`、QnJ `2720`、Ma `2729` | `8086:` | 上游没有固件 | ❌ |
 | **Intel Wi-Fi 7 BE200**（独立网卡） | `8086:272B` | linux-firmware `gl-c0-fm-c0-100`（`iwx` 的 Bz/MLD 路径，目前只能按需） | 🧪 实验性，已内置；`v2.2.9` 已加固 4096 字节页对齐与双 LMAC 诊断，欢迎实测反馈（[#53](../../../issues/53)、[docs/BE200.md](BE200.md)） |
 | **Intel Wi-Fi 7 BE201**（CNVi） | `8086:A840` | linux-firmware `bz-b0-fm-c0-100`（`iwx` 的 Bz/MLD 路径，同时联网（实验性）与按需） | 🧪 实验性，已内置；在一台真机上双向 AirDrop 可用；同时联网时 iPhone 给电脑传大文件会卡住，传大文件请用按需模式；Wi-Fi 重连需要重启固件，会中断约 13–25 秒（[docs/BE200.md](BE200.md)） |
 | Intel BE211（Wi-Fi 7，CNVi，WH 射频） | `8086:` `A840` | 固件不同，未移植 | ❌ |

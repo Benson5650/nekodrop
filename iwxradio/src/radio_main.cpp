@@ -658,6 +658,12 @@ int main(int argc, char **argv) {
      * transfers) are measured on AX203 only; BE200 keeps its old behavior. */
     bool ax203 = false;
     if constexpr (std::is_same_v<Dev, IwxDevice>) ax203 = dev.ax203_card();
+    bool ma = false;
+    if constexpr (std::is_same_v<Dev, IwxDevice>) ma = dev.ma_card();
+    /* Ma keeps Block Ack: declined, the iPhone sent no data frame at all
+     * (hardware, 7E40, 2026-12-01). */
+    const bool decline_ba = opt.no_block_ack || (bz_card && !ma && !opt.bz_block_ack);
+    unsigned ma_ba_logged = 0; /* Ma (experimental): the first ADDBA/DELBA frames, in full */
     struct PeerHeard {
       uint8_t addr[6] = {};
       uint64_t us = 0;
@@ -883,6 +889,17 @@ int main(int argc, char **argv) {
         bool sender = false;
         uint8_t tid = 0;
         awdl::AddbaAnswer ans;
+        if (ma && ma_ba_logged < 30 && f.len >= 26 && f.data[0] == 0xd0 && f.data[24] == 3) {
+          ma_ba_logged++;
+          char b[160];
+          std::snprintf(b, sizeof(b),
+                        "Ma: Block Ack action %u from %02x:%02x:%02x:%02x:%02x:%02x, fc %02x%02x, seq %u, "
+                        "token %u, %u bytes",
+                        f.data[25], f.data[10], f.data[11], f.data[12], f.data[13], f.data[14], f.data[15],
+                        f.data[0], f.data[1], unsigned(f.data[22] | f.data[23] << 8) >> 4,
+                        f.len > 26 ? f.data[26] : 0u, unsigned(f.len));
+          log_line(b);
+        }
         if (awdl::parse_addba_request(f.data, f.len, dev_address, &req)) {
           if (addba_pending.size() < 16) addba_pending.push_back(req);
         } else if (awdl::parse_delba(f.data, f.len, dev_address, &sender, &tid)) {
@@ -1189,7 +1206,7 @@ int main(int argc, char **argv) {
       log_line(!opt.sta_yield        ? "station pause for AWDL transfers: off"
                : opt.sta_yield_hold ? "station pause for AWDL transfers: on, held until AWDL is idle for 30 s"
                                     : "station pause for AWDL transfers: on");
-    if (opt.no_block_ack || (bz_card && !opt.bz_block_ack))
+    if (decline_ba)
       log_line("Block Ack: peers' receive sessions declined (status 37); they send unaggregated");
     if constexpr (caps.supports_aggregate) agg.on = opt.aggregate && dev.agg_available();
     if (opt.aggregate) log_line(agg.on ? "A-MPDU sending: on" : "A-MPDU sending: not available on this path");
@@ -1421,11 +1438,21 @@ int main(int argc, char **argv) {
            * (hardware, AX203, 2026-11-26). */
           /* All Bz cards (#153): BE200 uploads crawled at 5.8 KB/s with the firmware's
            * receive sessions, as AX203's did (#95); declined, the peer sends unaggregated. */
-          const bool decline = opt.no_block_ack || (bz_card && !opt.bz_block_ack);
+          const bool decline = decline_ba;
           if (!decline && !dev.add_rx_ba(r.peer, r.tid, r.ssn, r.window, r.token)) continue;
           uint8_t answer[awdl::kAddbaResponseLength];
           awdl::build_addba_response(answer, r, dev_address, ++mgmt_seq, opt.he80,
                                      decline ? awdl::kAddbaDeclined : 0);
+          if (ma && ma_ba_logged < 30) {
+            ma_ba_logged++;
+            std::string hexs;
+            for (size_t i = 0; i < sizeof(answer); i++) {
+              char h[4];
+              std::snprintf(h, sizeof(h), " %02x", answer[i]);
+              hexs += h;
+            }
+            log_line(std::string("Ma: ADDBA answer") + (may_send() ? "" : " (not sent)") + ":" + hexs);
+          }
           if (may_send()) {
             uq.push_front({std::vector<uint8_t>(answer, answer + sizeof(answer)), TxRate{}, false});
             if (decline) ba_declined++;

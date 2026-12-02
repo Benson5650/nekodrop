@@ -25,7 +25,7 @@ $ErrorActionPreference = 'Continue'
 # Self-contained (never reads %ProgramFiles%\nekodrop). Keep $SupportedIntelIds
 # in step with iwxradio/src/cards.h, app/service/CardCatalog.cs,
 # driver/regproxy/winawdl_regproxy.inf, installer/report.ps1 and install.ps1.
-$SupportedIntelIds = @('43F0', 'A0F0', '02F0', '06F0', '34F0', '3DF0', '4DF0', '2723', '2725', '7A70', '7AF0', '51F0', '51F1', '54F0', '7F70', '7740', 'A840')
+$SupportedIntelIds = @('43F0', 'A0F0', '02F0', '06F0', '34F0', '3DF0', '4DF0', '2723', '2725', '7A70', '7AF0', '51F0', '51F1', '54F0', '7F70', '7740', 'A840', '7E40')
 $KnownCatalogIds = @($SupportedIntelIds | ForEach-Object { "8086:$_" }) + @('8086:272B', '10EC:C852', '10EC:8922', '14C3:7902', '14C3:7961', '14C3:0608', '14C3:7922', '14C3:0616', '14C3:7925', '14C3:0717')
 $ProxyInfNames = @('winawdl_regproxy.inf', 'nekodrop-wlan.inf')
 $ProxyServices = @('WUDFRd', 'nekodrop-wlan')
@@ -305,7 +305,7 @@ if ($SelfTest) {
   }
 
   # 1. Supported Intel IDs and strict 4-hex boundary check.
-  if ($SupportedIntelIds.Count -ne 17) { $fail += "expected 17 Intel IDs, got $($SupportedIntelIds.Count)" }
+  if ($SupportedIntelIds.Count -ne 18) { $fail += "expected 18 Intel IDs, got $($SupportedIntelIds.Count)" }
   if ($KnownCatalogIds -notcontains '8086:A840') { $fail += '8086:A840 missing from known catalog IDs' }
   foreach ($d in $SupportedIntelIds) {
     $id = "PCI\VEN_8086&DEV_$d&SUBSYS_00748086&REV_00\3&11583659&0&A3"

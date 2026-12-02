@@ -105,7 +105,7 @@ driver ("a wheel") is a one-step addition; the rest are driver ports.
 | Realtek RTL8852CE `10EC:C852` | done (winawdl + devourer) |
 | Realtek RTL8852BE `10EC:B852`/`B85B`, RTL8851BE `B851` | devourer has the 8852B HAL (USB); its PCIe power sequence and single-BDRAM table are not ported, and devourer refuses it on PCIe |
 | Realtek USB adapters (RTL8812AU/8821AU/8812BU/8812CU/8852BU/8852CU…) | devourer drives them over libusb; winawdl's radio only opens PCIe, and they need a WinUSB driver |
-| Intel Meteor Lake `7E40`/`2729`, SnJ `2726` | `cards.h` knows them; needs the `ma`/`SnJ` firmware and API 72–83 command versions |
+| Intel Ma `2729`, SnJ `2726` | `cards.h` knows them; needs the `SnJ` firmware and API 72–83 command versions (`7E40` with the GF radio runs experimentally on `ma-b0-gf-a0-89`) |
 | MediaTek MT7921/MT7922 `14C3:7961`/`0608`/`7922`/`0616` | no Windows user-mode driver yet: a port of Linux mt76 |
 | Intel BE200 / BE201 | done, experimental: the MLD command set (API 86+) is implemented ([BE200.md](BE200.md)) |
 | Atheros AR9xxx (ath9k) | no firmware at all (the driver does everything), fully open: Linux `ath9k`, OpenBSD `athn`; old 802.11n cards |
