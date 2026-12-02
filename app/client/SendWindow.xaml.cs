@@ -44,8 +44,13 @@ public partial class SendWindow : Window
         CountText.Text = files.Count.ToString();
         ClearButton.Visibility = files.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (files.Count == 0) { SummaryText.Text = L.T("pick.files"); SummaryText.ToolTip = null; return; }
-        var first = Path.GetFileName(files[0].TrimEnd('\\'));
+        var first = SendRules.Name(files[0]);
         SummaryText.Text = files.Count == 1 ? first : L.F("send.summary", first, files.Count, files.Count - 1);
+        if (files.All(SendRules.IsSendableUrl))
+        {
+            SummaryText.ToolTip = files.Count == 1 ? files[0] : string.Join("\n", files);
+            return;
+        }
         long bytes = 0;
         foreach (var f in files)
         {

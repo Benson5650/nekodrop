@@ -588,6 +588,16 @@ public sealed class QuickShareEngine : IBridgeEngine
             Event?.Invoke(new() { ["event"] = "send", ["id"] = id, ["state"] = "failed", ["reason"] = "Quick Share" });
     }
 
+    public void SendUrls(string id, string peer, IEnumerable<string> urls)
+    {
+        bool ok;
+        lock (_gate)
+            ok = Write(new() { ["do"] = "send", ["id"] = id, ["peer"] = peer,
+                               ["urls"] = new JsonArray(urls.Select(u => (JsonNode?)JsonValue.Create(u)).ToArray()) });
+        if (!ok)
+            Event?.Invoke(new() { ["event"] = "send", ["id"] = id, ["state"] = "failed", ["reason"] = "Quick Share" });
+    }
+
     void StopWorker(string reason, bool disposeBluetooth = false)
     {
         Process? worker;

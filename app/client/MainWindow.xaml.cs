@@ -430,7 +430,7 @@ public sealed class FileName : System.Windows.Data.IValueConverter
 {
     public static readonly FileName Instance = new();
     public object? Convert(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) =>
-        value is string s ? Path.GetFileName(s.TrimEnd('\\')) : "";
+        value is string s ? SendRules.Name(s) : "";
     public object? ConvertBack(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) =>
         throw new NotSupportedException();
 }

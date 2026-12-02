@@ -2175,3 +2175,141 @@ _hook('engine.py', [
         '                            address=peer.address)' + NL,
     ),
 ], 'peer=accepted.address', 'sender address on transfer events')
+
+
+# Native AirDrop URL sending: send http(s) URLs in POST /Ask with
+# TransferType={'links': {}} and Items=[...], completing on HTTP 200 with no
+# POST /Upload (matching Apple AirDrop Safari/browser share behavior).
+_hook('sender.py', [
+    (
+        'def outgoing(paths):' + NL,
+        'def outgoing_urls(urls):' + NL +
+        '    """Validate http(s) URLs to send natively via AirDrop /Ask Items."""' + NL +
+        '    cleaned = [str(u).strip() for u in urls if str(u).strip()]' + NL +
+        '    if not cleaned:' + NL +
+        "        raise Unsendable('not_a_link', 'no URL to send')" + NL +
+        '    for url in cleaned:' + NL +
+        '        if not transfer.is_web_link(url):' + NL +
+        "            raise Unsendable('not_a_link', f'{url} is not a web URL')" + NL +
+        '    return cleaned' + NL +
+        NL +
+        NL +
+        'def link_ask_body(sender_name, urls, transfer_id):' + NL +
+        '    """The /Ask plist for native web links (no /Upload follows)."""' + NL +
+        '    return {' + NL +
+        "        'TransferID': {'id': transfer_id}," + NL +
+        "        'TransferType': {'links': {}}," + NL +
+        "        'SenderID': secrets.token_hex(6)," + NL +
+        "        'BundleID': 'com.apple.mobilesafari'," + NL +
+        "        'SenderComputerName': sender_name," + NL +
+        "        'SenderModelName': DEFAULT_MODEL," + NL +
+        '        **nekodrop_identity.sender_extra(),' + NL +
+        "        'Items': list(urls)," + NL +
+        "        'Files': []," + NL +
+        "        'ConvertMediaFormats': False," + NL +
+        '    }' + NL +
+        NL +
+        NL +
+        'def outgoing(paths):' + NL,
+    ),
+    (
+        'def send(address, port, scope, context, sender_name, files):' + NL,
+        'def deliver_urls(address, port, scope, context, sender_name, urls, watch=None):' + NL +
+        '    """Ask the receiver to accept native web link(s); AirDrop completes on' + NL +
+        '    /Ask HTTP 200 with no /Upload. Returns SENT or DECLINED."""' + NL +
+        '    watch = watch or Watch()' + NL +
+        '    connection = Connection(address, port, scope, context, ASK_SECONDS)' + NL +
+        '    try:' + NL +
+        '        transfer_id = str(uuid.uuid4()).upper()' + NL +
+        '        connection.connect()' + NL +
+        '        watch.connected(connection)' + NL +
+        "        status, answer = post_plist(connection, '/Ask'," + NL +
+        '                                    link_ask_body(sender_name, urls, transfer_id))' + NL +
+        "        logging.debug('answer to the link ask: status %d, %s', status, outline(answer))" + NL +
+        '        if status != 200:' + NL +
+        "            logging.warning('link declined (status %d)', status)" + NL +
+        '            return DECLINED' + NL +
+        "        logging.info('link accepted (%d url(s))', len(urls))" + NL +
+        '        watch.accepted(0)' + NL +
+        '        return SENT' + NL +
+        '    finally:' + NL +
+        '        connection.close()' + NL +
+        NL +
+        NL +
+        'def send(address, port, scope, context, sender_name, files):' + NL,
+    ),
+], 'def deliver_urls(', 'native AirDrop URL sending')
+
+_hook('engine.py', [
+    (
+        '    def start(self, key, peer_key, paths, scope):' + NL,
+        '    def start(self, key, peer_key, paths, scope, urls=None):' + NL,
+    ),
+    (
+        '        try:' + NL +
+        '            files = sender.outgoing(paths)' + NL +
+        '        except sender.Unsendable as error:' + NL +
+        '            failed(error.kind, str(error))' + NL +
+        '            return' + NL +
+        '        except OSError as error:' + NL +
+        "            failed('unreadable', str(error))" + NL +
+        '            return' + NL +
+        '        watch = SendWatch(self.events, key, sender.archive_bytes(files))' + NL,
+        '        try:' + NL +
+        '            valid_urls = sender.outgoing_urls(urls) if urls else None' + NL +
+        '            files = [] if valid_urls else sender.outgoing(paths)' + NL +
+        '        except sender.Unsendable as error:' + NL +
+        '            failed(error.kind, str(error))' + NL +
+        '            return' + NL +
+        '        except OSError as error:' + NL +
+        "            failed('unreadable', str(error))" + NL +
+        '            return' + NL +
+        '        watch = SendWatch(self.events, key, 0 if valid_urls else sender.archive_bytes(files))' + NL,
+    ),
+    (
+        '        threading.Thread(target=self._run, args=(watch, peer, files, scope),' + NL,
+        '        threading.Thread(target=self._run, args=(watch, peer, files, scope, valid_urls),' + NL,
+    ),
+    (
+        '    def _run(self, watch, peer, files, scope):' + NL,
+        '    def _run(self, watch, peer, files, scope, urls=None):' + NL,
+    ),
+    (
+        '            while True:' + NL +
+        '                try:' + NL +
+        '                    outcome = sender.deliver(peer.address, peer.port, scope, self.context,' + NL +
+        '                                             self.settings.name, files, watch)' + NL +
+        '                    break' + NL,
+        '            def deliver_once(target):' + NL +
+        '                if urls:' + NL +
+        '                    return sender.deliver_urls(target.address, target.port, scope, self.context,' + NL +
+        '                                               self.settings.name, urls, watch)' + NL +
+        '                return sender.deliver(target.address, target.port, scope, self.context,' + NL +
+        '                                      self.settings.name, files, watch)' + NL +
+        '            while True:' + NL +
+        '                try:' + NL +
+        '                    outcome = deliver_once(peer)' + NL +
+        '                    break' + NL,
+    ),
+    (
+        "                    logging.info('receiver came back on port %d; sending again', fresh.port)" + NL +
+        '                    peer = fresh' + NL +
+        '                    outcome = sender.deliver(peer.address, peer.port, scope, self.context,' + NL +
+        '                                             self.settings.name, files, watch)' + NL +
+        '                    break' + NL,
+        "                    logging.info('receiver came back on port %d; sending again', fresh.port)" + NL +
+        '                    peer = fresh' + NL +
+        '                    outcome = deliver_once(peer)' + NL +
+        '                    break' + NL,
+    ),
+    (
+        "        elif do == 'send':" + NL +
+        "            self.sending.start(str(command.get('id')), command.get('peer')," + NL +
+        "                               [str(path) for path in command.get('files') or []], self.scope)" + NL,
+        "        elif do == 'send':" + NL +
+        "            urls = [str(u) for u in command.get('urls') or []]" + NL +
+        "            self.sending.start(str(command.get('id')), command.get('peer')," + NL +
+        "                               [str(path) for path in command.get('files') or []]," + NL +
+        '                               self.scope, urls=urls or None)' + NL,
+    ),
+], 'sender.deliver_urls(', 'native AirDrop URL sending')

@@ -24,18 +24,31 @@ sealed record SendProblem(SendProblemKind Kind, string Name, string Title, strin
 /// </summary>
 static class SendRules
 {
-    /// <summary>The first reason the selected paths cannot be sent, or null when all are regular files.</summary>
+    /// <summary>Strict http(s) web URL without whitespace or control characters, safe for native AirDrop Items.</summary>
+    public static bool IsSendableUrl(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        foreach (var ch in value)
+            if (char.IsWhiteSpace(ch) || char.IsControl(ch)) return false;
+        return Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            && !string.IsNullOrEmpty(uri.Host);
+    }
+
+    /// <summary>The first reason the selected paths cannot be sent, or null when all are regular files or web URLs.</summary>
     public static SendProblem? Check(IEnumerable<string> paths)
     {
         var list = paths.ToList();
         if (list.Count == 0) return null;
+        var regular = new List<string>(list.Count);
         foreach (var path in list)
         {
+            if (IsSendableUrl(path)) continue;
             if (Directory.Exists(path)) return FolderProblem(path);
-            if (File.Exists(path)) continue;
+            if (File.Exists(path)) { regular.Add(path); continue; }
             return ProblemFor(path);
         }
-        return SameNameProblem(list);
+        return SameNameProblem(regular);
     }
 
     /// <summary>The engine's rejection, explained with the same wording as the preflight check.</summary>
@@ -57,6 +70,7 @@ static class SendRules
     public static string Name(string path)
     {
         if (string.IsNullOrEmpty(path)) return "";
+        if (IsSendableUrl(path)) return TransferHistory.ShortUrlLabel(path);
         try
         {
             var root = Path.GetPathRoot(path);
@@ -75,6 +89,7 @@ static class SendRules
     public static string FailureStatus(string reason, IEnumerable<string> paths) => reason switch
     {
         "not_a_file" => L.T("send.unsupportedType"),
+        "not_a_link" => L.T("send.unsupportedType"),
         "same_name" => L.T("send.sameNameShort"),
         "unreadable" => L.T("send.unreadableShort"),
         _ => L.F("send.genericFailure", reason),

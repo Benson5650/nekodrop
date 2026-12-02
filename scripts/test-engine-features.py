@@ -399,5 +399,83 @@ class PeerAddressTests(unittest.TestCase):
         self.assertEqual((peer_event['id'], peer_event['address']), (key, key))
 
 
+class SendNativeUrlTests(unittest.TestCase):
+    def test_outgoing_urls_validates_schemes(self):
+        self.assertEqual(
+            sender.outgoing_urls([' https://www.apple.com ', 'http://example.org/a?b=1']),
+            ['https://www.apple.com', 'http://example.org/a?b=1'],
+        )
+        for bad in ([], ['file:///C:/Windows/win.ini'], ['javascript:alert(1)'], ['https://example.com has space']):
+            with self.subTest(bad=bad):
+                with self.assertRaises(sender.Unsendable) as ctx:
+                    sender.outgoing_urls(bad)
+                self.assertEqual(ctx.exception.kind, 'not_a_link')
+
+    def test_link_ask_body_matches_apple_links_format(self):
+        body = sender.link_ask_body('TestPC', ['https://www.apple.com'], 'TID-1')
+        self.assertEqual(body['TransferID'], {'id': 'TID-1'})
+        self.assertEqual(body['TransferType'], {'links': {}})
+        self.assertEqual(body['BundleID'], 'com.apple.mobilesafari')
+        self.assertEqual(body['SenderComputerName'], 'TestPC')
+        self.assertEqual(body['Items'], ['https://www.apple.com'])
+        self.assertEqual(body['Files'], [])
+        self.assertFalse(body['ConvertMediaFormats'])
+
+    def test_deliver_urls_completes_on_ask_200_without_upload(self):
+        watch = mock.Mock()
+        fake_conn = mock.Mock()
+        with mock.patch.object(sender, 'Connection', return_value=fake_conn), \
+                mock.patch.object(sender, 'post_plist', return_value=(200, b'')) as post:
+            outcome = sender.deliver_urls('fe80::1', 8770, 1, None, 'TestPC', ['https://www.apple.com'], watch)
+        self.assertEqual(outcome, sender.SENT)
+        post.assert_called_once()
+        self.assertEqual(post.call_args.args[1], '/Ask')
+        self.assertEqual(post.call_args.args[2]['Items'], ['https://www.apple.com'])
+        self.assertEqual(post.call_args.args[2]['TransferType'], {'links': {}})
+        fake_conn.request.assert_not_called()
+        watch.accepted.assert_called_once_with(0)
+        fake_conn.close.assert_called_once()
+
+    def test_deliver_urls_returns_declined_on_non_200(self):
+        watch = mock.Mock()
+        fake_conn = mock.Mock()
+        with mock.patch.object(sender, 'Connection', return_value=fake_conn), \
+                mock.patch.object(sender, 'post_plist', return_value=(417, b'')):
+            outcome = sender.deliver_urls('fe80::1', 8770, 1, None, 'TestPC', ['https://www.apple.com'], watch)
+        self.assertEqual(outcome, sender.DECLINED)
+        watch.accepted.assert_not_called()
+        fake_conn.close.assert_called_once()
+
+    def test_sending_run_routes_urls_to_deliver_urls_with_retry(self):
+        peer = SimpleNamespace(address='fe80::1', port=8770, name='iPad')
+        events = mock.Mock()
+        settings = SimpleNamespace(name='TestPC')
+        looking = mock.Mock()
+        looking.peer.return_value = peer
+        looking.find.return_value = None
+        sending = engine.Sending(events, settings, looking, context=None)
+        watch = engine.SendWatch(events, 'u1', 0)
+        watch.peer_key = 'peer1'
+        sending._watches['u1'] = watch
+
+        calls = []
+
+        def fake_deliver_urls(addr, port, scope, ctx, name, urls, w):
+            calls.append(urls)
+            w.connected(SimpleNamespace(sock=None))
+            if len(calls) == 1:
+                raise http.client.RemoteDisconnected('closed before /Ask')
+            w.accepted(0)
+            return engine.sender.SENT
+
+        with mock.patch.object(engine.sender, 'deliver_urls', side_effect=fake_deliver_urls), \
+                mock.patch.object(engine.time, 'sleep'):
+            sending._run(watch, peer, [], 1, urls=['https://www.apple.com'])
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0], ['https://www.apple.com'])
+        events.say.assert_any_call('send', id='u1', state=engine.sender.SENT, total=0, done=0)
+
+
 if __name__ == '__main__':
     unittest.main()

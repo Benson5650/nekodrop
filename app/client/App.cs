@@ -1128,7 +1128,10 @@ public sealed class App : Application
             HandleUri(new Uri(args[0]));
             return;
         }
-        var files = args.SkipWhile(a => a != "--send").Skip(1).Where(a => File.Exists(a) || Directory.Exists(a)).ToList();
+        var files = args.SkipWhile(a => a != "--send").Skip(1)
+            .Select(a => a.Trim())
+            .Where(a => File.Exists(a) || Directory.Exists(a) || SendRules.IsSendableUrl(a))
+            .ToList();
         if (files.Count > 0)
         {
             // A new right-click send replaces what was queued, except that Explorer
@@ -1333,18 +1336,44 @@ public sealed class App : Application
 
     void SendFilesToDevice(Device d, List<string> files, (string FromName, List<string> TempPaths)? relayMeta = null)
     {
+        var allUrls = files.Count > 0 && files.All(SendRules.IsSendableUrl);
+        var sendNativeUrls = allUrls && (IsAirDropPeer(d.Id) || LocalSendEngine.IsPeer(d.Id) || QuickShareEngine.IsPeer(d.Id));
+        List<string> payload = files;
+        if (!sendNativeUrls && files.Any(SendRules.IsSendableUrl))
+        {
+            // Protocols without native URL support (or mixed file+URL batches) transfer regular files:
+            // materialize web URL(s) to UTF-8 .txt on demand.
+            var regular = files.Where(f => !SendRules.IsSendableUrl(f)).ToList();
+            var urls = files.Where(SendRules.IsSendableUrl).ToList();
+            regular.Add(Shell.WriteSharedUrls(urls));
+            payload = regular;
+        }
         var id = Guid.NewGuid().ToString("N")[..12];
-        _sendInfo[id] = (d.Id, d.Name, files);
+        _sendInfo[id] = (d.Id, d.Name, payload);
         if (relayMeta is { } meta) _relayOrigin[id] = meta;
         d.Busy = true;
         d.State = "asking";
         d.Status = L.T("send.asking");
         d.Progress = 0;
         Service.Touch();
-        if (MtaEngine.IsMtaPeer(d.Id)) Mta.SendFiles(id, d.Id, files);
-        else if (LocalSendEngine.IsPeer(d.Id)) LocalSend.SendFiles(id, d.Id, files);
-        else if (BridgeForPeer(d.Id) is { } bridge) bridge.SendFiles(id, d.Id, files);
-        else if (!Engine.SendFiles(id, d.Id, files))
+        if (MtaEngine.IsMtaPeer(d.Id)) Mta.SendFiles(id, d.Id, payload);
+        else if (LocalSendEngine.IsPeer(d.Id))
+        {
+            if (sendNativeUrls) LocalSend.SendUrls(id, d.Id, payload);
+            else LocalSend.SendFiles(id, d.Id, payload);
+        }
+        else if (QuickShareEngine.IsPeer(d.Id))
+        {
+            if (sendNativeUrls) QuickShare.SendUrls(id, d.Id, payload);
+            else QuickShare.SendFiles(id, d.Id, payload);
+        }
+        else if (BridgeForPeer(d.Id) is { } bridge) bridge.SendFiles(id, d.Id, payload);
+        else if (sendNativeUrls)
+        {
+            if (!Engine.SendUrls(id, d.Id, payload))
+                OnEngine(new() { ["event"] = "send", ["id"] = id, ["state"] = "failed", ["reason"] = "AirDrop engine unavailable" });
+        }
+        else if (!Engine.SendFiles(id, d.Id, payload))
             OnEngine(new() { ["event"] = "send", ["id"] = id, ["state"] = "failed", ["reason"] = "AirDrop engine unavailable" });
     }
 
@@ -1749,6 +1778,7 @@ public sealed class App : Application
                         }
                     }
                     if (state is "sent" or "done" or "cancelled" && _sendInfo.Count == 0 && _requests.Count == 0) Service.TransferDone();
+                    var sentUrls = info.Files.Count > 0 && info.Files.All(SendRules.IsSendableUrl);
                     var firstName = info.Files.Count > 0 ? SendRules.Name(info.Files[0]) : L.T("what.some");
                     var summary = info.Files.Count <= 1 ? firstName : L.F("send.summary", firstName, info.Files.Count, info.Files.Count - 1);
                     var failureDetail = state == "failed" ? SendRules.FailureDetail(reason, info.Files) : "";
@@ -1758,8 +1788,9 @@ public sealed class App : Application
                         Direction = "sent",
                         Peer = targetName,
                         Name = summary,
-                        Paths = [.. info.Files],
-                        Bytes = MediaHelper.SumBytes(info.Files),
+                        Paths = sentUrls ? [] : [.. info.Files],
+                        Url = sentUrls ? info.Files[0] : "",
+                        Bytes = sentUrls ? 0 : MediaHelper.SumBytes(info.Files),
                         Status = state is "sent" or "done" ? "done" : state,
                         Error = failureDetail,
                     });
