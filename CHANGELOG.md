@@ -6,19 +6,26 @@
 
 ---
 
-## Unreleased
+## v2.5.8 (Preview / 预览版)
 
 ### 中文
 
-- **Intel BE201 的「同时上网和传文件」现在能用了（实验性）**：以前 BE201 被固定在按需模式，选了「同时上网」也会悄悄降级，设置里的 Wi-Fi 面板因此不让连接。现在先让 nekodrop 自己的 Wi-Fi 关联，再创建 AWDL 监听端（监听端先于站点创建会让固件崩溃，见 [docs/BE200.md](docs/BE200.md)）。已知问题：同一个 radio 进程里的任何重连（第一次连接被路由器拒绝后的重试、断线重连、网关探测重连）都可能让固件崩溃，此时网卡会还给 Windows（一台真机上 6 次服务重启有 3 次这样）；连着 Wi-Fi 时 iPhone 给电脑传大文件会卡住（测试中一次都没传完），需要传大文件请用按需模式。BE200 仍是按需模式。
+- **Apple ID 登录可以自己设置 Client Info 和 User-Agent**（[#166](https://github.com/zheznanohana/nekodrop/issues/166)，参考 [SideStore#1793](https://github.com/SideStore/SideStore/issues/1793)）：Apple 有时会用 HTTP 503、401 或 -22410 拒绝某些客户端身份。设置 → Apple ID 新增「登录请求头（高级）」：可以自己填 X-MMe-Client-Info 和 User-Agent，留空就用默认值（Client Info 自动在几种身份之间切换）。SideStore 用户报告可用的较新 macOS 身份也加进了自动切换列表的最后。登录日志会写明用了哪些自定义值。
+- **按需模式归还网卡后，Wi-Fi 的静态 IP 变回了自动获取**（[#225](https://github.com/zheznanohana/nekodrop/issues/225)，感谢 @braless）：Windows 按网卡接口保存静态 IP，网卡还回去时接口可能换了新的，设置就丢了。现在接管前记下静态 IPv4（地址、掩码、网关、DNS），还回去后如果丢了就设回去。「同时上网」模式下，同样的静态设置也会用在 nekodrop 的虚拟网卡上。只处理 IPv4，尚未在真机上验证。
+
+- **Intel BE201 的「同时上网和传文件」现在能用了（实验性）**（[#241](https://github.com/zheznanohana/nekodrop/pull/241)，感谢 @Zhanyuanium）：以前 BE201 被固定在按需模式，选了「同时上网」也会悄悄降级，设置里的 Wi-Fi 面板因此不让连接。现在先让 nekodrop 自己的 Wi-Fi 关联，再创建 AWDL 监听端（监听端先于站点创建会让固件崩溃，见 [docs/BE200.md](docs/BE200.md)）。已知问题：同一个 radio 进程里的任何重连（第一次连接被路由器拒绝后的重试、断线重连、网关探测重连）都可能让固件崩溃，此时网卡会还给 Windows（一台真机上 6 次服务重启有 3 次这样）；连着 Wi-Fi 时 iPhone 给电脑传大文件会卡住（测试中一次都没传完），需要传大文件请用按需模式。BE200 仍是按需模式。
 - **高吞吐模式在没有 A-MPDU 发送的网卡（BE200、BE201）上不再半生效**：radio 本来就不会收到 --he80，但 awdld 仍会向对端宣告 HE80 并把 MTU 提到 1500。现在两边一致，都不启用（只涉及用户态 radio；走内核驱动 nekodrop-wlan.sys 时行为不变）。
 - **设置页把当前网卡用不上的实验性选项置灰**：服务在状态里列出当前网卡生效的选项，其余（例如 BE201 的高吞吐模式、非 Intel 网卡的数据面加速和 Wi-Fi 6 上网）置灰并说明。已存的设置值不变，换回支持的网卡后继续生效。
 
 ### English
 
-- **Intel BE201: Wi-Fi and AirDrop together now works (experimental)**: the BE201 was pinned to on demand, so choosing "together" silently ran on demand and the Wi-Fi panel refused to connect. nekodrop's own Wi-Fi now associates first and the AWDL listener is created after it (a listener created before the station crashes the firmware, see [docs/BE200.md](docs/BE200.md)). Known problems: any reconnect inside the same radio process (the retry after a first join the router refused, a reconnect after a drop, the gateway probe's rejoin) can crash the firmware, and the card then goes back to Windows (3 of 6 service restarts on one real PC); a large file from an iPhone stalls while Wi-Fi is connected (none finished in testing), so use on demand when you need big transfers. The BE200 stays on demand.
+- **Apple ID sign-in: set the Client Info and User-Agent yourself** ([#166](https://github.com/zheznanohana/nekodrop/issues/166), after [SideStore#1793](https://github.com/SideStore/SideStore/issues/1793)): Apple sometimes refuses a client identity with HTTP 503, 401 or -22410. Settings > Apple ID gets "Sign-in headers (advanced)": set X-MMe-Client-Info and User-Agent, or leave them empty for the defaults (the Client Info then switches between several identities by itself). The newer macOS identity SideStore users report working joins the end of that list. The sign-in log says which custom values were used.
+- **On demand: a static IP on Wi-Fi went back to automatic after the card was handed back** ([#225](https://github.com/zheznanohana/nekodrop/issues/225), thanks @braless): Windows keeps a static IP per interface, and the interface can come back as a new one. The static IPv4 setup (address, mask, gateway, DNS) is now kept before the card is taken and set again if it was lost. In Concurrent mode the same setup is used on nekodrop's virtual adapter. IPv4 only; not yet tested on hardware.
+
+- **Intel BE201: Wi-Fi and AirDrop together now works (experimental)** ([#241](https://github.com/zheznanohana/nekodrop/pull/241), thanks @Zhanyuanium): the BE201 was pinned to on demand, so choosing "together" silently ran on demand and the Wi-Fi panel refused to connect. nekodrop's own Wi-Fi now associates first and the AWDL listener is created after it (a listener created before the station crashes the firmware, see [docs/BE200.md](docs/BE200.md)). Known problems: any reconnect inside the same radio process (the retry after a first join the router refused, a reconnect after a drop, the gateway probe's rejoin) can crash the firmware, and the card then goes back to Windows (3 of 6 service restarts on one real PC); a large file from an iPhone stalls while Wi-Fi is connected (none finished in testing), so use on demand when you need big transfers. The BE200 stays on demand.
 - **High-throughput mode no longer applies half-way on cards without A-MPDU sending (BE200, BE201)**: the radio never got --he80, but awdld still advertised HE80 to peers and raised the MTU to 1500. Both sides now leave it off (user-mode radio only; with the nekodrop-wlan.sys kernel driver nothing changes).
 - **Settings greys out the experimental options the current card does not act on**: the service lists the options that take effect on this card, and the rest (for example high-throughput on the BE201, or data-plane acceleration and Wi-Fi 6 on non-Intel cards) are greyed with a note. Stored values are kept and apply again on a card that supports them.
+
 ---
 
 ## v2.5.7 (Preview / 预览版)
