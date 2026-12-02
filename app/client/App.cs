@@ -1040,16 +1040,26 @@ public sealed class App : Application
     {
         if (_quitting) return;
         _quitting = true;
-        _wake.Dispose();
-        Mta.Dispose();
-        LocalSend.Dispose();
-        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnQuickShareNetworkChanged;
-        QuickShare.Dispose();
-        Huawei.Dispose();
-        await UpdateEngine();
-        Service.Dispose();
-        if (_tray is not null) _tray.Visible = false;
-        Shutdown();
+        // Keep the user's discoverable/mode preference. The service's pause is
+        // persisted until the next ordinary client connection sends client-open.
+        var handback = Service.QuitAsync();
+        try
+        {
+            _wake.Dispose();
+            Mta.Dispose();
+            LocalSend.Dispose();
+            System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnQuickShareNetworkChanged;
+            QuickShare.Dispose();
+            Huawei.Dispose();
+            await UpdateEngine();
+        }
+        finally
+        {
+            if (!await handback) EngineLog("ui: the service did not acknowledge the Quit hand-back request");
+            Service.Dispose();
+            if (_tray is not null) _tray.Visible = false;
+            Shutdown();
+        }
     }
 
     async Task ListenForArgs()

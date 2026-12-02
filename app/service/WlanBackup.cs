@@ -173,9 +173,8 @@ public static class WlanBackup
 
     /// <summary>
     /// After the vendor driver gets the card back: restore the saved profiles,
-    /// then ask Windows to join its default saved network. Returns true only
-    /// when IPv4/DHCP is usable, so a clean-stop shortcut can fall back to PnP
-    /// instead of leaving a connected-but-degraded card behind.
+    /// then ask Windows to join its default saved network if needed. Returns false
+    /// if Wi-Fi should be connected but IPv4 is unusable, so the caller can retry through PnP.
     /// </summary>
     public static bool RestoreAndConnect(Action<string> say, string instanceId, string? preferredSsid = null, CancellationToken token = default,
                                          string? hardwareMac = null)
@@ -192,6 +191,11 @@ public static class WlanBackup
         if (Wlan.Ipv4Ready(guid)) return true;
         if (Wlan.Current(out _, readKey: false, interfaceId: guid) is not null)
             return Wlan.WaitForIpv4(guid, TimeSpan.FromSeconds(10), token);
+        if (Wlan.SoftwareRadioEnabled(guid) == false)
+        {
+            say("Wi-Fi: Windows software radio is Off; skipping reconnect");
+            return true;
+        }
         if (Wlan.WiredUp())
         {
             say("Wi-Fi: a wired connection is up; not reconnecting Windows to Wi-Fi");

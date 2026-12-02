@@ -50,6 +50,11 @@ static class ModeTransitionSelfTest
         Check(!Supervisor.CanSkipModeStop(true, true, true, off, true), "a new start supersedes an earlier stop");
         Check(Supervisor.CanSkipModeStop(false, true, false, Supervisor.RadioState.On, false),
               "another request for the same in-progress hand-back is coalesced");
+        Check(Supervisor.ShouldResumeAfterQuit(NetMode.Concurrent, wake: false) &&
+              !Supervisor.ShouldResumeAfterQuit(NetMode.OnDemand, wake: false) &&
+              Supervisor.ShouldResumeAfterQuit(NetMode.OnDemand, wake: true) &&
+              !Supervisor.ShouldResumeAfterQuit(NetMode.Off, wake: true),
+              "reopening resumes Concurrent automatically, On Demand on a wake, and leaves Off alone");
 
         bool Hot(NetMode previous, NetMode next, bool retained = false, bool active = true,
                  bool live = true, bool mt = true) =>
@@ -102,6 +107,16 @@ static class ModeTransitionSelfTest
         quick.BeginHandBack(At(50), quick: true);
         Check(!quick.Observe(At(60), false) && quick.Observe(At(65), false),
               "quick release preserves its short cooldown when there was no prior burst");
+
+        var on = new Wlan.PhyRadioState { Software = Wlan.Dot11RadioState.On, Hardware = Wlan.Dot11RadioState.Off };
+        var radioOff = new Wlan.PhyRadioState { Software = Wlan.Dot11RadioState.Off, Hardware = Wlan.Dot11RadioState.On };
+        Check(Wlan.SoftwareRadioEnabled([on]) == true && Wlan.SoftwareRadioEnabled([radioOff, radioOff]) == false,
+              "the Windows Wi-Fi toggle is the software state even if the hardware state differs");
+        Check(Wlan.SoftwareRadioEnabled([on, radioOff]) is null &&
+              Wlan.SoftwareRadioEnabled([radioOff, default]) is null &&
+              Wlan.SoftwareRadioEnabled(ReadOnlySpan<Wlan.PhyRadioState>.Empty) is null,
+              "mixed, unknown, or missing PHY states do not imply a Windows Wi-Fi toggle value");
+
         var saveErrors = new List<string>();
         Supervisor.SaveLearnedRadioSettings("peer-channel", () => throw new UnauthorizedAccessException("access denied"), saveErrors.Add);
         Supervisor.SaveLearnedRadioSettings("peer-country", () => throw new IOException("file busy"), saveErrors.Add);
