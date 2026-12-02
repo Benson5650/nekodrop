@@ -70,6 +70,14 @@ internal static class MtaReceiveSelfTest
             }
             if (!Directory.Exists(Path.Combine(dir.FullName, sharedName)) || dir.GetFiles("*.part").Length != 0)
                 throw new InvalidOperationException("Same-name directory was replaced or staging was left behind");
+            // One phone advertising MTA v1 and v2: one row (#146).
+            var v2 = new MtaEngine.MtaPeer { Id = "mta2:n:1", Address = 0xA1, Name = "Redmi K90", MacKey = "aabbccddeeff" };
+            if (!MtaEngine.SameDevice(v2, 0xB2, null, "redmi k90 ") || !MtaEngine.SameDevice(v2, 0xA1, null, "x") ||
+                !MtaEngine.SameDevice(v2, 0xB2, "aabbccddeeff", "other") || MtaEngine.SameDevice(v2, 0xB2, "112233445566", "Pad 7"))
+                throw new InvalidOperationException("MTA v1/v2 same-device match is wrong");
+            var unnamed = new MtaEngine.MtaPeer { Id = "mta2:n:2", Address = 0xC3, Name = "Android" };
+            if (MtaEngine.SameDevice(unnamed, 0xD4, null, "Android"))
+                throw new InvalidOperationException("Two unnamed MTA phones were taken for one");
             return 0;
         }
         catch (Exception e)
