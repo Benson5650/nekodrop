@@ -31,7 +31,7 @@ public sealed class TransferRecord
     [JsonIgnore] public bool Failed => Status is "failed" or "declined" or "cancelled";
     [JsonIgnore] public bool CanOpen => !Failed && (IsLink || Paths.Count > 0);
     [JsonIgnore] public bool CanCopy => !Failed && (IsLink || Paths.Count > 0);
-    [JsonIgnore] public bool CanResend => IsSent && Paths.Count > 0;
+    [JsonIgnore] public bool CanResend => IsSent && (Paths.Count > 0 || IsLink);
 
     [JsonIgnore]
     public string Glyph => Failed ? "\uE783" : IsLink ? "\uE71B" : IsSent ? "\uE724" : "\uE896";

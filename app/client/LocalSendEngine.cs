@@ -756,6 +756,95 @@ public sealed class LocalSendEngine : IDisposable
 
     // -------------------------------------------------------------------- send
 
+    public void SendUrls(string id, string peerId, IReadOnlyList<string> urls)
+    {
+        var fp = peerId.StartsWith(PeerPrefix, StringComparison.Ordinal) ? peerId[PeerPrefix.Length..] : peerId;
+        if (!_peers.TryGetValue(fp, out var peer) || _http is null)
+        {
+            Emit(new JsonObject { ["event"] = "send", ["id"] = id, ["state"] = "failed", ["reason"] = "peer_gone" });
+            return;
+        }
+        var cts = new CancellationTokenSource();
+        _sends[id] = (cts, peer);
+        _ = Task.Run(async () =>
+        {
+            try { await SendUrlsAsync(id, peer, urls, cts.Token); }
+            catch (OperationCanceledException)
+            {
+                Emit(new JsonObject { ["event"] = "send", ["id"] = id, ["state"] = "failed", ["reason"] = "cancelled" });
+            }
+            catch (Exception e)
+            {
+                Say($"send url to {peer.Alias} failed: {Describe(e)}");
+                var reason = e is HttpRequestException { StatusCode: null } or IOException ? L.T("ls.err.unreachable") : e.Message;
+                Emit(new JsonObject { ["event"] = "send", ["id"] = id, ["state"] = "failed", ["reason"] = reason });
+            }
+            finally { _sends.TryRemove(id, out _); }
+        });
+    }
+
+    async Task SendUrlsAsync(string id, Peer peer, IReadOnlyList<string> urls, CancellationToken ct)
+    {
+        var http = _http ?? throw new InvalidOperationException("LocalSend is off");
+        var items = urls.Where(SendRules.IsSendableUrl).Select(u => (Url: u, Bytes: Encoding.UTF8.GetBytes(u))).ToList();
+        if (items.Count == 0) throw new InvalidOperationException("nothing to send");
+        var ids = items.Select(_ => Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant()).ToList();
+        var filesObj = new JsonObject();
+        for (int i = 0; i < items.Count; i++)
+        {
+            filesObj[ids[i]] = new JsonObject
+            {
+                ["id"] = ids[i],
+                ["fileName"] = $"{ids[i]}.txt",
+                ["size"] = items[i].Bytes.Length,
+                ["fileType"] = "text/plain",
+                ["preview"] = items[i].Url,
+            };
+        }
+        var prepare = new JsonObject { ["info"] = Info(), ["files"] = filesObj };
+        Emit(new JsonObject { ["event"] = "send", ["id"] = id, ["state"] = "asking" });
+        Say($"asking {peer.Alias} ({peer.Address}) to take {items.Count} link(s)");
+
+        string sessionId;
+        JsonObject tokens;
+        using (var askCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            askCts.CancelAfter(TimeSpan.FromMinutes(3));
+            using var resp = await PostPrepareAsync(http, peer, prepare.ToJsonString(), askCts.Token);
+            switch ((int)resp.StatusCode)
+            {
+                case 200: break;
+                case 204:
+                    Say($"sent {items.Count} link(s) to {peer.Alias}");
+                    Emit(new JsonObject { ["event"] = "send", ["id"] = id, ["state"] = "sent", ["done"] = 0.0, ["total"] = 0.0 });
+                    return;
+                case 403:
+                    Emit(new JsonObject { ["event"] = "send", ["id"] = id, ["state"] = "declined" });
+                    return;
+                case 401: throw new InvalidOperationException(L.T("ls.err.pin"));
+                case 409: throw new InvalidOperationException(L.T("ls.err.busy"));
+                default: throw new InvalidOperationException($"HTTP {(int)resp.StatusCode}");
+            }
+            var answer = JsonNode.Parse(await resp.Content.ReadAsStringAsync(askCts.Token)) as JsonObject;
+            sessionId = (string?)answer?["sessionId"] ?? throw new InvalidDataException("no sessionId");
+            tokens = answer?["files"] as JsonObject ?? new JsonObject();
+        }
+
+        // Some receivers (or older clients) ask for /upload even when preview was provided.
+        var total = items.Sum(x => (long)x.Bytes.Length);
+        for (int i = 0; i < items.Count; i++)
+        {
+            if ((string?)tokens[ids[i]] is not { } token) continue;
+            var url = $"{peer.BaseUrl}/api/localsend/v2/upload?sessionId={Uri.EscapeDataString(sessionId)}" +
+                      $"&fileId={Uri.EscapeDataString(ids[i])}&token={Uri.EscapeDataString(token)}";
+            using var content = new ByteArrayContent(items[i].Bytes);
+            using var resp = await http.PostAsync(url, content, ct);
+            if (!resp.IsSuccessStatusCode) throw new InvalidOperationException($"upload link: HTTP {(int)resp.StatusCode}");
+        }
+        Say($"sent {items.Count} link(s) to {peer.Alias}");
+        Emit(new JsonObject { ["event"] = "send", ["id"] = id, ["state"] = "sent", ["done"] = (double)total, ["total"] = (double)total });
+    }
+
     public void SendFiles(string id, string peerId, IReadOnlyList<string> files)
     {
         var fp = peerId.StartsWith(PeerPrefix, StringComparison.Ordinal) ? peerId[PeerPrefix.Length..] : peerId;

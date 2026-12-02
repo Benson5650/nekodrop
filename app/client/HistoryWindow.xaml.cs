@@ -81,6 +81,13 @@ public partial class HistoryWindow : Window
     void Resend_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not TransferRecord r) return;
+        if (r.IsLink && SendRules.IsSendableUrl(r.Url))
+        {
+            A.Model.Files.Clear();
+            A.Model.Files.Add(r.Url);
+            A.ShowSendWindow();
+            return;
+        }
         var existing = r.Paths.Where(p => System.IO.File.Exists(p) || System.IO.Directory.Exists(p)).ToList();
         if (existing.Count == 0) { StatusText.Text = L.T("clip.missing"); return; }
         A.Model.Files.Clear();

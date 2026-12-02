@@ -1051,8 +1051,124 @@ def read_sharing(transport):
             return bytes(data)
 
 
-def send_bt(sock, transport_factory, endpoint, endpoint_info, peer, files, hotspot, on_pin, on_progress, *, wifi_lan=False):
-    channel, pin, _ = bt_handshake(sock, (endpoint, endpoint_info), hotspot, wifi_lan=wifi_lan)
+@dataclass
+class TextToSend:
+    text: str
+    data: bytes
+    payload_id: int
+    attachment_id: int
+
+
+def is_web_url(value):
+    return (isinstance(value, str) and value.startswith(("http://", "https://")) and
+            not any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value))
+
+
+def build_text_introduction_frame(texts):
+    text_metadata = [
+        send.wf_pb2.TextMetadata(
+            text_title=t.text[:120],
+            type=send.wf_pb2.TextMetadata.Type.URL,
+            payload_id=t.payload_id,
+            size=len(t.data),
+            id=t.attachment_id,
+            is_sensitive_text=False,
+        )
+        for t in texts
+    ]
+    frame = send.wf_pb2.Frame(
+        version=send.wf_pb2.Frame.Version.V1,
+        v1=send.wf_pb2.V1Frame(
+            type=send.wf_pb2.V1Frame.FrameType.INTRODUCTION,
+            introduction=send.wf_pb2.IntroductionFrame(
+                text_metadata=text_metadata,
+                start_transfer=True,
+            ),
+        ),
+    )
+    return receive.wrap_offline_bytes_payload(frame.SerializeToString())
+
+
+def build_bytes_payload_frames(payload_id, data):
+    header = WIRE.PayloadHeader(
+        id=payload_id,
+        type=WIRE.PayloadHeader.PayloadType.BYTES,
+        total_size=len(data),
+    )
+    data_frame = OFF.OfflineFrame(
+        version=OFF.OfflineFrame.Version.V1,
+        v1=V1(
+            type=V1.PAYLOAD_TRANSFER,
+            payload_transfer=WIRE(
+                packet_type=WIRE.DATA,
+                payload_header=header,
+                payload_chunk=WIRE.PayloadChunk(flags=0, offset=0, body=data),
+            ),
+        ),
+    )
+    terminator = OFF.OfflineFrame(
+        version=OFF.OfflineFrame.Version.V1,
+        v1=V1(
+            type=V1.PAYLOAD_TRANSFER,
+            payload_transfer=WIRE(
+                packet_type=WIRE.DATA,
+                payload_header=header,
+                payload_chunk=WIRE.PayloadChunk(flags=WIRE.PayloadChunk.LAST_CHUNK, offset=len(data), body=b""),
+            ),
+        ),
+    )
+    return [data_frame.SerializeToString(), terminator.SerializeToString()]
+
+
+def send_urls_lan(address, port, endpoint_id, endpoint_info, urls, on_pin=None, on_progress=None, on_socket=None, source_address=None):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    with sock:
+        sock.settimeout(50)
+        if source_address is not None:
+            sock.bind((source_address, 0))
+        if on_socket is not None:
+            on_socket(sock)
+        sock.connect((address, port))
+        channel, pin = send._run_client_handshake(sock, endpoint_id, endpoint_info)
+        if on_pin:
+            on_pin(pin)
+
+        def channel_send(payload):
+            framing.send_frame(sock, channel.encrypt(payload))
+
+        for raw in receive.build_paired_key_encryption_frame():
+            channel_send(raw)
+        send._recv_sharing_frame(sock, channel)
+        for raw in receive.build_paired_key_result_frame():
+            channel_send(raw)
+        send._recv_sharing_frame(sock, channel)
+
+        texts = [TextToSend(u, u.encode("utf-8"), receive._next_bytes_payload_id(), i + 1) for i, u in enumerate(urls)]
+        for raw in build_text_introduction_frame(texts):
+            channel_send(raw)
+        status = send.parse_connection_response(send._recv_sharing_frame(sock, channel))
+        if status != send.wf_pb2.ConnectionResponseFrame.ACCEPT:
+            return status
+
+        total = sum(len(t.data) for t in texts)
+        sent = 0
+        try:
+            for t in texts:
+                if send._check_receiver_canceled(sock, channel):
+                    return send.RECEIVER_CANCELED
+                for raw in build_bytes_payload_frames(t.payload_id, t.data):
+                    channel_send(raw)
+                sent += len(t.data)
+                if on_progress:
+                    on_progress(send.SendProgress(t.text[:120], sent, total))
+        except (OSError, framing.ConnectionClosedImmediately):
+            return send.RECEIVER_CANCELED
+        send._wait_for_received_ack(sock, channel, texts[-1].payload_id)
+        return status
+
+
+def send_bt(sock, transport_factory, endpoint, endpoint_info, peer, files, hotspot, on_pin, on_progress, *, wifi_lan=False, urls=None):
+    channel, pin, _ = bt_handshake(sock, (endpoint, endpoint_info), hotspot and not urls, wifi_lan=wifi_lan and not urls)
     with transport_factory(sock, channel, endpoint, peer) as transport:
         if on_pin:
             on_pin(pin)
@@ -1062,6 +1178,37 @@ def send_bt(sock, transport_factory, endpoint, endpoint_info, peer, files, hotsp
         for raw in receive.build_paired_key_result_frame():
             transport.write(raw)
         read_sharing(transport)
+        if urls:
+            texts = [TextToSend(u, u.encode("utf-8"), receive._next_bytes_payload_id(), i + 1) for i, u in enumerate(urls)]
+            for raw in build_text_introduction_frame(texts):
+                transport.write(raw)
+            status = send.parse_connection_response(read_sharing(transport))
+            if status != send.wf_pb2.ConnectionResponseFrame.ACCEPT:
+                return status
+            sent, total = 0, sum(len(t.data) for t in texts)
+            last_payload_id = texts[-1].payload_id
+            try:
+                for t in texts:
+                    while (frame := transport.poll()) is not None:
+                        if receiver_cancelled(frame):
+                            return send.RECEIVER_CANCELED
+                    for raw in build_bytes_payload_frames(t.payload_id, t.data):
+                        transport.write(raw)
+                    sent += len(t.data)
+                    on_progress(send.SendProgress(t.text[:120], sent, total))
+            except (OSError, framing.ConnectionClosedImmediately):
+                return send.RECEIVER_CANCELED
+            try:
+                while True:
+                    frame = transport.read()
+                    if receiver_cancelled(frame):
+                        return send.RECEIVER_CANCELED
+                    if received_ack(frame, last_payload_id):
+                        break
+            except (OSError, framing.FrameError, SecureFrameError):
+                if transport.cancelled.is_set():
+                    return send.USER_CANCELED
+            return status
         transfers = [send.FileToSend(path, receive._next_bytes_payload_id(), i) for i, path in enumerate(files)]
         for raw in send.build_introduction_frame(transfers):
             transport.write(raw)
@@ -1486,7 +1633,7 @@ class Worker:
             job["bwu"] = session
             return session
 
-    def _send_once(self, job, host, port, files, *, source_address=None, bluetooth=False, on_pin_cb=None):
+    def _send_once(self, job, host, port, files, *, source_address=None, bluetooth=False, on_pin_cb=None, urls=None):
         last_progress = 0.0
         def progress(value):
             nonlocal last_progress
@@ -1497,6 +1644,10 @@ class Worker:
 
         endpoint_info = mdns.build_endpoint_info(self.name, mdns.ShareTargetType.LAPTOP)
         if not bluetooth:
+            if urls:
+                return send_urls_lan(host, port, self.endpoint_id, endpoint_info, urls, on_pin=on_pin_cb,
+                                     on_progress=progress, on_socket=lambda s: self._register_send_socket(job, s),
+                                     source_address=source_address)
             return send.send_files(host, port, self.endpoint_id, endpoint_info, files, on_pin=on_pin_cb,
                                    on_progress=progress, on_socket=lambda s: self._register_send_socket(job, s),
                                    source_address=source_address)
@@ -1508,9 +1659,9 @@ class Worker:
             peer = bytes.fromhex(job["peer"][3:]).decode("ascii") if "peer" in job else ""
             has_lan = bool(self.lans or self.addresses or self._lan_candidates())
             return send_bt(sock, lambda *args: self._bt_session(job, *args), self.endpoint_id, endpoint_info,
-                           peer, files, self._hotspot_allowed(job), on_pin_cb, progress, wifi_lan=has_lan)
+                           peer, files, self._hotspot_allowed(job), on_pin_cb, progress, wifi_lan=has_lan, urls=urls)
 
-    def sender(self, job, lan_target, bt_mac, files):
+    def sender(self, job, lan_target, bt_mac, files, urls=None):
         pin_emitted = False
         def handle_pin(p):
             nonlocal pin_emitted
@@ -1528,6 +1679,7 @@ class Worker:
                         job, lan_addr, lan_port, files,
                         source_address=self.source_for(lan_addr),
                         on_pin_cb=handle_pin,
+                        urls=urls,
                     )
                 except Exception as err:
                     if pin_emitted or job["cancelled"] or not bt_mac or not self.bt_proxy_port:
@@ -1539,7 +1691,7 @@ class Worker:
                 with self.lock:
                     job["bluetooth"] = True
                 with open_bt_tunnel(self.bt_proxy_port, bt_mac, lambda s: self._register_send_socket(job, s)) as port:
-                    status = self._send_once(job, "127.0.0.1", port, files, bluetooth=True, on_pin_cb=handle_pin)
+                    status = self._send_once(job, "127.0.0.1", port, files, bluetooth=True, on_pin_cb=handle_pin, urls=urls)
             state = ("sent" if status == send.wf_pb2.ConnectionResponseFrame.Status.ACCEPT else
                      "cancelled" if status in (send.RECEIVER_CANCELED, send.USER_CANCELED) else "declined")
         except Exception as err:
@@ -1766,18 +1918,23 @@ class Worker:
                                 if job and job["id"] == key:
                                     self.cancel(job)
                     elif action == "send" and isinstance(key, str):
-                        files = [Path(x) for x in cmd.get("files", [])]
+                        raw_urls = [str(u).strip() for u in (cmd.get("urls") or []) if str(u).strip()]
+                        files = [] if raw_urls else [Path(x) for x in cmd.get("files", [])]
                         now = time.monotonic()
                         with self.lock:
                             entry = self.peers.get(cmd.get("peer"))
-                            if (self.tx is not None or entry is None or not entry.is_alive(now) or
-                                    not 0 < len(files) <= MAX_FILES or not all(f.is_file() for f in files)):
+                            valid_payload = (
+                                (0 < len(raw_urls) <= MAX_FILES and all(is_web_url(u) for u in raw_urls))
+                                if raw_urls else
+                                (0 < len(files) <= MAX_FILES and all(f.is_file() for f in files))
+                            )
+                            if self.tx is not None or entry is None or not entry.is_alive(now) or not valid_payload:
                                 emit("send", id=key, state="failed", reason="Quick Share")
                                 continue
                             lan_target = (entry.lan_address, entry.lan_port) if entry.has_fresh_lan(now) else None
                             bt_mac = entry.bt_mac if entry.has_fresh_bt(now) else ""
                             self.tx = dict(id=key, peer=cmd.get("peer"), cancelled=False)
-                            threading.Thread(target=self.sender, args=(self.tx, lan_target, bt_mac, files), daemon=True).start()
+                            threading.Thread(target=self.sender, args=(self.tx, lan_target, bt_mac, files, raw_urls or None), daemon=True).start()
                     elif action == "quit":
                         stop_reason = "parent requested shutdown"
                         break
@@ -2525,6 +2682,33 @@ def self_test():
         assert ready["event"] == "qs-bt-ready" and ready["port"] > 0
         assert len(bytes.fromhex(ready["endpoint_id"])) == 4
         print("PASS zero-LAN worker startup and Bluetooth listener readiness")
+
+        # Native URL send framing: TextMetadata(type=URL) + BYTES payload.
+        assert is_web_url("https://www.apple.com") and is_web_url("http://example.org/a?b=1")
+        assert not is_web_url("file:///C:/Windows/win.ini") and not is_web_url("https://example.com bad")
+        url_text = "https://www.apple.com/tw/"
+        t_item = TextToSend(url_text, url_text.encode("utf-8"), 987654321, 1)
+        intro_frames = build_text_introduction_frame([t_item])
+        assert len(intro_frames) == 2
+        intro_v1 = parse_v1(intro_frames[0])
+        assert intro_v1.type == V1.PAYLOAD_TRANSFER
+        assert intro_v1.payload_transfer.payload_header.type == WIRE.PayloadHeader.PayloadType.BYTES
+        sharing_frame = send.wf_pb2.Frame()
+        sharing_frame.ParseFromString(intro_v1.payload_transfer.payload_chunk.body)
+        assert sharing_frame.v1.type == send.wf_pb2.V1Frame.FrameType.INTRODUCTION
+        assert len(sharing_frame.v1.introduction.file_metadata) == 0
+        assert len(sharing_frame.v1.introduction.text_metadata) == 1
+        tm = sharing_frame.v1.introduction.text_metadata[0]
+        assert tm.type == send.wf_pb2.TextMetadata.Type.URL and tm.text_title == url_text
+        assert tm.payload_id == 987654321 and tm.size == len(t_item.data) and tm.id == 1
+        pay_frames = build_bytes_payload_frames(t_item.payload_id, t_item.data)
+        assert len(pay_frames) == 2
+        p0, p1 = parse_v1(pay_frames[0]).payload_transfer, parse_v1(pay_frames[1]).payload_transfer
+        assert p0.payload_header.id == 987654321 and p0.payload_header.type == WIRE.PayloadHeader.PayloadType.BYTES
+        assert p0.payload_chunk.body == t_item.data and p0.payload_chunk.flags == 0
+        assert p1.payload_chunk.body == b"" and p1.payload_chunk.offset == len(t_item.data)
+        assert p1.payload_chunk.flags & WIRE.PayloadChunk.LAST_CHUNK
+        print("PASS Quick Share native URL TextMetadata + BYTES payload framing")
 
 
 if __name__ == "__main__":

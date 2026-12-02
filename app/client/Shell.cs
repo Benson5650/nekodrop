@@ -418,6 +418,7 @@ public static class Shell
             var link = data.GetWebLinkAsync().AsTask().GetAwaiter().GetResult();
             if (link != null)
             {
+                if (SendRules.IsSendableUrl(link.AbsoluteUri)) return [link.AbsoluteUri];
                 var text = (string.IsNullOrWhiteSpace(title) ? "" : title.Trim() + "\r\n") + link.AbsoluteUri + "\r\n";
                 return [WriteShared(title, "link", ".txt", System.Text.Encoding.UTF8.GetBytes(text))];
             }
@@ -426,7 +427,11 @@ public static class Shell
         {
             var text = data.GetTextAsync().AsTask().GetAwaiter().GetResult();
             if (!string.IsNullOrEmpty(text))
+            {
+                var trimmed = text.Trim();
+                if (SendRules.IsSendableUrl(trimmed)) return [trimmed];
                 return [WriteShared(title, "text", ".txt", System.Text.Encoding.UTF8.GetBytes(text))];
+            }
         }
         return [];
     }
@@ -446,6 +451,14 @@ public static class Shell
         var name = new string((title ?? "").Select(c => bad.Contains(c) || char.IsControl(c) ? ' ' : c).ToArray()).Trim().TrimEnd('.');
         if (name.Length > 60) name = name[..60].Trim();
         return name.Length == 0 ? fallback : name;
+    }
+
+    /// <summary>Fallback for protocols that only transfer files: materializes web URL(s) as a UTF-8 .txt file.</summary>
+    internal static string WriteSharedUrls(IReadOnlyList<string> urls)
+    {
+        var label = urls.Count == 1 ? TransferHistory.ShortUrlLabel(urls[0]) : "links";
+        var text = string.Join("\r\n", urls) + "\r\n";
+        return WriteShared(label, "link", ".txt", System.Text.Encoding.UTF8.GetBytes(text));
     }
 
     static string WriteShared(string? title, string fallback, string extension, byte[] bytes)

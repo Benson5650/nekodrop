@@ -138,6 +138,13 @@ public sealed class Engine
         return Send(new JsonObject { ["do"] = "send", ["id"] = id, ["peer"] = peer, ["files"] = list });
     }
 
+    public bool SendUrls(string id, string peer, IEnumerable<string> urls)
+    {
+        var list = new JsonArray();
+        foreach (var u in urls) list.Add(u);
+        return Send(new JsonObject { ["do"] = "send", ["id"] = id, ["peer"] = peer, ["urls"] = list });
+    }
+
     public void Apply(Settings s) =>
         Send(new JsonObject { ["do"] = "set", ["name"] = s.DeviceName, ["folder"] = s.SaveFolder, ["ask"] = s.Ask });
 
