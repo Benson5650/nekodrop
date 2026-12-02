@@ -414,7 +414,7 @@ public partial class MainWindow : Window
     async void Copy_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not TransferRecord record) return;
-        if (MediaHelper.CopyToClipboard(record.Paths, record.Url, out _, out _) &&
+        if (MediaHelper.CopyToClipboard(record.Paths, record.Url, out _, out _, preferText: record.IsReceived) &&
             sender is Button btn && btn.Content is TextBlock tb)
         {
             var prev = tb.Text;
