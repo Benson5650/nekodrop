@@ -46,6 +46,7 @@ For what "Concurrent" and "On demand" mean, see [Modes](Modes-Concurrent-vs-On-D
 |---|---|---|---|
 | RTL8852CE | `nekodrop-radio-rtl` (based on winawdl / devourer) | **On demand only** | ✅ Two-way AirDrop user-tested, peak about 24.5 MB/s ([#61](https://github.com/zheznanohana/nekodrop/issues/61)) |
 | RTL8852BE | `nekodrop-radio-rtl` (based on winawdl / devourer) | **On demand only** | 🧪 Experimental (bring-up & RXQ/RPQ DMA verified on `10EC:B852`; awaiting Apple-peer AirDrop verification) |
+| RTL8922AE (`10EC:8922`) | `nekodrop-radio-rtw89` (Linux `rtw89` port) | **On demand only** | 🧪 Experimental, two-way AirDrop tested with an iPhone. See the [RTL8922AE guide](https://github.com/zheznanohana/nekodrop/blob/main/docs/RTL8922AE.md). |
 
 ## What the table terms mean
 

@@ -1,8 +1,8 @@
 # Realtek RTL8922AE (`10EC:8922`) — User-Mode Radio & Integration
 
-Adds experimental **on-demand mode** AirDrop support on the **Realtek RTL8922AE** (`PCI\VEN_10EC&DEV_8922`, Wi-Fi 7 / `rtw89` BE architecture) via `rtw89radio/` (`nekodrop-radio-rtw89.exe`).
+The **Realtek RTL8922AE** (`PCI\VEN_10EC&DEV_8922`, Wi-Fi 7) supports experimental AirDrop through `rtw89radio` in **On-Demand mode only**. NekoDrop uses `nekodrop-radio-rtw89.exe` during an AirDrop session and returns the card to the native Realtek driver when the session goes idle. Windows can then reconnect to Wi-Fi.
 
-> Windows keeps its native `rtwlane711` driver whenever AirDrop is idle and reconnects automatically after AirDrop finishes.
+Two-way AirDrop was tested with an iPhone on channel 149 at 80 MHz. The Block Ack builds measured **22.0–26.8 MB/s** from Windows to iPhone and **33.1 MB/s** from iPhone to Windows. See [Bulk transfer benchmarks](#bulk-transfer-benchmarks) for the test setup and timing.
 
 ---
 
@@ -26,20 +26,32 @@ Adds experimental **on-demand mode** AirDrop support on the **Realtek RTL8922AE*
 - `src/rtw89_mac_phy.{h,cpp}`, `src/rtw89_phy_stage.{h,cpp}`, `src/rtw89_rfk.{h,cpp}` — `QTA_SCC` DMAC/CMAC0/HAXI init, PHY0 BB/RF/NCTL setup, late RFK (`PRE_NOTIFY_V2`, `MCC`, `DACK`, `RXDCK`), channel switching (6 / 44 / 149 at 20 / 40 / 80 MHz), regulatory TX power limits (`--country`), and 5 GHz Bluetooth coexistence grants (`R_BE_GNT_SW_CTRL = 0x017fffff`, `R_BTC_ZB_COEX_TBL_* = 0xffffffff` so shared combo BLE stays active alongside 5 GHz Wi-Fi).
 - `src/rtw89_txrx.h`, `src/rtw89_rx.{h,cpp}`, `src/rtw8922a.{h,cpp}` — BE `TXWD`/`TXD`/`WP` descriptor encoding (`NAVUSEHDR` for `no_ack` frames, RTS disabled on injected AWDL frames), `ACH0` + `CH8` TX rings, `RPQ` release tracking, `ADDR_CAM_V0` spoofed-MAC setup, and `RXQ` reassembly.
 - `src/radio_rtw89_main.cpp`, `src/probe_main.cpp` — `nekodrop-radio-rtw89.exe` daemon (`\\.\pipe\winawdl-radio`, `peer-channel` / `peer-country` events) and `rtw89probe.exe` hardware diagnostic CLI (`id`, `efuse`, `dma`, `fw`, `rx`, `tx`, `loopback`).
+- `src/rtw89_awdl_ba.h` manages transmit Block Ack negotiation and QoS sequence numbers. The radio batches TX DMA notifications and chooses transmit rates using NekoDrop’s shared Intel rate policy and the peer’s advertised HT/VHT capabilities. For receive Block Ack, the daemon configures the firmware through the Linux `rtw89` BA CAM v1 command and reuses the MediaTek backend’s host reorder buffer.
 
 ---
 
 ## Hardware Verification (`PCI\VEN_10EC&DEV_8922&SUBSYS_892210EC&REV_01`, CV 1, RFE 0x01)
 
-- **Offline selftest & build:** `scripts\build-radio-rtw89.ps1` compiles cleanly with `/W4` (0 warnings) and `rtw89_selftest.exe` passes all firmware parsing, ELM/RFK, TX power, coex, and descriptor checks.
+- **Offline selftest & build:** `scripts\build-radio-rtw89.ps1` builds the radio and runs `rtw89_selftest.exe`. The test covers firmware parsing, ELM/RFK, TX power, coexistence, descriptors, Block Ack command packing and receive sequence reordering.
 - **MAC loopback & OTA probe:**
   - `rtw89probe.exe loopback --ch 149 --width 80 --rate 12 --country CA`: **5/5 EXACT MATCH** (CH8 Action, CH0 multicast, CH0 unicast peer & self `addr1_match=1`), `unexpected_rts=0`.
   - `rtw89probe.exe tx --qos-null --ch 149 --width 80 --spoof-mac 02:11:22:33:44:55 --country CA`: **10/10** AP ACKs (`retry_fail=0`, `R_BE_GNT_SW_CTRL=0x17fffff`, `PTA_GNT_VAL=0x7ff`, `WCPU halt reports 0`).
   - `rtw89probe.exe tx --broadcast --ch 149 --width 80 --pad-len 302 --country CA`: `10` TX OK, `7` probe responses received.
-- **Prototype two-way iPhone AirDrop (`ch 149`, 80 MHz, `--country CA`):** these runs used a prototype with a BLE v3 beacon and discovery keepalive. The focused on-demand build still needs a two-way transfer test.
+- **Early prototype two-way iPhone AirDrop (`ch 149`, 80 MHz, `--country CA`):** these initial runs used a BLE v3 beacon and discovery keepalive.
   - **Receive (iPhone -> Windows):** `IMG_5575.HEIC` (`2,161,460` bytes) received via `awdld` + `engine.py` in ~1.14 s (~1.9 MB/s), `1719` AWDL HW A1 matches, `retry_fail=0`, `firmware halts=0`. Re-verified after the final 5 GHz BT coex fix.
   - **Send (Windows -> iPhone):** `nekodrop_rtl8922ae_test.txt` (`512` bytes) discovered over BLE + mDNS (`_airdrop._tcp.local`), accepted by iPhone, and delivered (`retry_fail=0`, `firmware halts=0`).
-- **Bulk AirDrop with Block Ack (`ch 149`, 80 MHz):**
-  - **Windows -> iPhone:** 23,020,032 bytes in 1.047 s (**22.0 MB/s**) and 176,356,864 bytes in 6.586 s (**26.8 MB/s**), from upload acceptance to the iPhone confirming receipt. Both runs used two-stream VHT80 and a 64-frame Block Ack window. The radio reported 137,140 acknowledged A-MPDU submissions and zero retry-limit failures across the two runs.
-  - **iPhone -> Windows:** 176,252,614 wire bytes in 5.326 s (**33.1 MB/s**) from the first upload progress event to the file being stored. The same file averaged **4.49 MB/s** before receive Block Ack. The iPhone negotiated a 64-frame window with A-MSDU, and the radio reported HE MCS 10 with two spatial streams during the upload.
-  - The transmit timings are from the transmit Block Ack build. The receive timing is from the follow-up build that adds the Linux `rtw89` receive BA CAM v1 command and uses the MediaTek reorder buffer. Transmit falls back to individual frames if its agreement cannot be established or maintained. `--no-rx-block-ack` disables receive Block Ack for comparison.
+
+## Bulk transfer benchmarks
+
+Measured on the card above with one iPhone in On-Demand mode, using channel 149 at 80 MHz. Rates use decimal MB/s. The transmit runs used the transmit Block Ack build. The receive run used the follow-up build with receive Block Ack enabled. [Throughput changes and test results in PR #256](https://github.com/zheznanohana/nekodrop/pull/256)
+
+| Direction | Bytes measured | Elapsed | Throughput |
+|---|---:|---:|---:|
+| Windows → iPhone | 23,020,032 | 1.047 s | **22.0 MB/s** |
+| Windows → iPhone | 176,356,864 | 6.586 s | **26.8 MB/s** |
+| iPhone → Windows | 176,252,614 | 5.326 s | **33.1 MB/s** |
+
+- **Transmit:** Timed from upload acceptance to the iPhone confirming receipt. Both runs used two-stream VHT80 and a 64-frame Block Ack window. The radio reported 137,140 acknowledged A-MPDU submissions and zero retry-limit failures across both runs.
+- **Receive:** Timed from the first upload progress event to the file being stored, using wire bytes. The same file averaged **4.49 MB/s** before receive Block Ack. The iPhone negotiated a 64-frame window with A-MSDU, and the radio reported two-stream HE at MCS 10 during the upload.
+
+Transmit uses individual frames when it cannot establish or maintain a Block Ack agreement. To compare receive behavior, pass `--no-rx-block-ack` to the radio daemon.

@@ -79,7 +79,7 @@ Uses your laptop or desktop's built-in PCIe / CNVi Wi-Fi card — no external US
 | **MediaTek / AMD** | `mtkradio` | MT7921 / AMD RZ608 | On demand | ✅ Works |
 | **Realtek** | `devourer` | RTL8852CE | On demand | ✅ Works |
 | **Realtek** | `devourer` | RTL8852BE (`10EC:B852`/`B85B`) | On demand | ✅ Works |
-| **Realtek** | `rtw89radio` | RTL8922AE (Wi-Fi 7) | On demand | ✅ Works |
+| **Realtek** | `rtw89radio` | [RTL8922AE (`10EC:8922`, Wi-Fi 7)](docs/RTL8922AE.md) | On demand only | 🧪 Experimental, two-way AirDrop tested with an iPhone |
 | Other | — | Qualcomm, Broadcom, Intel BE211, legacy Intel 9260 / 9560 (8th–9th gen), USB adapters | — | ❌ Not supported |
 
 > Unlisted cards are not supported for AWDL (Qualcomm, Broadcom, Intel BE211, legacy Intel 9260, etc.). Full PCI IDs, firmware, and per-card notes: **[Card compatibility](docs/COMPATIBILITY.md)** · **[Card status & porting a new card](docs/CARDS.md)**.

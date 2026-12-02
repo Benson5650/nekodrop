@@ -1,10 +1,9 @@
-# Wi-Fi cards beyond the supported Intel ones
+# Wi-Fi card support by chipset
 
-nekodrop drives the Wi-Fi chip itself, from user mode, so every chip family
-needs its own driver. Today that is the Intel 22000 / AX210 family, ported from
-ForbiddenItlwm's `hal_iwx` (see the table in [Supported cards](CARDS.md#supported-hardware)).
-This note records what it would take to support other cards, and why the first
-step is only better detection in the diagnostic report.
+nekodrop drives the Wi-Fi chip itself from user mode, so every chip family
+needs its own backend. See [Supported cards](CARDS.md#supported-hardware) for
+the current card list. This page describes chipset support and what is needed
+to add a card.
 
 ## Which card do I have?
 
@@ -35,7 +34,8 @@ a card or administrator rights.
 | **Intel Wi-Fi 6 AX203 on Arrow Lake** (Bz/MLD) | `8086:7740` | **built-in, tested** | Its Bz-hr firmware comes from linux-firmware (fetch-deps); the MLD radio path is shared with the BE200. |
 | Another Intel device ID | `8086:*` | maybe easy | If upstream has firmware for it, adding the ID to `cards.h`, `CardCatalog.cs`, the register proxy's INF and `install.ps1` may be all. The report says *an Intel device ID nekodrop does not know*: please post it. |
 | **Realtek RTL8852CE** | `10EC:C852` | **built-in (on-demand)** | Native dual-binary backend (`nekodrop-radio-rtl.exe`, from winawdl/devourer) is built and offline-tested in CI; awaiting real-hardware confirmation inside nekodrop. See below. |
-| Other Realtek (RTL8852AE/BE, RTL8851BE, RTL8922AE, RTL8821CE/8822CE…) | `10EC:*` | low | No user-mode Windows driver; winawdl's devourer is built only for the 8852C on Windows. |
+| **Realtek RTL8922AE** | `10EC:8922` | **built-in, experimental (on demand)** | The Linux `rtw89` port (`nekodrop-radio-rtw89.exe`) has passed two-way AirDrop tests with an iPhone. See the [RTL8922AE guide](RTL8922AE.md) for firmware, Block Ack and benchmarks. |
+| Other Realtek (RTL8852AE, RTL8851BE, RTL8821CE/8822CE…) | `10EC:*` | low | These chips need a user-mode Windows radio backend. |
 | MediaTek MT7921/7922/7925/7927/7902, AMD RZ608/616/717 | `14C3:*` | low (long project) | No user-mode Windows driver exists. Would be a port of Linux `mt76` (registers, DMA, firmware, power) with nobody here owning the hardware. |
 | Qualcomm (FastConnect 6800/6900/7800), Atheros | `17CB:*` `168C:*` | low | No user-mode Windows driver path. |
 | Broadcom | `14E4:*` | very low | No open driver path on Windows. |
