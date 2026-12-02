@@ -486,7 +486,10 @@ public partial class SettingsWindow : Window
         SignInButton.ToolTip = AppleId.CanSignIn ? null : L.T("aid.noTool");
         ExportAppleIdLogButton.Visibility = AppleId.HasLog ? Visibility.Visible : Visibility.Collapsed;
         SignOutButton.Visibility = present || AppleId.HasLocalState ? Visibility.Visible : Visibility.Collapsed;
-        ContactsButton.Visibility = AppleId.Source == "appleid" ? Visibility.Collapsed : Visibility.Visible;
+        /* Importing contacts works whatever the identity came from (ImportContacts only
+         * turns the vcf into hashes), so hiding the button for an Apple ID identity only
+         * took the entry away: an Apple ID login has no contact list otherwise. */
+        ContactsButton.Visibility = present ? Visibility.Visible : Visibility.Collapsed;
         if (!present) { IdentityText.Text = L.T("aid.none"); return; }
         var until = AppleId.CertificateUntil is { } d ? d.ToString("yyyy-MM-dd") : "?";
         var who = AppleId.Source == "appleid" ? L.F("aid.signedIn", AppleId.Account) : L.T("aid.fromMac");
