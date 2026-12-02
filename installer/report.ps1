@@ -49,15 +49,15 @@ $WifiChips = @{
   '8086:E440' = @('intel-be', 'Intel Wi-Fi 7 (CNVi)')
   '8086:E340' = @('intel-be', 'Intel Wi-Fi 7 (CNVi)')
   '8086:D340' = @('intel-be', 'Intel Wi-Fi 7 (CNVi)')
-  # Realtek (Linux rtw88/rtw89 device IDs). RTL8852CE is natively supported
-  # via nekodrop's built-in devourer backend (on-demand AirDrop).
+  # Realtek (Linux rtw88/rtw89 device IDs). RTL8852BE/RTL8852CE are natively
+  # supported via nekodrop's built-in devourer backend (on-demand AirDrop).
   '10EC:C852' = @('supported-rtl', 'Realtek RTL8852CE')
   # MediaTek MT7902: built-in mt76 port (nekodrop-radio-mt.exe, 5 GHz Wi-Fi beside AirDrop or on-demand).
   '14C3:7902' = @('supported-mtk', 'MediaTek MT7902')
   '10EC:8852' = @('rtl', 'Realtek RTL8852AE')
   '10EC:A85A' = @('rtl', 'Realtek RTL8852AE')
-  '10EC:B852' = @('rtl', 'Realtek RTL8852BE')
-  '10EC:B85B' = @('rtl', 'Realtek RTL8852BE')
+  '10EC:B852' = @('supported-rtl', 'Realtek RTL8852BE')
+  '10EC:B85B' = @('supported-rtl', 'Realtek RTL8852BE')
   '10EC:B851' = @('rtl', 'Realtek RTL8851BE')
   '10EC:8922' = @('supported-rtw89', 'Realtek RTL8922AE')
   '10EC:C822' = @('rtl', 'Realtek RTL8822CE')
@@ -100,14 +100,14 @@ $WifiKinds = @{
   'supported'     = @('supported by nekodrop', '')
   'supported-mtk' = @('supported by nekodrop (5 GHz Wi-Fi beside AirDrop, or on-demand; built-in MediaTek backend)', 'Joins 5 GHz Wi-Fi beside AirDrop, or runs on demand while Windows keeps Wi-Fi.')
   'supported-mt7925' = @('supported by nekodrop (5 GHz Wi-Fi beside AirDrop, or on-demand; built-in MediaTek MT7925 backend)', 'Joins 5 GHz Wi-Fi beside AirDrop, or runs on demand while Windows keeps Wi-Fi.')
-  'supported-rtl' = @('supported by nekodrop (on-demand AirDrop, built-in RTL8852CE backend)', 'Windows keeps Wi-Fi normally; nekodrop takes the card only during AirDrop transfers.')
+  'supported-rtl' = @('supported by nekodrop (on-demand AirDrop, built-in RTL8852BE/RTL8852CE backend)', 'Windows keeps Wi-Fi normally; nekodrop takes the card only during AirDrop transfers.')
   'supported-rtw89' = @('supported by nekodrop (on-demand AirDrop, built-in RTL8922AE backend)', 'Windows keeps Wi-Fi normally; nekodrop takes the card only during AirDrop transfers.')
   'intel-fw'      = @('not supported: its firmware is not shipped upstream', 'nekodrop runs the Intel cards whose firmware ForbiddenItlwm ships (API 68); this one has none there.')
   'intel-be-exp'  = @('supported by nekodrop (experimental, Concurrent Wi-Fi beside AirDrop or on-demand, not yet run on a real card)', 'Joins Wi-Fi beside AirDrop or runs on demand while Windows keeps Wi-Fi. Please post a diagnostic report in an issue whether it works or not.')
   'intel-be211'   = @('not supported: Intel BE211 uses an unported WH radio', 'The BE211 needs different firmware from the BE201 despite sharing PCI ID 8086:A840.')
   'intel-be'      = @('not supported: Intel Wi-Fi 7, no upstream driver', 'ForbiddenItlwm, which nekodrop ports, has no driver for Wi-Fi 7 cards yet.')
   'intel-other'   = @('not supported: an Intel device ID nekodrop does not know', 'Please post this report in an issue: if upstream ships firmware for this card, its ID can be added.')
-  'rtl'           = @('not supported: Realtek', 'Among Realtek chips, nekodrop currently has built-in support for RTL8852CE (10EC:C852) and RTL8922AE (10EC:8922) only.')
+  'rtl'           = @('not supported: Realtek', 'Among Realtek chips, nekodrop currently has built-in support for RTL8852BE (10EC:B852/B85B), RTL8852CE (10EC:C852), and RTL8922AE (10EC:8922) only.')
   'mtk'           = @('not supported: MediaTek', 'Among MediaTek chips, nekodrop currently has built-in support for MT7902, MT7921 (RZ608), MT7922 (RZ616), and MT7925 (14C3:7925 / RZ717 14C3:0717) only.')
   'qcom'          = @('not supported: Qualcomm', 'No user-mode Windows driver exists for Qualcomm Wi-Fi yet.')
   'bcm'           = @('not supported: Broadcom', 'There is no open Windows driver path for Broadcom Wi-Fi.')
@@ -384,7 +384,9 @@ if ($SelfTest) {
     @('pci\ven_10ec&dev_c852&subsys_c85210ec', 'supported-rtl', 'Realtek RTL8852CE'),
     @('PCI\VEN_10EC&DEV_8922&SUBSYS_892210EC&REV_01\4&1', 'supported-rtw89', 'Realtek RTL8922AE'),
     @('pci\ven_10ec&dev_8922&subsys_892210ec', 'supported-rtw89', 'Realtek RTL8922AE'),
-    @('PCI\VEN_10EC&DEV_B852&SUBSYS_B85217AA\4&1', 'rtl', 'Realtek RTL8852BE'),
+    @('PCI\VEN_10EC&DEV_B852&SUBSYS_B85217AA\4&1', 'supported-rtl', 'Realtek RTL8852BE'),
+    @('PCI\VEN_10EC&DEV_B85B&SUBSYS_B85B17AA\4&1', 'supported-rtl', 'Realtek RTL8852BE'),
+    @('PCI\VEN_10EC&DEV_8852&SUBSYS_885210EC\4&1', 'rtl', 'Realtek RTL8852AE'),
     @('PCI\VEN_10EC&DEV_ABCD&SUBSYS_000010EC', 'rtl', 'Realtek ABCD (not in nekodrop''s table)'),
     @('PCI\VEN_14C3&DEV_7922&SUBSYS_7922103C\4&1', 'supported-mtk', 'MediaTek MT7922'),
     @('PCI\VEN_14C3&DEV_0616&SUBSYS_E0CD1A3B\4&1', 'supported-mtk', 'MediaTek MT7922 (AMD RZ616)'),
