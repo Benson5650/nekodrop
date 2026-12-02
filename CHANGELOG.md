@@ -1,8 +1,68 @@
 # Changelog / 更新日志
 
 > Release channels / 发布通道：
-> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v2.5.0`**（首个稳定基线为 `v0.1.22`）。
+> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v2.6.0`**（首个稳定基线为 `v0.1.22`）。
 > - **Hourly（每时预览版 / Pre-release）**：持续迭代的预览版（客户端默认也会收到；取消勾选「包括预览版」就只收稳定版）；GitHub Releases 仅滚动保留最新 4 个每时版 + 稳定版（最多 5 个 Release），历史 Git Tag 全部保留。
+
+---
+
+## v2.6.0 (Stable / 稳定版)
+
+汇总 v2.5.0 稳定版之后（v2.5.1–v2.5.11 预览版）的改动，另有本版新增的两项。/ Everything since the v2.5.0 stable release (previews v2.5.1–v2.5.11), plus two changes new in this release.
+
+### 中文
+
+**本版新增**
+- **Apple ID：陈旧的 ADI 导致 -22410 时自动处理**（[#244](https://github.com/zheznanohana/nekodrop/issues/244)，感谢 @GUOLTAI 的排查和时间线）：装过旧 iTunes 的电脑会留下一年前的 `adi.pb`，Apple 会在 1 秒内回 -22410、连密码都不校验。现在遇到 -22410 时，会把 10 分钟内没有更新过的 ADI 文件移到旁边的备份文件夹（不删除），让这台电脑重新注册后自动重试一次；登录日志会写明移到了哪里。
+- **收到的 AirDrop 文字和备忘录自动复制到剪贴板**（[#248](https://github.com/zheznanohana/nekodrop/pull/248)，感谢 @jebhi）：整批都是纯文本或 Apple 备忘录时，正文会写入剪贴板，可以直接粘贴；通知和历史里的「复制」也优先复制正文。原文件照常保留。
+
+**新增网卡（均为实验性）**
+- Intel AX211（Meteor Lake，`8086:7E40`）（[#246](https://github.com/zheznanohana/nekodrop/pull/246)，感谢 @leod86）、Realtek RTL8852BE（[#242](https://github.com/zheznanohana/nekodrop/pull/242)，感谢 @xiaoyueRX）、Realtek RTL8922AE（[#233](https://github.com/zheznanohana/nekodrop/pull/233)，感谢 @dddd-zdf）、Intel AX201 的 SoF/HR2 变体（[#230](https://github.com/zheznanohana/nekodrop/pull/230)，感谢 @ZyphrZero）；Intel BE201 可以「同时上网」，重连不再让固件崩溃（[#241](https://github.com/zheznanohana/nekodrop/pull/241)、[#243](https://github.com/zheznanohana/nekodrop/pull/243)，感谢 @Zhanyuanium）。
+
+**AirDrop 与网络**
+- 修复重启后互相发现不了、跟着 iPhone 切到 44 信道后再也找不到它（[#186](https://github.com/zheznanohana/nekodrop/issues/186)）；同一台 iPhone 在雷达上出现两行（[#235](https://github.com/zheznanohana/nekodrop/pull/235)）；向 iPhone 发送偶尔立刻失败（[#193](https://github.com/zheznanohana/nekodrop/issues/193)）；MT7925 发大文件卡住（[#193](https://github.com/zheznanohana/nekodrop/issues/193)）。
+- iPhone 设成「仅限联系人」时明确提示原因（[#205](https://github.com/zheznanohana/nekodrop/issues/205)）。
+- 按需模式：网卡迟迟不还给 Windows（[#212](https://github.com/zheznanohana/nekodrop/pull/212)）；托盘退出时把 Wi-Fi 还给 Windows（[#237](https://github.com/zheznanohana/nekodrop/pull/237)）；Wi-Fi 的静态 IP 在交还网卡后保留，「同时上网」模式也沿用（[#225](https://github.com/zheznanohana/nekodrop/issues/225)）。
+- AX200 等网卡接管时报 code 12 的问题（[#236](https://github.com/zheznanohana/nekodrop/issues/236)）；蓝牙广播意外停止后自动恢复。
+- 「登录 Windows 时自动启动」被安全软件拦掉时改用「启动」文件夹（[#239](https://github.com/zheznanohana/nekodrop/issues/239)）。
+
+**华为分享、快速分享、互传**
+- 华为分享向平板/手机发送的多处失败（[#172](https://github.com/zheznanohana/nekodrop/issues/172)）；中文设备名乱码（[#208](https://github.com/zheznanohana/nekodrop/issues/208)）。
+- 快速分享支持多网卡局域网、BLE 发现和蓝牙 RFCOMM 传输（实验性，[#226](https://github.com/zheznanohana/nekodrop/pull/226)，感谢 @Benson5650）。
+- 互传联盟能认出只发 v1 广播的手机（只能接收，[#223](https://github.com/zheznanohana/nekodrop/pull/223)）；接收中断不再留下残缺文件（[#200](https://github.com/zheznanohana/nekodrop/pull/200)）。
+
+**界面与其他**
+- 托盘图标可选彩色或单色（[#207](https://github.com/zheznanohana/nekodrop/issues/207)）；Windows 分享里的链接、文字、图片也能发送（[#167](https://github.com/zheznanohana/nekodrop/issues/167)）。
+- Apple ID 登录可以自定义 Client Info / User-Agent，填得不匹配时给出提示（[#166](https://github.com/zheznanohana/nekodrop/issues/166)、[#244](https://github.com/zheznanohana/nekodrop/issues/244)）。
+- 可选让 Clash 客户端跟随 nekodrop 的 Wi-Fi（[#196](https://github.com/zheznanohana/nekodrop/pull/196)）；安装包瘦身（共享 .NET 运行时、去掉内核驱动目录）；诊断报告更好地隐藏用户名和设备名。
+
+### English
+
+**New in this release**
+- **Apple ID: a stale ADI behind -22410 is handled** ([#244](https://github.com/zheznanohana/nekodrop/issues/244), thanks @GUOLTAI for the timeline): an `adi.pb` left by an old iTunes made Apple answer -22410 within a second. On -22410 the ADI files (if none changed in the last 10 minutes) are moved to a backup folder next to them, not deleted, and sign-in is retried once with a fresh registration; the sign-in log says where they went.
+- **Received AirDrop text and Notes go to the clipboard** ([#248](https://github.com/zheznanohana/nekodrop/pull/248), thanks @jebhi): when a batch is all plain text or Apple Notes, the text is put on the clipboard, and "Copy" in notifications and history copies the text first. The files are kept.
+
+**New cards (all experimental)**
+- Intel AX211 on Meteor Lake (`8086:7E40`) ([#246](https://github.com/zheznanohana/nekodrop/pull/246), thanks @leod86), Realtek RTL8852BE ([#242](https://github.com/zheznanohana/nekodrop/pull/242), thanks @xiaoyueRX), Realtek RTL8922AE ([#233](https://github.com/zheznanohana/nekodrop/pull/233), thanks @dddd-zdf), the Intel AX201 SoF/HR2 variant ([#230](https://github.com/zheznanohana/nekodrop/pull/230), thanks @ZyphrZero); the Intel BE201 runs Concurrent and a reconnect no longer crashes its firmware ([#241](https://github.com/zheznanohana/nekodrop/pull/241), [#243](https://github.com/zheznanohana/nekodrop/pull/243), thanks @Zhanyuanium).
+
+**AirDrop and networking**
+- Fixed: no discovery after a reboot, and losing the iPhone for good after following it to channel 44 ([#186](https://github.com/zheznanohana/nekodrop/issues/186)); one iPhone shown twice on the radar ([#235](https://github.com/zheznanohana/nekodrop/pull/235)); sends to an iPhone failing at once now and then, and MT7925 large sends stalling ([#193](https://github.com/zheznanohana/nekodrop/issues/193)).
+- An iPhone set to Contacts Only is now named as the reason ([#205](https://github.com/zheznanohana/nekodrop/issues/205)).
+- On demand: the card not going back to Windows ([#212](https://github.com/zheznanohana/nekodrop/pull/212)); quitting from the tray gives Wi-Fi back ([#237](https://github.com/zheznanohana/nekodrop/pull/237)); a static Wi-Fi IP survives the hand-back and is used in Concurrent mode too ([#225](https://github.com/zheznanohana/nekodrop/issues/225)).
+- Code 12 when taking AX200-class cards ([#236](https://github.com/zheznanohana/nekodrop/issues/236)); the Bluetooth advertisement restarts if it stops.
+- "Start with Windows" falls back to the Startup folder when security software blocks the Run key ([#239](https://github.com/zheznanohana/nekodrop/issues/239)).
+
+**Huawei Share, Quick Share, MTA**
+- Several Huawei Share send failures to tablets and phones ([#172](https://github.com/zheznanohana/nekodrop/issues/172)); garbled Chinese device names ([#208](https://github.com/zheznanohana/nekodrop/issues/208)).
+- Quick Share over several adapters, BLE discovery and Bluetooth RFCOMM (experimental, [#226](https://github.com/zheznanohana/nekodrop/pull/226), thanks @Benson5650).
+- MTA recognises phones that only send v1 advertisements (receive only, [#223](https://github.com/zheznanohana/nekodrop/pull/223)); an interrupted receive no longer leaves a partial file ([#200](https://github.com/zheznanohana/nekodrop/pull/200)).
+
+**UI and other**
+- Colour or monochrome tray icon ([#207](https://github.com/zheznanohana/nekodrop/issues/207)); links, text and pictures from the Windows Share sheet can be sent ([#167](https://github.com/zheznanohana/nekodrop/issues/167)).
+- Custom Apple ID sign-in headers, with a hint when they don't match ([#166](https://github.com/zheznanohana/nekodrop/issues/166), [#244](https://github.com/zheznanohana/nekodrop/issues/244)).
+- Optional: let a Clash client follow nekodrop's Wi-Fi ([#196](https://github.com/zheznanohana/nekodrop/pull/196)); a smaller installer (shared .NET runtime, no kernel-driver folder); the diagnostic report hides user and device names better.
+
+本版新增的两项和实验性网卡只经过编译、自测和 CI，ADI 处理没有在真机上复现过 / The two new changes and the experimental cards passed build, self-tests and CI only; the ADI handling was not reproduced on real hardware.
 
 ---
 
