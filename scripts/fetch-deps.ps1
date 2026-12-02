@@ -54,7 +54,7 @@ if ($Rtw89Only) {
 }
 
 Get-Repo winawdl https://github.com/raph559/winawdl.git 0db7031589dc2bca03c0893db341176376962047
-Get-Repo 'winawdl\upstream\devourer' https://github.com/xiaoyueRX/devourer.git f7956680ec38ae7a9a50392e010f0c566b38c3dc
+Get-Repo 'winawdl\upstream\devourer' https://github.com/xiaoyueRX/devourer.git 64bda5ae110f9fa2bb92178f18f2b6a7ac97eab0
 Get-Repo ForbiddenItlwm https://github.com/retropineaple/ForbiddenItlwm.git 96ff71e0211789239f6fbf6b64ac8e7fd22b41aa
 Get-Repo WirDrop https://github.com/JungyoKim/WirDrop.git 7c5308ca7fb9ee3d375e4c4ca93f7f9d6a7542a6
 Get-Repo quickshare-cli https://github.com/adityatelange/quickshare-cli-py.git 891c73b88720587470cec602bfe5a9cc321ef25a
