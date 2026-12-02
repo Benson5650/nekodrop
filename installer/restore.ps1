@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Continue'
 # in step with iwxradio/src/cards.h, app/service/CardCatalog.cs,
 # driver/regproxy/winawdl_regproxy.inf, installer/report.ps1 and install.ps1.
 $SupportedIntelIds = @('43F0', 'A0F0', '02F0', '06F0', '34F0', '3DF0', '4DF0', '2723', '2725', '7A70', '7AF0', '51F0', '51F1', '54F0', '7F70', '7740', 'A840')
-$KnownCatalogIds = @($SupportedIntelIds | ForEach-Object { "8086:$_" }) + @('8086:272B', '10EC:C852', '14C3:7902', '14C3:7961', '14C3:0608', '14C3:7922', '14C3:0616', '14C3:7925', '14C3:0717')
+$KnownCatalogIds = @($SupportedIntelIds | ForEach-Object { "8086:$_" }) + @('8086:272B', '10EC:C852', '10EC:8922', '14C3:7902', '14C3:7961', '14C3:0608', '14C3:7922', '14C3:0616', '14C3:7925', '14C3:0717')
 $ProxyInfNames = @('winawdl_regproxy.inf', 'nekodrop-wlan.inf')
 $ProxyServices = @('WUDFRd', 'nekodrop-wlan')
 $ProxyProvider = 'winairdrop project'
@@ -351,13 +351,19 @@ if ($SelfTest) {
   $rivetPkg = Select-VendorInfPackage @() $rivetOnly '8086' 'C:\Windows' { param($p) $false } { param($p) '' }
   if ($rivetPkg -ne 'C:\Windows\INF\oem13.inf') { $fail += "Rivet Networks Intel fallback picked '$rivetPkg', want oem13.inf" }
 
-  # 3. Realtek 10EC:C852 selection and driver-store fallback (never picks Intel's package).
+  # 3. Realtek 10EC:C852 and 10EC:8922 selection and driver-store fallback (never picks Intel's package).
   $rtlDevs = @(
     (Dev 'PCI\VEN_10EC&DEV_8168&SUBSYS_86771043\4&1' 'rt640x64' 'oem9.inf' 'Realtek'),
     (Dev 'PCI\VEN_10EC&DEV_C852&SUBSYS_C85210EC\4&2' 'rtwlane602' 'oem21.inf' 'Realtek Semiconductor Corp.')
   )
   $pickedRtl = Resolve-RestoreTargetDevice $rtlDevs $pubProxy
   if (-not $pickedRtl -or $pickedRtl.InstanceId -notmatch 'DEV_C852') { $fail += 'Realtek 10EC:C852 not selected' }
+  $rtw89Devs = @(
+    (Dev 'PCI\VEN_10EC&DEV_8168&SUBSYS_86771043\4&1' 'rt640x64' 'oem9.inf' 'Realtek'),
+    (Dev 'PCI\VEN_10EC&DEV_8922&SUBSYS_892210EC\4&2' 'rtwlane711' 'oem18.inf' 'Realtek Semiconductor Corp.')
+  )
+  $pickedRtw89 = Resolve-RestoreTargetDevice $rtw89Devs $pubProxy
+  if (-not $pickedRtw89 -or $pickedRtw89.InstanceId -notmatch 'DEV_8922') { $fail += 'Realtek 10EC:8922 not selected' }
   $rtlPkg = Select-VendorInfPackage @() $store '10EC' 'C:\Windows' { param($p) $false } { param($p) '' }
   if ($rtlPkg -ne 'C:\Windows\INF\oem21.inf') { $fail += "Realtek store fallback picked '$rtlPkg', want oem21.inf" }
   $intelOnlyStore = @((Drv 'oem11.inf' 'netwtw14.inf' 'Intel Corporation' 'Net' '08/15/2024 23.80.0.7'))
@@ -455,7 +461,7 @@ if ($svc) {
   Set-Service NekoDropService -StartupType Disabled
   '   service stopped and disabled'
 }
-Get-Process nekodrop-radio, nekodrop-radio-rtl, nekodrop-radio-mt, nekodrop-radio-mtk, awdld -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process nekodrop-radio, nekodrop-radio-rtl, nekodrop-radio-rtw89, nekodrop-radio-mt, nekodrop-radio-mtk, awdld -ErrorAction SilentlyContinue | Stop-Process -Force
 Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
   Where-Object { $_.CommandLine -like '*airdrop*engine.py*' } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

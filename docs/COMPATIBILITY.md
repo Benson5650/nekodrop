@@ -37,13 +37,14 @@ nekodrop drives the Wi-Fi chip directly from user mode so Windows can speak Appl
 
 ---
 
-## Realtek (`VEN_10EC`) — `devourer` backend
+## Realtek (`VEN_10EC`) — `devourer` & `rtw89radio` backends
 
 | Card / Family | PCI Device IDs | Modes | Status |
 |---|---|---|---|
 | **Realtek RTL8852CE** | `C852` | On-Demand (native Wi-Fi kept by Windows) | ⚠️ **Built-in, untested inside nekodrop** (ships native `nekodrop-radio-rtl.exe` from [winawdl](https://github.com/raph559/winawdl)/`devourer` with A-MPDU; compiled and offline-tested in CI, awaiting real-hardware confirmation inside nekodrop; Intel default behavior unchanged) |
+| **Realtek RTL8922AE** | `8922` | On-Demand (native Wi-Fi kept by Windows) | 🧪 **Experimental** (`rtw89radio/`, `nekodrop-radio-rtw89.exe`, [RTL8922AE.md](RTL8922AE.md)). Ports `rtw89` (BE) bring-up (`rtw8922a_fw-4.bin`, ELM PHY tables, late RFK, `QTA_SCC`, regulatory TX power limits, `ADDR_CAM_V0`, 5 GHz BT coexistence grant fix) for 20/40/80 MHz AWDL monitor/inject. See the hardware test notes for the prototype configuration |
 | **Realtek RTL8852BE / RTL8851BE** | `B852` `B85B` `B851` | On-Demand | 🚧 Planned right after RTL8852CE (leverages `OpenIPC/devourer` `KESTREL_8852B`) |
-| Realtek RTL8852AE / RTL8922AE | `8852` `8922` | On-Demand | 🗓️ Planned |
+| Realtek RTL8852AE | `8852` | On-Demand | 🗓️ Planned |
 
 ---
 

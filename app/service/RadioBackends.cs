@@ -44,6 +44,7 @@ public static class RadioBackends
     {
         new IwxRadioBackend(),
         new DevourerRadioBackend(),
+        new Rtw89RadioBackend(),
         new Mt76RadioBackend(),
         new MtkRadioBackend(),
     }.ToDictionary(b => b.Kind);
@@ -98,6 +99,23 @@ public sealed class DevourerRadioBackend : IRadioBackend
     public string ExeName => "nekodrop-radio-rtl.exe";
 
     public IReadOnlyList<string> BuildArgs(RadioStart s) => [s.Channel.ToString(), "--width", s.Width.ToString()];
+}
+
+/// <summary>
+/// Realtek RTL8922AE: nekodrop-radio-rtw89.exe (rtw89radio/). Monitor and inject
+/// only (no station, so CardCatalog runs it on demand), taking --country when known.
+/// </summary>
+public sealed class Rtw89RadioBackend : IRadioBackend
+{
+    public RadioBackendKind Kind => RadioBackendKind.Rtw89;
+    public string ExeName => "nekodrop-radio-rtw89.exe";
+
+    public IReadOnlyList<string> BuildArgs(RadioStart s)
+    {
+        var args = new List<string> { s.Channel.ToString(), "--width", s.Width.ToString() };
+        if (s.Country is { Length: 2 } c && c != "ZZ" && c != "00") args.AddRange(["--country", c]);
+        return args;
+    }
 }
 
 /// <summary>

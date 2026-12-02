@@ -2825,10 +2825,8 @@ public sealed class Supervisor : IDisposable
     }
 
     /// <summary>
-    /// Stops the radio and awdld. Returns true only when the Intel radio
-    /// exited through `quit` with a clean IwxDevice::stop(); a hard kill, a
-    /// timeout or a non-zero radio exit means the caller must keep the PnP
-    /// restart as the fallback.
+    /// Stops awdld and the radio. A forced stop or a failed radio shutdown
+    /// means the caller must keep the PnP restart as the fallback.
     /// </summary>
     bool KillDaemons()
     {
@@ -2846,8 +2844,10 @@ public sealed class Supervisor : IDisposable
                     // IwxDevice::stop() similarly resets the Intel firmware and DMA. A hard
                     // kill skips it and leaves the card in a degraded AWDL state; Windows then
                     // joins Wi-Fi but transfers at a fraction of the link rate.
+                    // RTL8922AE also needs its orderly HAXI/DMA and firmware power-down
+                    // before handing the card back to the Windows driver.
                     if (ReferenceEquals(p, _radio) &&
-                        _profile.Backend is RadioBackendKind.MtkRadio or RadioBackendKind.Iwx)
+                        _profile.Backend is RadioBackendKind.MtkRadio or RadioBackendKind.Iwx or RadioBackendKind.Rtw89)
                     {
                         try
                         {
@@ -2858,7 +2858,8 @@ public sealed class Supervisor : IDisposable
                         catch (Exception) { }
                         if (p.WaitForExit(6000))
                         {
-                            if (ReferenceEquals(p, _radio) && _profile.Backend == RadioBackendKind.Iwx)
+                            if (ReferenceEquals(p, _radio) &&
+                                _profile.Backend is RadioBackendKind.Iwx or RadioBackendKind.Rtw89)
                                 clean &= p.ExitCode == 0;
                             continue;
                         }

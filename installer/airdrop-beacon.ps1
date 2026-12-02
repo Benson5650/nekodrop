@@ -188,6 +188,9 @@ public static class AirDropBeaconWatch {
     if (-not $doPulse -and -not $isLooking -and $standbyInterval -gt 0 -and (Get-Date) -ge $nextStandbyPulse) {
       $doPulse = $true
     }
+    if (-not $doPulse -and (-not $publisher -or "$($publisher.Status)" -ne 'Started')) {
+      $doPulse = $true
+    }
     if ($doPulse) {
       try { if ($publisher) { $publisher.Stop() } } catch { }
       for ($w = 0; $w -lt 5; $w++) {
