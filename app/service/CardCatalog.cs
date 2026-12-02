@@ -285,6 +285,7 @@ public static class CardCatalog
         if (!TryParsePciId(instanceOrHardwareId, out var v, out var d)) return null;
         var m = ManualModels.FirstOrDefault(x => x.Key == modelKey);
         if (m is null || m.VendorId != v || (m.Key == "mt7925" && d is not ("7925" or "0717"))) return null;
+        if (m.Backend == RadioBackendKind.Rtw89 && d != "8922") return null;
         return new AdapterProfile(v, d, v switch { "8086" => "Intel", "14C3" => "MediaTek", _ => "Realtek" }, m.Name + " (chosen in settings)", m.Backend,
                                   m.Capabilities, ProxyInf, ProxyService, ProxyProvider, m.VendorProviderPatterns,
                                   Active: true, RadioFamily: m.Backend == RadioBackendKind.Iwx ? m.Key : null);
@@ -495,6 +496,7 @@ public static class CardCatalog
         }
         var mr89 = ManualProfile("PCI\\VEN_10EC&DEV_8922", "rtl8922ae");
         Check(mr89 is { Backend: RadioBackendKind.Rtw89, RadioFamily: null }, "manual rtl8922ae profile");
+        Check(ManualProfile(@"PCI\VEN_10EC&DEV_C852", "rtl8922ae") is null, "manual rtl8922ae rejects other Realtek device IDs");
 
         // Built-in MediaTek MT7902: active, Mt76 backend, Concurrent kept; the station
         // config and the country go to the radio, no Intel option does.
