@@ -336,5 +336,68 @@ class SendAskRetryTests(unittest.TestCase):
         events.say.assert_any_call('send', id='s1', state=engine.sender.SENT, total=100, done=100)
 
 
+class PeerAddressTests(unittest.TestCase):
+    """An ask must name the sender's address, not only its display name."""
+
+    class Recorder:
+        def __init__(self):
+            self.events = []
+
+        def say(self, event, **fields):
+            self.events.append({'event': event, **fields})
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.heard = self.Recorder()
+        settings = SimpleNamespace(ask=False, dest=self.folder.name)
+        self.incoming = engine.Incoming(self.heard, settings)
+
+    @staticmethod
+    def ask(name, files=1):
+        return {
+            'SenderComputerName': name,
+            'SenderModelName': 'iPhone',
+            'Files': [{'FileName': f'item{number}.jpg', 'FileSize': 10,
+                       'FileType': 'public.jpeg'} for number in range(files)],
+        }
+
+    def test_asked_incoming_and_stored_carry_the_sender_address(self):
+        address = 'fe80::807e:34ff:fe56:c1c9'
+        accepted = self.incoming.asked(self.ask('doubao-iPhobos'), address, lambda: False)
+        self.assertIsNotNone(accepted)
+        self.incoming.upload_started(accepted, 'upload-1', 10)
+        self.incoming.upload_progress(accepted, 5)
+        self.incoming.stored(accepted, ['item0.jpg'])
+        for event in self.heard.events:
+            if event['event'] in ('asked', 'answered', 'incoming', 'stored'):
+                self.assertEqual((event['peer'], event['address']), (address, address),
+                                 f"{event['event']} lost the sender address")
+
+    def test_two_senders_with_one_name_keep_their_own_address(self):
+        first, second = 'fe80::1', 'fe80::2'
+        self.incoming.asked(self.ask('doubao-iPhobos'), first, lambda: False)
+        self.incoming.asked(self.ask('doubao-iPhobos'), second, lambda: False)
+        asked = [event for event in self.heard.events if event['event'] == 'asked']
+        self.assertEqual([event['address'] for event in asked], [first, second])
+
+    def test_upload_without_an_ask_still_carries_its_address(self):
+        address = 'fe80::3'
+        self.incoming.upload_started(None, 'upload-2', 10, address=address)
+        for event in self.heard.events:
+            self.assertEqual((event['peer'], event['address']), (address, address))
+
+    def test_peer_event_reports_its_address(self):
+        heard = self.Recorder()
+        looking = engine.Looking(heard, None, None)
+        key = 'fe80::807e:34ff:fe56:c1c9'
+        peer = engine.Peer(key, 8770)
+        looking._peers[key] = peer
+        with mock.patch.object(sender, 'receiver_identity', return_value=('doubao-iPhobos', 'iPhone')):
+            looking._probe(key, peer, None, engine.threading.Event())
+        peer_event = next(event for event in heard.events if event['event'] == 'peer')
+        self.assertEqual((peer_event['id'], peer_event['address']), (key, key))
+
+
 if __name__ == '__main__':
     unittest.main()

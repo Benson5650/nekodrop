@@ -6,6 +6,18 @@
 
 ---
 
+## Unreleased
+
+### 中文
+
+- **同一台 iPhone 在雷达上出现两行**：接收请求先到、设备发现后到时（例如面板闲置一段时间后才重新打开），界面会先给请求建一个占位行，随后又在真实设备地址下建一行。现在引擎在 `asked`、`incoming`、`peer` 等事件里带上发送方的地址，界面按地址（其他协议按引擎的设备 id）关联请求和设备，先到的请求会由真实设备行接管；名字只用于显示，两台同名但地址不同的设备不会再被并成一台。没有地址的旧引擎仍按唯一的同名设备兜底。LocalSend、Quick Share、华为分享和互传联盟共用这条路径，行为不变。
+
+### English
+
+- **The same iPhone appeared twice on the radar**: when an incoming request arrived before device discovery (for example after the panel had been idle), the request got a placeholder row and the later peer row was added separately. The engine now carries the sender's address on `asked`, `incoming` and `peer` events, and the client matches a request to its device by address (or by the engine's peer id for other protocols); a request that arrived first is taken over by the real device row. The name is display only, so two devices with the same name but different addresses stay apart. An older engine that reports no address still falls back to a unique name. LocalSend, Quick Share, Huawei Share and Android Share use the same path and keep working.
+
+---
+
 ## v2.5.5 (Preview / 预览版)
 
 ### 中文

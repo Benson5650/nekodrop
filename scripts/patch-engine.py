@@ -11,6 +11,9 @@
 #   one with SSLV3_ALERT_BAD_CERTIFICATE on both /Discover and /Ask; AirDrop
 #   receivers accept connections without a client cert, and identity rides in
 #   the plist record instead.  Without this the send direction cannot work.
+# - The sender's address is carried on asked, answered, incoming, stored, lost
+#   and peer events, so the client matches a request to a peer by identity
+#   rather than by display name (two devices may share a name).
 import pathlib
 import sys
 
@@ -2061,3 +2064,114 @@ _hook('receiver.py', [
         '            return' + NL,
     ),
 ], 'def _abort_upload(', 'AirDrop receive-side cancellation')
+
+
+# Sender address on transfer events: an ask may arrive before mDNS has listed
+# the same phone.  The client then had only the display name to match by, so
+# two devices with one name could merge, and an ask plus its later peer row
+# showed the same device twice.  The HTTP handler already knows the sender's
+# IPv6 address; carry it (and the peer id it doubles as for AirDrop) on asked,
+# answered, incoming, stored and lost, and on peer.  Extra fields are ignored
+# by older clients, and the wire commands are unchanged.
+_hook('receiver.py', [
+    (
+        '    def upload_started(self, accepted, tid, total):' + NL,
+        '    def upload_started(self, accepted, tid, total, address=None):' + NL,
+    ),
+    (
+        '        token = watcher.upload_started(self.accepted, tid, announced_bytes(self.headers))' + NL,
+        '        token = watcher.upload_started(self.accepted, tid, announced_bytes(self.headers),' + NL +
+        '                                       self.client_address[0])' + NL,
+    ),
+], 'upload_started(self, accepted, tid, total, address=None)', 'sender address on upload events')
+
+_hook('engine.py', [
+    (
+        '        self.key = key' + NL +
+        '        self.total = total' + NL +
+        '        self.folder = None' + NL,
+        '        self.key = key' + NL +
+        '        self.total = total' + NL +
+        '        self.address = None' + NL +
+        '        self.folder = None' + NL,
+    ),
+    (
+        "    def _open(self, sender_name, model, files, links, waits, urls=None, contact=False, icon=''):" + NL,
+        "    def _open(self, sender_name, model, files, links, waits, urls=None, contact=False, icon=''," + NL +
+        '              address=None):' + NL,
+    ),
+    (
+        "        self.events.say('asked', id=key, sender=sender_name, model=model, files=files," + NL +
+        '                        links=links, urls=urls or [], contact=contact, icon=icon, total=total, waits=waits)' + NL +
+        '        return Accepted(key, total)' + NL,
+        "        self.events.say('asked', id=key, sender=sender_name, model=model, files=files," + NL +
+        '                        links=links, urls=urls or [], contact=contact, icon=icon, total=total, waits=waits,' + NL +
+        '                        peer=address, address=address)' + NL +
+        '        accepted = Accepted(key, total)' + NL +
+        '        accepted.address = address' + NL +
+        '        return accepted' + NL,
+    ),
+    (
+        "        accepted = self._open(ask.get('SenderComputerName'), ask.get('SenderModelName')," + NL +
+        '                              announced_files(ask), links, waits, urls=urls, contact=contact, icon=icon)' + NL,
+        "        accepted = self._open(ask.get('SenderComputerName'), ask.get('SenderModelName')," + NL +
+        '                              announced_files(ask), links, waits, urls=urls, contact=contact, icon=icon,' + NL +
+        '                              address=address)' + NL,
+    ),
+    (
+        '        self.events.say(\'answered\', id=accepted.key, how=how)' + NL,
+        '        self.events.say(\'answered\', id=accepted.key, how=how,' + NL +
+        '                        peer=accepted.address, address=accepted.address)' + NL,
+    ),
+    (
+        "            self.events.say('lost', id=accepted.key, reason='nothing arrived')" + NL,
+        "            self.events.say('lost', id=accepted.key, reason='nothing arrived'," + NL +
+        '                            peer=accepted.address, address=accepted.address)' + NL,
+    ),
+    (
+        '    def upload_started(self, accepted, tid, total):' + NL,
+        '    def upload_started(self, accepted, tid, total, address=None):' + NL,
+    ),
+    (
+        '            accepted = self._open(None, None, [], 0, False)' + NL,
+        '            accepted = self._open(None, None, [], 0, False, address=address)' + NL,
+    ),
+    (
+        '            self.events.say(\'answered\', id=accepted.key, how=\'accepted\')' + NL,
+        '            self.events.say(\'answered\', id=accepted.key, how=\'accepted\',' + NL +
+        '                            peer=accepted.address, address=accepted.address)' + NL,
+    ),
+    (
+        '        accepted.total = total or accepted.total' + NL +
+        '        accepted.folder = self.settings.dest' + NL +
+        "        self.events.say('incoming', id=accepted.key, done=0, total=accepted.total)" + NL,
+        '        accepted.total = total or accepted.total' + NL +
+        '        accepted.folder = self.settings.dest' + NL +
+        '        if accepted.address is None:' + NL +
+        '            accepted.address = address' + NL +
+        "        self.events.say('incoming', id=accepted.key, done=0, total=accepted.total," + NL +
+        '                        peer=accepted.address, address=accepted.address)' + NL,
+    ),
+    (
+        "        self.events.say('incoming', id=token.key, done=shown, total=token.total)" + NL,
+        "        self.events.say('incoming', id=token.key, done=shown, total=token.total," + NL +
+        '                        peer=token.address, address=token.address)' + NL,
+    ),
+    (
+        "        self.events.say('stored', id=token.key, folder=token.folder or self.settings.dest," + NL +
+        '                        names=names, live=transfer.live_photos(names))' + NL,
+        "        self.events.say('stored', id=token.key, folder=token.folder or self.settings.dest," + NL +
+        '                        names=names, live=transfer.live_photos(names),' + NL +
+        '                        peer=token.address, address=token.address)' + NL,
+    ),
+    (
+        "        self.events.say('lost', id=token.key, reason=reason)" + NL,
+        "        self.events.say('lost', id=token.key, reason=reason," + NL +
+        '                        peer=token.address, address=token.address)' + NL,
+    ),
+    (
+        "            self.events.say('peer', id=key, name=peer.name, model=peer.model)" + NL,
+        "            self.events.say('peer', id=key, name=peer.name, model=peer.model," + NL +
+        '                            address=peer.address)' + NL,
+    ),
+], 'peer=accepted.address', 'sender address on transfer events')

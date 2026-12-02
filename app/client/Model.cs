@@ -21,9 +21,14 @@ public abstract class Observable : INotifyPropertyChanged
 public sealed class Device : Observable
 {
     public required string Id { get; init; }
-    string _name = "", _model = "", _status = L.T("dev.ready"), _protocol = "airdrop";
+    string _name = "", _model = "", _status = L.T("dev.ready"), _protocol = "airdrop", _address = "";
     double _progress;
     bool _busy;
+    /// <summary>
+    /// Where the peer was seen, when its protocol reports an address (AirDrop's
+    /// link-local IPv6). Id stays the identity; Name is only what is displayed.
+    /// </summary>
+    public string Address { get => _address; set => Set(ref _address, value); }
     public string Name { get => _name; set { Set(ref _name, value); Raise(nameof(Glyph)); } }
     public string Model { get => _model; set { Set(ref _model, value); Raise(nameof(Glyph)); } }
     public string Protocol { get => _protocol; set { Set(ref _protocol, value); Raise(nameof(IsMta)); } }
@@ -69,6 +74,13 @@ public sealed class Request : Observable
     public required string Sender { get; init; }
     public required string Model { get; init; }
     public required string What { get; init; }
+    /// <summary>
+    /// The engine's identity for the sender, when it reports one (LocalSend's
+    /// fingerprint, or an AirDrop peer id). Kept apart from the display name.
+    /// </summary>
+    public string? PeerId { get; set; }
+    /// <summary>The sender's network address, when the engine reports one.</summary>
+    public string? PeerAddress { get; set; }
     string _status = L.T("req.waiting");
     double _progress;
     bool _receiving;
