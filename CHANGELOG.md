@@ -6,15 +6,23 @@
 
 ---
 
-## Unreleased / 未发布
+## v2.5.7 (Preview / 预览版)
 
 ### 中文
 
-- **新增 Realtek RTL8922AE（`10EC:8922`，Wi-Fi 7）实验性按需模式支持**：新增用户态 `rtw89radio` 驱动（`nekodrop-radio-rtw89.exe`），完整实现固件加载、ELM PHY 表与 RFK 校准、`QTA_SCC` 收发、分地区功率表与 5 GHz 蓝牙共存授权。
+- **新增 Realtek RTL8922AE（`10EC:8922`，Wi-Fi 7）实验性按需模式支持**（[#233](https://github.com/zheznanohana/nekodrop/pull/233)，感谢 @dddd-zdf）：新增用户态驱动 `nekodrop-radio-rtw89.exe`，包含固件加载、PHY 表与射频校准、收发、分地区功率表和 5 GHz 蓝牙共存。作者在真机上与 iPhone 双向传输成功；目前电脑发 iPhone 明显慢（约 0.4 MB/s，iPhone 发电脑约 2 MB/s）。只在这张卡上生效。
+- **从托盘退出 nekodrop 时把 Wi-Fi 还给 Windows**（[#237](https://github.com/zheznanohana/nekodrop/pull/237)，感谢 @dddd-zdf）：以前托盘「退出」只关掉界面，后台服务还占着网卡，「同时上网」模式下网卡一直不还。现在退出时会把网卡还给 Windows 并暂停服务，再次打开 nekodrop 时恢复；按需模式下还会恢复接管前 Windows 的 Wi-Fi 开关状态。「同时上网」模式尚未在真机上验证。
+- **AX200 等网卡接管时报 code 12、之后连 Intel 驱动也起不来**（[#236](https://github.com/zheznanohana/nekodrop/issues/236)，感谢 @eliemiya）：nekodrop 的驱动没有申请 MSI 中断，Windows 只好给网卡分配传统线中断，个别主板没有把它接到 Wi-Fi 插槽，就会报「找不到足够的可用资源」（code 12），而且还回 Intel 驱动后也要重启才恢复。现在和 Intel 驱动一样申请 MSI，拿不到时 Windows 会自动退回原来的方式。尚未在出问题的机器上验证。
+- **从 Edge 分享链接给 nekodrop 时，分享面板和 Edge 可能一起卡住**（[#167](https://github.com/zheznanohana/nekodrop/issues/167)，感谢 @mea0080）：读取分享内容改为在后台线程进行、最多等 20 秒，并且无论成败都会通知分享面板结束。
+- **蓝牙广播意外停止后自动恢复**（[#233](https://github.com/zheznanohana/nekodrop/pull/233)）：AirDrop 的蓝牙广播状态不再是「已开始」时会重新启动。
 
 ### English
 
-- **Added Realtek RTL8922AE (`10EC:8922`, Wi-Fi 7) experimental On-Demand support**: added the `rtw89radio/` user-mode radio daemon (`nekodrop-radio-rtw89.exe`) implementing firmware download, ELM PHY tables, late RFK, `QTA_SCC` TX/RX, regulatory TX power limits, and 5 GHz Bluetooth coexistence grants.
+- **Experimental on-demand support for Realtek RTL8922AE (`10EC:8922`, Wi-Fi 7)** ([#233](https://github.com/zheznanohana/nekodrop/pull/233), thanks @dddd-zdf): a new user-mode radio, `nekodrop-radio-rtw89.exe`, with firmware download, PHY tables and RF calibration, TX/RX, regulatory power limits and 5 GHz Bluetooth coexistence. Two-way transfers with an iPhone worked on the author's hardware; sending to the iPhone is slow for now (about 0.4 MB/s, about 2 MB/s the other way). Applies to this card only.
+- **Quitting from the tray gives Wi-Fi back to Windows** ([#237](https://github.com/zheznanohana/nekodrop/pull/237), thanks @dddd-zdf): Quit used to close only the window while the service kept the card, and in Concurrent mode it never gave it back. Quit now hands the card back and pauses the service until nekodrop is opened again; in On demand it also restores Windows' Wi-Fi switch as it was. Concurrent mode has not been tested on hardware.
+- **AX200 and other cards: code 12 when taken, and the Intel driver stuck afterwards** ([#236](https://github.com/zheznanohana/nekodrop/issues/236), thanks @eliemiya): nekodrop's driver did not ask for an MSI interrupt, so Windows gave the card a line-based one, which some boards do not route to the Wi-Fi slot: "not enough free resources" (code 12), and the Intel driver needed a restart afterwards. It now asks for MSI like the Intel driver; Windows falls back where MSI cannot be had. Not yet tested on an affected PC.
+- **Sharing a link from Edge to nekodrop could freeze the share sheet and Edge** ([#167](https://github.com/zheznanohana/nekodrop/issues/167), thanks @mea0080): the shared data is read on a worker thread for at most 20 s, and the sheet is always told the share finished.
+- **A stalled Bluetooth beacon restarts itself** ([#233](https://github.com/zheznanohana/nekodrop/pull/233)): the AirDrop BLE publisher is restarted when its status is no longer Started.
 
 ---
 
