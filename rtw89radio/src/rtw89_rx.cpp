@@ -10,6 +10,20 @@ namespace {
 using namespace rtw89_regs;
 
 constexpr uint32_t kRxBdHeaderSize = sizeof(uint32_t);
+constexpr size_t kWifiHeaderLength = 24;
+constexpr size_t kAwdlFixedLength = 16;
+constexpr size_t kAwdlTlvOffset = kWifiHeaderLength + kAwdlFixedLength;
+constexpr size_t kAwdlTlvHeaderLength = 3;
+constexpr uint8_t kAwdlActionFrameControl = 0xd0;
+constexpr std::array<uint8_t, 5> kAwdlActionSignature{0x7f, 0x00, 0x17, 0xf2, 0x08};
+constexpr uint8_t kAwdlIeee80211Container = 17;
+constexpr uint8_t kAwdlHtCapabilities = 7;
+constexpr uint8_t kVhtCapabilitiesElement = 191;
+constexpr size_t kVhtCapabilitiesLength = 12;
+
+uint16_t read_le16(std::span<const uint8_t> bytes) {
+    return static_cast<uint16_t>(bytes[0] | (static_cast<uint16_t>(bytes[1]) << 8));
+}
 
 std::optional<RxDescInfo> read_rxbd_descriptor(std::span<const uint8_t> written) {
     if (written.size() < kRxBdHeaderSize + sizeof(RxDescShortV2)) return std::nullopt;
@@ -37,6 +51,47 @@ std::optional<std::string> beacon_ssid(std::span<const uint8_t> ies) {
         ies = ies.subspan(length + 2);
     }
     return std::nullopt;
+}
+
+std::optional<uint8_t> contiguous_vht_streams(uint16_t rx_mcs_map) {
+    bool unavailable = false;
+    uint8_t streams = 0;
+    for (unsigned stream = 0; stream < 8; ++stream) {
+        const unsigned mcs = (rx_mcs_map >> (2 * stream)) & 3u;
+        if (mcs == 3) {
+            unavailable = true;
+        } else if (unavailable) {
+            // A peer must not advertise a later stream after an unavailable
+            // one: the MCS map is a contiguous stream prefix.
+            return std::nullopt;
+        } else if (streams < 2) {
+            ++streams;
+        }
+    }
+    return streams ? std::optional<uint8_t>(streams) : std::nullopt;
+}
+
+template <typename Handler>
+bool walk_awdl_tlvs(std::span<const uint8_t> frame, Handler&& handler) {
+    if (frame.size() < kAwdlTlvOffset || frame[0] != kAwdlActionFrameControl ||
+        !std::equal(kAwdlActionSignature.begin(), kAwdlActionSignature.end(),
+                    frame.begin() + kWifiHeaderLength))
+        return false;
+
+    size_t offset = kAwdlTlvOffset;
+    while (offset < frame.size()) {
+        const size_t remaining = frame.size() - offset;
+        if (remaining < kAwdlTlvHeaderLength) {
+            return remaining <= 2 &&
+                   std::all_of(frame.begin() + offset, frame.end(), [](uint8_t byte) { return byte == 0; });
+        }
+        const auto type = frame[offset];
+        const size_t length = read_le16(frame.subspan(offset + 1, 2));
+        if (length > frame.size() - offset - kAwdlTlvHeaderLength) return false;
+        if (!handler(type, frame.subspan(offset + kAwdlTlvHeaderLength, length))) return false;
+        offset += kAwdlTlvHeaderLength + length;
+    }
+    return true;
 }
 
 } // namespace
@@ -115,6 +170,47 @@ std::optional<WifiAddresses> wifi_addresses(std::span<const uint8_t> frame) {
         return WifiAddresses{a1, address_at(frame, 24), a3, std::nullopt};
     default: return WifiAddresses{a1, a2, a1, a3};
     }
+}
+
+std::optional<VhtRxCapabilities> awdl_vht_rx_capabilities(std::span<const uint8_t> frame) {
+    std::optional<VhtRxCapabilities> result;
+    const bool valid = walk_awdl_tlvs(frame, [&result](uint8_t type, std::span<const uint8_t> value) {
+        if (type == kAwdlIeee80211Container) {
+            size_t inner = 0;
+            while (inner < value.size()) {
+                if (value.size() - inner < 2) return false;
+                const auto element_id = value[inner];
+                const size_t element_length = value[inner + 1];
+                if (element_length > value.size() - inner - 2) return false;
+                if (element_id == kVhtCapabilitiesElement) {
+                    if (element_length != kVhtCapabilitiesLength || result) return false;
+                    const auto element = value.subspan(inner + 2, element_length);
+                    const uint16_t rx_mcs_map = read_le16(element.subspan(4, 2));
+                    const auto streams = contiguous_vht_streams(rx_mcs_map);
+                    if (!streams) return false;
+                    result = VhtRxCapabilities{rx_mcs_map, *streams};
+                }
+                inner += 2 + element_length;
+            }
+        }
+        return true;
+    });
+    return valid ? result : std::nullopt;
+}
+
+std::optional<HtRxCapabilities> awdl_ht_rx_capabilities(std::span<const uint8_t> frame) {
+    std::optional<HtRxCapabilities> result;
+    const bool valid = walk_awdl_tlvs(frame, [&result](uint8_t type, std::span<const uint8_t> value) {
+        if (type == kAwdlHtCapabilities) {
+            // TLV 7 has HT capabilities (2), A-MPDU parameters (1), and
+            // at least the first byte of the MCS set (1), with two reserved
+            // bytes following in the AWDL representation.
+            if (value.size() < 6) return false;
+            result = HtRxCapabilities{value[5], static_cast<uint8_t>((value[4] >> 2) & 7u)};
+        }
+        return true;
+    });
+    return valid ? result : std::nullopt;
 }
 
 std::optional<MonitorFrame> decode_wifi(std::span<const uint8_t> payload,

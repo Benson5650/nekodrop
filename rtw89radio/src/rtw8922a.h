@@ -102,6 +102,10 @@ public:
     using RawRxHandler = std::function<void(std::span<const uint8_t>, const rtw89::RxDescInfo&)>;
     using C2hHandler = std::function<void(std::span<const uint8_t>)>;
     enum class TxResult { Submitted, Busy, InvalidFrame, Failed };
+    enum class TxPublish { Immediate, BatchData };
+    // AdaptiveBulk is deliberately separate from batching: callers must opt
+    // into rate changes independently of the existing producer batching.
+    enum class TxRatePolicy { Fixed, AdaptiveBulk, AggregateBulk };
     explicit Rtw8922a(Logger logger);
     ~Rtw8922a();
 
@@ -120,8 +124,20 @@ public:
                  const C2hHandler& c2h = {});
     bool poll_raw(const RawRxHandler& on_raw, std::string& error);
     bool poll_tx(const C2hHandler& c2h, std::string& error);
+    bool note_awdl_peer_rates(const rtw89::MacAddress& peer, bool ht_rates, uint8_t vht_streams,
+                             uint8_t ampdu_density = 0);
+    bool begin_tx_ba(const rtw89::MacAddress& peer, uint16_t window, std::string& error);
+    bool end_tx_ba(std::string& error);
+    bool begin_rx_ba(const rtw89::MacAddress& peer, uint8_t tid, uint16_t ssn,
+                     uint16_t window, std::string& error);
+    bool end_rx_ba(uint8_t tid, std::string& error);
+    bool end_all_ba(std::string& error);
     TxResult transmit(std::span<const uint8_t> frame, uint16_t data_rate, uint8_t bw, bool no_ack,
-                      std::string& error, uint8_t gi_ltf = 0, uint16_t radiotap_len = 0);
+                      std::string& error, uint8_t gi_ltf = 0, uint16_t radiotap_len = 0,
+                      TxPublish publish = TxPublish::Immediate,
+                      TxRatePolicy rate_policy = TxRatePolicy::Fixed);
+    // Publish data queued with TxPublish::BatchData.
+    bool flush_tx(std::string& error);
     bool log_rx_diagnostics(std::string& error);
     bool log_tx_diagnostics(std::string_view sample, std::string& error);
     uint64_t firmware_halt_reports() const { return firmware_halt_reports_; }
@@ -145,6 +161,11 @@ private:
         rtw89::RxQueueAssembler packets;
     };
     struct TxRing {
+        struct BulkTx {
+            uint64_t generation = 0;
+            bool vht = false;
+            bool ampdu = false;
+        };
         uint8_t ch_dma = 0;
         uint32_t count_reg = 0;
         uint32_t index_reg = 0;
@@ -154,6 +175,13 @@ private:
         std::array<DmaBuf, ring_size> payloads{};
         rtw89::TxReleaseTracker releases;
         std::array<bool, ring_size> no_ack{};
+        std::array<BulkTx, ring_size> bulk{};
+    };
+    struct PeerRates {
+        rtw89::MacAddress address{};
+        bool ht_rates = false;
+        uint8_t vht_streams = 0;
+        uint8_t ampdu_density = 0;
     };
 
     void log(const std::string& message);
@@ -163,6 +191,12 @@ private:
     bool send_h2c(const rtw89::H2cCommand& command, std::string& error);
     bool wait_for_log_ack(std::string& error);
     bool wait_for_tx_idle(const char* operation, std::string& error);
+    bool publish_tx_ring(TxRing& ring, std::string& error);
+    bool ensure_ba_peer(const rtw89::MacAddress& peer, std::string& error);
+    bool release_unused_ba_peer(std::string& error);
+    void reset_bulk_rate();
+    bool bulk_frame_candidate(std::span<const uint8_t> frame,
+                              const rtw89::TxDescInfo& info) const;
     void log_tx_power(const rtw89::Channel& channel, const rtw89::mac::TxPowerBeConfig& power);
     bool refresh_coex(std::string& error);
     bool service_firmware_halt(uint32_t control, std::string& error);
@@ -178,6 +212,7 @@ private:
     uint8_t acv_ = 0;
     uint16_t aid_ = 0;
     rtw89::MacAddress mac_addr_{};
+    rtw89::MacAddress bssid_ = rtw89::kAwdlBssid;
     std::array<uint8_t, 0x240> rf_efuse_{};
     std::array<uint8_t, 0x38> phycap_{};
     rtw89::FirmwareImage firmware_;
@@ -202,6 +237,16 @@ private:
     std::unique_ptr<DmaPool> pool_;
     DmaBuf fw_ring_;
     std::array<TxRing, 2> tx_{};
+    std::optional<rtw89::MacAddress> bulk_peer_;
+    rtw89::BulkRateControl bulk_rate_;
+    std::array<PeerRates, 16> peer_rates_{};
+    size_t next_peer_rates_ = 0;
+    std::optional<rtw89::MacAddress> ba_peer_;
+    bool ba_peer_ready_ = false;
+    std::array<bool, 8> rx_ba_tids_{};
+    uint16_t tx_ba_window_ = 0;
+    uint8_t tx_ba_density_ = 0;
+    uint16_t tx_ba_min_rate_ = rtw89::HwRateV1::HtMcs0 + 4;
     DmaBuf command_buffer_;
     std::array<RxRing, 2> rx_{};
     rtw89::TxStats tx_stats_{};

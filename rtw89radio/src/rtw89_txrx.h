@@ -11,6 +11,8 @@
  */
 #pragma once
 
+#include "../../iwxradio/src/awdl_rate.h"
+
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -338,6 +340,65 @@ inline constexpr uint16_t HeNss1Mcs0 = 0x300u;
 inline constexpr uint16_t HeNss2Mcs0 = 0x320u;
 } // namespace HwRateV1
 
+// Use the Intel backend's ACK-driven rate policy with RTL8922AE rate codes.
+// A completion from before a peer/rate change must not train the new rate.
+class BulkRateControl {
+public:
+  uint16_t rate() const {
+    const auto step = ladder_.step;
+    if (vht()) {
+      const auto base = vht_streams_ == 2 ? HwRateV1::VhtNss2Mcs0 : HwRateV1::VhtNss1Mcs0;
+      return static_cast<uint16_t>(base + awdl::kRateMcs[step]);
+    }
+    if (ht_rates_) return step == 0 ? HwRateV1::Ofdm24 :
+        static_cast<uint16_t>(HwRateV1::HtMcs0 + awdl::kRateMcs[step]);
+    return legacy_rates_[step];
+  }
+  bool vht() const { return ladder_.step >= legacy_rates_.size(); }
+  uint64_t generation() const { return generation_; }
+
+  void reset() {
+    ladder_.step = 0;
+    ht_rates_ = false;
+    vht_streams_ = 0;
+    invalidate_feedback();
+  }
+
+  void set_peer_modes(bool ht_rates, unsigned vht_streams) {
+    const auto previous_rate = rate();
+    ht_rates_ = ht_rates;
+    vht_streams_ = vht_streams;
+    const auto limit = step_limit();
+    if (ladder_.step >= limit) ladder_.step = limit - 1;
+    if (previous_rate != rate()) invalidate_feedback();
+  }
+
+  void note(uint64_t generation, bool acked) {
+    if (generation != generation_) return;
+    const auto previous_step = ladder_.step;
+    ladder_.note_with_limit(acked, step_limit());
+    if (ladder_.step != previous_step) ++generation_;
+  }
+
+private:
+  unsigned step_limit() const {
+    // Every valid VHT MCS map supports 0-7 on its advertised streams.
+    return vht_streams_ ? 6u : 4u;
+  }
+
+  void invalidate_feedback() {
+    ++generation_;
+    ladder_.ok = ladder_.failed = ladder_.consec_fail = 0;
+  }
+
+  static constexpr std::array<uint16_t, 4> legacy_rates_{
+      HwRateV1::Ofdm12, HwRateV1::Ofdm24, HwRateV1::Ofdm36, HwRateV1::Ofdm48};
+  awdl::RateLadder ladder_{};
+  uint64_t generation_ = 1;
+  bool ht_rates_ = false;
+  unsigned vht_streams_ = 0;
+};
+
 struct RppInfo {
   uint16_t seq = 0;
   uint8_t tx_status = 0;
@@ -383,7 +444,8 @@ public:
     return std::nullopt;
   }
 
-  // Commit a slot returned by next_slot(), immediately before ringing HAXI.
+  // Commit a slot returned by next_slot().  The producer can be published
+  // immediately or held for a bounded software batch.
   void commit(uint16_t slot) {
     bd_pending_[slot] = true;
     report_pending_[slot] = true;
@@ -414,6 +476,8 @@ public:
 
   uint16_t pending() const { return in_flight_; }
   uint16_t producer() const { return producer_; }
+  uint16_t unpublished() const { return distance(published_, producer_); }
+  void mark_published() { published_ = producer_; }
 
 private:
   static constexpr uint16_t advance(uint16_t index, uint16_t step = 1) {
@@ -429,12 +493,14 @@ private:
   std::array<uint16_t, ring_size> bd_slots_{};
   uint16_t consumer_ = 0;
   uint16_t producer_ = 0;
+  uint16_t published_ = 0;
   uint16_t next_slot_ = 0;
   uint16_t in_flight_ = 0;
 };
 
 struct TxStats {
   uint64_t submitted = 0;
+  uint64_t producer_index_writes = 0;
   uint64_t ack_requested_submitted = 0;
   uint64_t no_ack_submitted = 0;
   uint64_t released = 0;
@@ -449,6 +515,17 @@ struct TxStats {
   uint64_t rxq_tx_report = 0;
   uint64_t rxq_tx_release = 0;
   uint64_t ring_full = 0;
+  // Report-driven legacy OFDM ladder used only by explicitly opted-in bulk TX.
+  uint64_t bulk_submitted = 0;
+  uint64_t bulk_elevated_submitted = 0;
+  uint64_t bulk_vht_submitted = 0;
+  uint64_t bulk_vht_acked = 0;
+  uint64_t ampdu_submitted = 0;
+  uint64_t ampdu_acked = 0;
+  uint64_t bulk_rate_upshifts = 0;
+  uint64_t bulk_rate_fallbacks = 0;
+  uint64_t bulk_retry_fail = 0;
+  uint16_t bulk_current_rate = HwRateV1::Ofdm12;
 };
 
 constexpr uint32_t bits_get(uint32_t v, uint32_t mask, unsigned shift) {

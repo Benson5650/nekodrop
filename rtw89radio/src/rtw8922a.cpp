@@ -68,6 +68,12 @@ constexpr std::array<RingRegisters, 2> rx_regs{{
     {R_BE_RPQ0_RXBD_NUM_V1, R_BE_RPQ0_RXBD_IDX_V1, R_BE_RPQ0_RXBD_DESA_L_V1},
 }};
 
+constexpr uint8_t kAwDlPeerMacId = 1;
+// RTL8922A places standard receive BA CAM entries after eight dynamic slots.
+constexpr uint8_t kFirstStaticBaCamEntry = 8;
+// Like the MediaTek backend, keep a few slots clear in a 64-frame BA window.
+constexpr uint16_t kMaxAmpduInFlight = 60;
+
 // pci.h: B_BE_HAXI_MST_BUSY. Include the master as well as all channel bits.
 constexpr uint32_t dma_busy = B_BE_HAXI_MST_BUSY | DMA_BUSY1_CHECK_BE | B_BE_RXQ0_BUSY_V1 | B_BE_RPQ0_BUSY_V1;
 
@@ -608,19 +614,191 @@ bool Rtw8922a::send_h2c(const rtw89::H2cCommand& command, std::string& error) {
 bool Rtw8922a::release_tx_rpp(const rtw89::RppInfo& rpp) {
     // pci.c correlates releases by DMA channel (from QSEL) and PCIe WP sequence.
     const auto ring_index = rtw89::tx_release_ring(rpp.qsel);
-    if (!ring_index || !tx_[*ring_index].releases.release(rpp.seq)) return false;
+    if (!ring_index) return false;
+    auto& ring = tx_[*ring_index];
+    if (!ring.releases.release(rpp.seq)) return false;
+    const auto bulk = ring.bulk[rpp.seq];
 
     ++tx_stats_.released;
     switch (rpp.tx_status) {
     case 0:
         ++tx_stats_.ok;
-        if (tx_[*ring_index].no_ack[rpp.seq]) ++tx_stats_.no_ack_ok;
+        if (ring.no_ack[rpp.seq]) ++tx_stats_.no_ack_ok;
         else ++tx_stats_.ack_requested_ok;
         break;
     case 1: ++tx_stats_.retry_fail; break;
     case 2: ++tx_stats_.lifetime_drop; break;
     case 3: ++tx_stats_.macid_drop; break;
     default: ++tx_stats_.other_fail; break;
+    }
+    if (bulk.generation) {
+        if (rpp.tx_status == 1) ++tx_stats_.bulk_retry_fail;
+        tx_stats_.bulk_vht_acked += bulk.vht && rpp.tx_status == 0;
+        tx_stats_.ampdu_acked += bulk.ampdu && rpp.tx_status == 0;
+        const auto previous_rate = bulk_rate_.rate();
+        bulk_rate_.note(bulk.generation, rpp.tx_status == 0);
+        tx_stats_.bulk_current_rate = bulk_rate_.rate();
+        tx_stats_.bulk_rate_upshifts += bulk_rate_.rate() > previous_rate;
+        tx_stats_.bulk_rate_fallbacks += bulk_rate_.rate() < previous_rate;
+    }
+    return true;
+}
+
+void Rtw8922a::reset_bulk_rate() {
+    bulk_peer_.reset();
+    bulk_rate_.reset();
+    tx_stats_.bulk_current_rate = bulk_rate_.rate();
+}
+
+bool Rtw8922a::note_awdl_peer_rates(const rtw89::MacAddress& peer, bool ht_rates, uint8_t vht_streams,
+                                   uint8_t ampdu_density) {
+    auto entry = std::ranges::find(peer_rates_, peer, &PeerRates::address);
+    if (entry == peer_rates_.end()) {
+        entry = peer_rates_.begin() + next_peer_rates_;
+        next_peer_rates_ = (next_peer_rates_ + 1) % peer_rates_.size();
+    } else {
+        // Separate AWDL actions can advertise different capability TLVs.
+        ht_rates = ht_rates || entry->ht_rates;
+        vht_streams = std::max(vht_streams, entry->vht_streams);
+        ampdu_density = std::max(ampdu_density, entry->ampdu_density);
+        if (entry->ht_rates == ht_rates && entry->vht_streams == vht_streams &&
+            entry->ampdu_density == ampdu_density) return false;
+    }
+    *entry = {peer, ht_rates, vht_streams, ampdu_density};
+    if (bulk_peer_ == peer && channel_) {
+        bulk_rate_.set_peer_modes(ht_rates, channel_->width_mhz == 80 ? vht_streams : 0);
+        tx_stats_.bulk_current_rate = bulk_rate_.rate();
+    }
+    return true;
+}
+
+bool Rtw8922a::bulk_frame_candidate(std::span<const uint8_t> frame,
+                                    const rtw89::TxDescInfo& info) const {
+    return frame.size() >= 1000 && channel_->band == rtw89::Band::Ghz5 &&
+           info.ch_dma == static_cast<uint8_t>(rtw89::TxChannel::Ach0) &&
+           info.data_rate == rtw89::HwRateV1::Ofdm12 && !info.no_ack &&
+           (frame[1] & 3u) == 0 && bssid_ == rtw89::kAwdlBssid &&
+           std::memcmp(frame.data() + 10, mac_addr_.data(), mac_addr_.size()) == 0 &&
+           std::memcmp(frame.data() + 16, bssid_.data(), bssid_.size()) == 0;
+}
+
+bool Rtw8922a::begin_tx_ba(const rtw89::MacAddress& peer, uint16_t window, std::string& error) {
+    using namespace rtw89::mac;
+    if (!channel_ || channel_->width_mhz != 80 || !window || tx_ba_window_) {
+        error = "TX Block Ack requires an idle peer role on an AWDL 80 MHz channel";
+        return false;
+    }
+    const auto caps = std::ranges::find(peer_rates_, peer, &PeerRates::address);
+    if (caps == peer_rates_.end() || (!caps->ht_rates && !caps->vht_streams)) {
+        error = "the peer did not advertise a supported HT or VHT data rate";
+        return false;
+    }
+    if (!wait_for_tx_idle("TX Block Ack setup", error)) return false;
+    if (!ensure_ba_peer(peer, error)) return false;
+
+    const auto ampdu = build_ampdu_cmac_tbl_g7(kAwDlPeerMacId, window);
+    if (!send_h2c({1, 5, 0x11, ampdu, false, true}, error)) {
+        std::string cleanup_error;
+        if (!release_unused_ba_peer(cleanup_error)) error += "; peer role cleanup: " + cleanup_error;
+        return false;
+    }
+    tx_ba_density_ = caps->ampdu_density;
+    tx_ba_min_rate_ = caps->ht_rates ? rtw89::HwRateV1::HtMcs0 + awdl::kRateMcs[1] :
+                                      rtw89::HwRateV1::VhtNss1Mcs0;
+    tx_ba_window_ = std::min(window, kMaxAmpduInFlight);
+    return true;
+}
+
+bool Rtw8922a::ensure_ba_peer(const rtw89::MacAddress& peer, std::string& error) {
+    using namespace rtw89::mac;
+    if (!mac_phy_ready_ || !channel_ || channel_->band != rtw89::Band::Ghz5 ||
+        bssid_ != rtw89::kAwdlBssid || (peer[0] & 1u) || peer == mac_addr_) {
+        error = "Block Ack requires a unicast AWDL peer on 5 GHz";
+        return false;
+    }
+    // TX and RX agreements for one peer use the same address CAM and MACID.
+    if (ba_peer_) {
+        if (ba_peer_ready_ && *ba_peer_ == peer) return true;
+        error = "the firmware Block Ack peer role is already occupied";
+        return false;
+    }
+
+    const auto pause = build_macid_pause_sleep_h2c(kAwDlPeerMacId, false);
+    const auto role = build_role_maintain_h2c(kAwDlPeerMacId, false, NetType::AdHoc);
+    const auto cmac = build_default_cmac_tbl_g7(kAwDlPeerMacId, true);
+    const auto dmac = build_default_dmac_tbl_v2(kAwDlPeerMacId);
+    const auto join = build_join_info_v1_h2c(kAwDlPeerMacId, false, NetType::AdHoc);
+    const auto cam = build_peer_addr_cam_v0_h2c(mac_addr_, peer, bssid_, true);
+    if (!send_h2c({1, 9, 0x28, pause, true, false}, error) ||
+        !send_h2c({1, 8, 4, role, false, true}, error)) return false;
+    ba_peer_ = peer;
+    if (!send_h2c({1, 5, 0x11, cmac, false, true}, error) ||
+        !send_h2c({1, 5, 0x0c, dmac, false, false}, error) ||
+        !send_h2c({1, 8, 0, join, false, true}, error) ||
+        !send_h2c({1, 6, 0, cam, false, true}, error)) {
+        std::string cleanup_error;
+        if (!release_unused_ba_peer(cleanup_error)) error += "; peer role cleanup: " + cleanup_error;
+        return false;
+    }
+    ba_peer_ready_ = true;
+    return true;
+}
+
+bool Rtw8922a::release_unused_ba_peer(std::string& error) {
+    using namespace rtw89::mac;
+    if (!ba_peer_ || tx_ba_window_ || std::ranges::any_of(rx_ba_tids_, [](bool active) { return active; }))
+        return true;
+    ba_peer_ready_ = false;
+
+    const auto join = build_join_info_v1_h2c(kAwDlPeerMacId, true, NetType::AdHoc);
+    const auto cam = build_peer_addr_cam_v0_h2c(mac_addr_, *ba_peer_, bssid_, false);
+    const auto role = build_role_maintain_h2c(kAwDlPeerMacId, true, NetType::AdHoc);
+    if (!send_h2c({1, 8, 0, join, false, true}, error) ||
+        !send_h2c({1, 6, 0, cam, false, true}, error) ||
+        !send_h2c({1, 8, 4, role, false, true}, error)) return false;
+    ba_peer_.reset();
+    return true;
+}
+
+bool Rtw8922a::end_tx_ba(std::string& error) {
+    if (tx_ba_window_) {
+        if (!wait_for_tx_idle("TX Block Ack teardown", error)) return false;
+        tx_ba_window_ = 0;
+    }
+    return release_unused_ba_peer(error);
+}
+
+bool Rtw8922a::begin_rx_ba(const rtw89::MacAddress& peer, uint8_t tid, uint16_t ssn,
+                           uint16_t window, std::string& error) {
+    if (tid >= rx_ba_tids_.size() || !window || window > 64 || ssn >= 4096) {
+        error = "unsupported RX Block Ack parameters";
+        return false;
+    }
+    if (!ensure_ba_peer(peer, error)) return false;
+    const auto cam = rtw89::mac::build_rx_ba_cam_v1(
+        kAwDlPeerMacId, kFirstStaticBaCamEntry + tid, tid, ssn, window, true);
+    if (!send_h2c({1, 0x0c, 1, cam, false, true}, error)) {
+        std::string cleanup_error;
+        if (!release_unused_ba_peer(cleanup_error)) error += "; peer role cleanup: " + cleanup_error;
+        return false;
+    }
+    rx_ba_tids_[tid] = true;
+    return true;
+}
+
+bool Rtw8922a::end_rx_ba(uint8_t tid, std::string& error) {
+    if (tid >= rx_ba_tids_.size() || !rx_ba_tids_[tid]) return true;
+    const auto cam = rtw89::mac::build_rx_ba_cam_v1(
+        kAwDlPeerMacId, kFirstStaticBaCamEntry + tid, tid, 0, 0, false);
+    if (!send_h2c({1, 0x0c, 1, cam, false, true}, error)) return false;
+    rx_ba_tids_[tid] = false;
+    return release_unused_ba_peer(error);
+}
+
+bool Rtw8922a::end_all_ba(std::string& error) {
+    if (!end_tx_ba(error)) return false;
+    for (uint8_t tid = 0; tid < rx_ba_tids_.size(); ++tid) {
+        if (!end_rx_ba(tid, error)) return false;
     }
     return true;
 }
@@ -893,6 +1071,8 @@ bool Rtw8922a::start_mac_phy(std::string& error) {
 }
 
 bool Rtw8922a::wait_for_tx_idle(const char* operation, std::string& error) {
+    // HAXI can only complete descriptors that have been published.
+    if (!flush_tx(error)) return false;
     const auto tx_idle_deadline = std::chrono::steady_clock::now() + 250ms;
     while (!tx_idle()) {
         if (!drain_rx(nullptr, {}, {}, {}, error)) return false;
@@ -902,6 +1082,28 @@ bool Rtw8922a::wait_for_tx_idle(const char* operation, std::string& error) {
             return false;
         }
         std::this_thread::sleep_for(1ms);
+    }
+    return true;
+}
+
+bool Rtw8922a::publish_tx_ring(TxRing& ring, std::string& error) {
+    if (!ring.releases.unpublished()) return true;
+
+    // Like Linux rtw89's PCI TX queue, publish the prepared descriptors with
+    // a single producer-index write after their descriptors and payloads are visible.
+    MemoryBarrier();
+    if (!proxy_.write16(ring.index_reg, ring.releases.producer())) {
+        error = "could not advance HAXI TX producer index";
+        return false;
+    }
+    ring.releases.mark_published();
+    ++tx_stats_.producer_index_writes;
+    return true;
+}
+
+bool Rtw8922a::flush_tx(std::string& error) {
+    for (auto& ring : tx_) {
+        if (!publish_tx_ring(ring, error)) return false;
     }
     return true;
 }
@@ -955,7 +1157,7 @@ bool Rtw8922a::set_channel(rtw89::Band band, int primary, int center, int width_
         channel_->width_mhz == next->width_mhz && channel_->band == next->band) return true;
     rtw89::mac::TxPowerBeConfig power;
     if (!rtw89::mac::build_tx_power_be(firmware_, aid_, rfe_type_, *next, power, error, requested_regd_) ||
-        !wait_for_tx_idle("channel change", error)) return false;
+        !end_all_ba(error) || !wait_for_tx_idle("channel change", error)) return false;
     const bool band_changed = !channel_ || channel_->band != band;
     channel_.reset();
     const rtw89::SendH2c send = [this](const rtw89::H2cCommand& cmd, std::string& detail) {
@@ -977,6 +1179,9 @@ bool Rtw8922a::set_channel(rtw89::Band band, int primary, int center, int width_
     }
     if (!calibrated || !drain_rx(nullptr, {}, {}, {}, error)) return false;
     channel_ = next;
+    reset_bulk_rate();
+    peer_rates_ = {};
+    next_peer_rates_ = 0;
     active_regd_ = power.active_regd;
     next_coex_check_ = std::chrono::steady_clock::now() + 250ms;
     std::ostringstream tuned;
@@ -994,6 +1199,7 @@ bool Rtw8922a::set_mac_address(const rtw89::MacAddress& mac, std::string& error,
         error = "set_mac_address requires completed MAC/PHY init";
         return false;
     }
+    if (!end_all_ba(error) || !flush_tx(error)) return false;
     const auto filter = bssid == rtw89::kAwdlBssid ? rtw89::mac::RxFilter::Awdl
                                                 : rtw89::mac::RxFilter::Directed;
     const auto net_type = filter == rtw89::mac::RxFilter::Awdl ? rtw89::mac::NetType::AdHoc
@@ -1004,6 +1210,8 @@ bool Rtw8922a::set_mac_address(const rtw89::MacAddress& mac, std::string& error,
         !rtw89::mac::configure_receive_filter(proxy_, filter, error))
         return false;
     mac_addr_ = mac;
+    bssid_ = bssid;
+    reset_bulk_rate();
     return true;
 }
 
@@ -1072,7 +1280,8 @@ bool Rtw8922a::poll_tx(const C2hHandler& c2h, std::string& error) {
 
 Rtw8922a::TxResult Rtw8922a::transmit(std::span<const uint8_t> frame, uint16_t data_rate,
                                      uint8_t bw, bool no_ack, std::string& error, uint8_t gi_ltf,
-                                     uint16_t radiotap_len) {
+                                     uint16_t radiotap_len, TxPublish publish,
+                                     TxRatePolicy rate_policy) {
     if (!mac_phy_ready_ || !channel_) {
         error = "TX requires MAC/PHY init and a tuned channel";
         return TxResult::Failed;
@@ -1083,7 +1292,19 @@ Rtw8922a::TxResult Rtw8922a::transmit(std::span<const uint8_t> frame, uint16_t d
         error = "invalid 802.11 TX frame, rate, or bandwidth";
         return TxResult::InvalidFrame;
     }
-    auto& ring = tx_[info->ch_dma == static_cast<uint8_t>(rtw89::TxChannel::Ach0) ? 0 : 1];
+
+    const bool data_ring = info->ch_dma == static_cast<uint8_t>(rtw89::TxChannel::Ach0);
+    auto& ring = tx_[data_ring ? 0 : 1];
+    const bool aggregate = rate_policy == TxRatePolicy::AggregateBulk;
+    if (aggregate && (!tx_ba_window_ || !data_ring || info->no_ack || frame[0] != 0x88 ||
+                      frame[24] != 0 || std::memcmp(frame.data() + 4, ba_peer_->data(), ba_peer_->size()) != 0)) {
+        error = "frame does not match the active TX Block Ack session";
+        return TxResult::InvalidFrame;
+    }
+    if (aggregate && ring.releases.pending() >= tx_ba_window_) return TxResult::Busy;
+    const bool deferred_data = data_ring && publish == TxPublish::BatchData;
+    // Publish earlier ACH0 data before submitting a CH8 management frame.
+    if (!data_ring && !publish_tx_ring(tx_[0], error)) return TxResult::Failed;
     const auto free_slot = ring.releases.next_slot();
     if (!free_slot) {
         ++tx_stats_.ring_full;
@@ -1096,6 +1317,30 @@ Rtw8922a::TxResult Rtw8922a::transmit(std::span<const uint8_t> frame, uint16_t d
         error = "TX frame exceeds DMA page";
         return TxResult::InvalidFrame;
     }
+    const bool bulk = rate_policy != TxRatePolicy::Fixed && bulk_frame_candidate(frame, *info);
+    if (bulk) {
+        rtw89::MacAddress peer{};
+        std::memcpy(peer.data(), frame.data() + 4, peer.size());
+        if (bulk_peer_ != peer) {
+            reset_bulk_rate();
+            bulk_peer_ = peer;
+            const auto caps = std::ranges::find(peer_rates_, peer, &PeerRates::address);
+            if (caps != peer_rates_.end())
+                bulk_rate_.set_peer_modes(caps->ht_rates, channel_->width_mhz == 80 ? caps->vht_streams : 0);
+        }
+        info->data_rate = info->data_retry_lowest_rate = bulk_rate_.rate();
+        if (bulk_rate_.vht()) info->data_bw = 2; // VHT80 spans the tuned 80 MHz block.
+    }
+    if (aggregate) {
+        if (info->data_rate < tx_ba_min_rate_) {
+            info->data_rate = info->data_retry_lowest_rate = tx_ba_min_rate_;
+            info->data_bw = tx_ba_min_rate_ >= rtw89::HwRateV1::VhtNss1Mcs0 ? 2 : 0;
+        }
+        info->mac_id = kAwDlPeerMacId;
+        info->agg_en = true;
+        info->ampdu_num = static_cast<uint8_t>(tx_ba_window_ - 1);
+        info->ampdu_density = tx_ba_density_;
+    }
     const auto& txwd_page = ring.txwd_pages[slot / txwd_slots_per_page];
     const size_t txwd_offset = (slot % txwd_slots_per_page) * txwd_slot_stride;
     auto txwd = std::span<uint8_t>(txwd_page.va + txwd_offset, txwd_slot_stride);
@@ -1107,12 +1352,12 @@ Rtw8922a::TxResult Rtw8922a::transmit(std::span<const uint8_t> frame, uint16_t d
         return TxResult::Failed;
     }
     std::memcpy(ring.descriptors.va + ring.releases.producer() * sizeof(*bd), &*bd, sizeof(*bd));
-    MemoryBarrier();
-
     ring.no_ack[slot] = info->no_ack;
+    const bool vht = info->data_rate >= rtw89::HwRateV1::VhtNss1Mcs0 &&
+                     info->data_rate < rtw89::HwRateV1::HeNss1Mcs0;
+    ring.bulk[slot] = bulk ? TxRing::BulkTx{bulk_rate_.generation(), vht, aggregate} : TxRing::BulkTx{};
     ring.releases.commit(slot);
-    if (!proxy_.write16(ring.index_reg, ring.releases.producer())) {
-        error = "could not advance HAXI TX producer index";
+    if (!deferred_data && !publish_tx_ring(ring, error)) {
         return TxResult::Failed;
     }
     // The daemon supplies a nonzero radiotap length to opt into this bounded
@@ -1161,6 +1406,12 @@ Rtw8922a::TxResult Rtw8922a::transmit(std::span<const uint8_t> frame, uint16_t d
         }
     }
     ++tx_stats_.submitted;
+    tx_stats_.ampdu_submitted += aggregate;
+    if (bulk) {
+        ++tx_stats_.bulk_submitted;
+        tx_stats_.bulk_elevated_submitted += info->data_rate != rtw89::HwRateV1::Ofdm12;
+        tx_stats_.bulk_vht_submitted += vht;
+    }
     if (info->no_ack) ++tx_stats_.no_ack_submitted;
     else ++tx_stats_.ack_requested_submitted;
     return TxResult::Submitted;
@@ -1256,7 +1507,8 @@ bool Rtw8922a::log_tx_diagnostics(std::string_view sample, std::string& error) {
     const auto& rpq = rx_[1];
     line << " RPQ_next=" << rpq.cursor.next << " RPQ_expected_tag=" << rpq.cursor.tag
          << " pending_CH0=" << tx_[0].releases.pending() << " pending_CH8=" << tx_[1].releases.pending()
-         << " RXQ_TX_RPT=" << tx_stats_.rxq_tx_report << " RXQ_TX_REL_HOST=" << tx_stats_.rxq_tx_release;
+         << " RXQ_TX_RPT=" << tx_stats_.rxq_tx_report << " RXQ_TX_REL_HOST=" << tx_stats_.rxq_tx_release
+         << " TX_PRODUCER_WRITES=" << tx_stats_.producer_index_writes;
     MemoryBarrier();
     line << " RPQ_next_bd=0x" << std::hex << rtw89::read_le32(rpq.buffers[rpq.cursor.next].va);
     log(line.str());
@@ -1432,6 +1684,7 @@ bool Rtw8922a::close(std::string& error) {
     h2c_seq_ = cv_ = rfe_type_ = board_info_ = acv_ = 0;
     aid_ = 0;
     mac_addr_ = {};
+    bssid_ = rtw89::kAwdlBssid;
     rf_efuse_ = {};
     phycap_ = {};
     firmware_ = {};
@@ -1442,6 +1695,15 @@ bool Rtw8922a::close(std::string& error) {
     secure_selector_ = 0xffff;
     rx_ = {};
     tx_ = {};
+    bulk_peer_.reset();
+    bulk_rate_ = {};
+    peer_rates_ = {};
+    next_peer_rates_ = 0;
+    ba_peer_.reset();
+    ba_peer_ready_ = false;
+    rx_ba_tids_ = {};
+    tx_ba_window_ = 0;
+    tx_ba_density_ = 0;
     tx_stats_ = {};
     firmware_halt_reports_ = 0;
     return ok;
