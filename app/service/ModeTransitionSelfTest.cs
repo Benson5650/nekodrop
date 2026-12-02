@@ -30,6 +30,14 @@ static class ModeTransitionSelfTest
         Check(!Supervisor.ChannelMoveReady(true, S(11), S(20), S(30), S(60)), "no hop right after the radio started");
         Check(Supervisor.QuietChannelFallback(44, true, S(301), S(400), S(120)), "#186: five quiet minutes on 44 go back to 149");
         Check(!Supervisor.QuietChannelFallback(44, true, S(120), S(400), S(120)), "44 stays while AWDL frames were heard recently");
+        Check(Supervisor.QuietChannelFallback(44, true, S(91), S(91), S(91), heardSinceStart: false),
+              "#186: a start on 44 that heard nothing goes back to 149 after 90 s");
+        Check(!Supervisor.QuietChannelFallback(44, true, S(60), S(60), S(60), heardSinceStart: false),
+              "a start on 44 gets 90 s before going back");
+        Check(!Supervisor.QuietChannelFallback(44, true, S(120), S(400), S(120), heardSinceStart: true),
+              "a start that heard a peer on 44 keeps the five minutes");
+        Check(!Supervisor.QuietChannelFallback(44, false, S(400), S(400), S(400), heardSinceStart: false),
+              "no early fallback where no peer ever visited 149");
         Check(!Supervisor.QuietChannelFallback(44, false, S(400), S(400), S(120)), "no fallback where no peer ever visited 149");
         Check(!Supervisor.QuietChannelFallback(44, true, S(400), S(400), S(30)), "no fallback while data flows");
         Check(!Supervisor.QuietChannelFallback(149, true, S(400), S(400), S(400)) &&

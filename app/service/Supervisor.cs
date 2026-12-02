@@ -1634,6 +1634,11 @@ public sealed class Supervisor : IDisposable
     // peer here has visited 149 (remembered across restarts, so the reboot case
     // in #186 is covered), so a region without 149 never moves there.
     static readonly TimeSpan QuietPeerChannel = TimeSpan.FromMinutes(5);
+    // #186 (2.5.5): after a reboot the radio started on the remembered 44 and
+    // heard not one AWDL frame there for four minutes, still short of the five
+    // above. A start that has heard nothing at all on 44 has no peer to keep it
+    // there, so it goes back to 149 sooner.
+    static readonly TimeSpan QuietAfterStart = TimeSpan.FromSeconds(90);
     void Saw149(string why)
     {
         lock (_lock)
@@ -1645,9 +1650,12 @@ public sealed class Supervisor : IDisposable
     }
 
     internal static bool QuietChannelFallback(int channel, bool seen149, TimeSpan sinceAwdlHeard, TimeSpan sinceStart,
-                                              TimeSpan sinceData) =>
-        channel == 44 && seen149 && sinceAwdlHeard >= QuietPeerChannel && sinceStart >= QuietPeerChannel &&
-        sinceData >= TimeSpan.FromSeconds(60);
+                                              TimeSpan sinceData, bool heardSinceStart = true)
+    {
+        var quiet = heardSinceStart ? QuietPeerChannel : QuietAfterStart;
+        return channel == 44 && seen149 && sinceAwdlHeard >= quiet && sinceStart >= quiet &&
+               sinceData >= TimeSpan.FromSeconds(60);
+    }
 
     internal static bool ChannelMoveReady(bool hop, TimeSpan sinceData, TimeSpan peerSteady, TimeSpan sinceStart,
                                           TimeSpan sinceAwdlHeard) =>
@@ -1867,10 +1875,11 @@ public sealed class Supervisor : IDisposable
             lock (_lock)
             {
                 var now2 = DateTime.UtcNow;
-                var heard = _lastAwdlHeard > _startedAt ? _lastAwdlHeard : _startedAt;
+                var heardSinceStart = _lastAwdlHeard > _startedAt;
+                var heard = heardSinceStart ? _lastAwdlHeard : _startedAt;
                 quietFallback = State == RadioState.On && _launchGate.CurrentCount > 0 &&
                                 QuietChannelFallback(_channel, _cfg.PeerVisits149, now2 - heard,
-                                                     now2 - _startedAt, now2 - _lastData);
+                                                     now2 - _startedAt, now2 - _lastData, heardSinceStart);
                 if (quietFallback)
                 {
                     _cfg.PeerChannel = 149;
@@ -1880,7 +1889,7 @@ public sealed class Supervisor : IDisposable
             }
             if (quietFallback)
             {
-                Say($"channel 44: no AWDL frame for {QuietPeerChannel.TotalMinutes:0} min; back to 149, which every peer visits (#186)");
+                Say($"channel 44: no AWDL frame for {(DateTime.UtcNow - (_lastAwdlHeard > _startedAt ? _lastAwdlHeard : _startedAt)).TotalSeconds:0} s; back to 149, which every peer visits (#186)");
                 Relaunch(149);
                 continue;
             }
