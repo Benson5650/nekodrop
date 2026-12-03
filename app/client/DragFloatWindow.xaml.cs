@@ -936,8 +936,7 @@ public partial class DragFloatWindow : Window
 
     void Pill_DragEnter(object sender, DragEventArgs e)
     {
-        var items = ExtractDropItems(e.Data);
-        if (items.Length == 0)
+        if (!HasDropPayload(e.Data))
         {
             e.Effects = DragDropEffects.None;
             e.Handled = true;
@@ -1491,60 +1490,9 @@ public partial class DragFloatWindow : Window
         _defaultWaitTimer.Stop();
     }
 
-    static bool HasDropPayload(IDataObject data) => ExtractDropItems(data).Length > 0;
+    static bool HasDropPayload(IDataObject data) => DropData.CanDrop(data);
 
-    internal static string[] ExtractDropItems(IDataObject data)
-    {
-        try
-        {
-            if (data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
-                return files.Where(f => !string.IsNullOrWhiteSpace(f)).ToArray();
-        }
-        catch (Exception) { }
-
-        // Browsers (Chrome / Edge / Firefox) expose dragged links and address-bar URLs as
-        // MemoryStream in UniformResourceLocatorW / text/x-moz-url / UniformResourceLocator,
-        // or as UnicodeText (sometimes null-terminated).
-        foreach (var (fmt, enc) in new[]
-                 {
-                     ("UniformResourceLocatorW", Encoding.Unicode),
-                     ("text/x-moz-url", Encoding.Unicode),
-                     ("UniformResourceLocator", Encoding.UTF8),
-                     (DataFormats.UnicodeText, Encoding.Unicode),
-                     (DataFormats.Text, Encoding.UTF8),
-                 })
-        {
-            try
-            {
-                if (!data.GetDataPresent(fmt)) continue;
-                var raw = ReadDropText(data.GetData(fmt), enc);
-                if (string.IsNullOrEmpty(raw)) continue;
-                var line = raw.Split(['\r', '\n', '\0'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                              .FirstOrDefault();
-                if (SendRules.IsSendableUrl(line)) return [line!];
-            }
-            catch (Exception) { }
-        }
-        return [];
-    }
-
-    static string? ReadDropText(object? value, Encoding streamEncoding)
-    {
-        if (value is string s) return s;
-        if (value is byte[] bytes) return streamEncoding.GetString(bytes);
-        if (value is Stream stream)
-        {
-            try
-            {
-                if (stream.CanSeek) stream.Position = 0;
-                using var ms = new MemoryStream();
-                stream.CopyTo(ms);
-                return streamEncoding.GetString(ms.ToArray());
-            }
-            catch (Exception) { return null; }
-        }
-        return null;
-    }
+    internal static string[] ExtractDropItems(IDataObject data) => DropData.ExtractDropped(data);
 
     static long SumFileBytes(IEnumerable<string> paths)
     {

@@ -515,12 +515,12 @@ public partial class RadarView : UserControl
         Highlight(sender, false);
         // Handled: the window's own drop handler would add the files to the list as well.
         e.Handled = true;
-        if ((sender as FrameworkElement)?.Tag is Device d && e.Data.GetData(DataFormats.FileDrop) is string[] files)
+        if ((sender as FrameworkElement)?.Tag is Device d && DropData.ExtractDropped(e.Data) is { Length: > 0 } files)
             Send(d, files);
     }
 
     static bool Accepts(object sender, DragEventArgs e) =>
-        e.Data.GetDataPresent(DataFormats.FileDrop) && (sender as FrameworkElement)?.Tag is Device { Busy: false };
+        DropData.CanDrop(e.Data) && (sender as FrameworkElement)?.Tag is Device { Busy: false };
 
     /// <summary>Files dropped on a device go to it alone; a click sends the files in the list (or asks for some).</summary>
     void Send(Device d, string[]? dropped)

@@ -35,8 +35,10 @@ public partial class MainWindow : Window
         A.Model.PropertyChanged += OnModel;
         A.QuickModes.Changed += RefreshQuickMode;
         Drop += OnDrop;
-        DragEnter += (_, _) => _dragAt = DateTime.UtcNow;
-        DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
+        PreviewDragEnter += (_, _) => _dragAt = DateTime.UtcNow;
+        PreviewDragOver += (_, _) => _dragAt = DateTime.UtcNow;
+        PreviewDrop += (_, _) => _dragAt = DateTime.UtcNow;
+        DragOver += (_, e) => { e.Effects = DropData.CanDrop(e.Data) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
         Closed += (_, _) =>
         {
             A.Model.Files.CollectionChanged -= OnFiles;
@@ -245,8 +247,7 @@ public partial class MainWindow : Window
 
     void OnDrop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths)
-            foreach (var p in paths) if (!A.Model.Files.Contains(p)) A.Model.Files.Add(p);
+        foreach (var p in DropData.ExtractDropped(e.Data)) if (!A.Model.Files.Contains(p)) A.Model.Files.Add(p);
     }
 
     void Add_Click(object sender, RoutedEventArgs e)
@@ -314,15 +315,20 @@ public partial class MainWindow : Window
     /// <summary>When a drag last came over the panel.</summary>
     DateTime _dragAt = DateTime.MinValue;
 
+    bool _waitingRelease;
+
     /// <summary>The focus went while the left button was down: decide when it comes up.</summary>
     void WaitForRelease()
     {
+        if (_waitingRelease) return;
+        _waitingRelease = true;
         var since = DateTime.UtcNow;
         var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
         t.Tick += (_, _) =>
         {
-            if (!IsVisible || _closing) { t.Stop(); return; }
+            if (!IsVisible || _closing) { _waitingRelease = false; t.Stop(); return; }
             if (Native.LeftButtonDown()) return;
+            _waitingRelease = false;
             t.Stop();
             if (_dragAt >= since) Activate(); // dropped here (or dragged across): stay
             else if (!IsActive) Shut();
