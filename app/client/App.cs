@@ -219,7 +219,7 @@ public sealed class App : Application
                      (string?)o["event"] == "send" && (string?)o["state"] is "done" or "sent" or "failed" or "declined" or "cancelled"))
                 OnEngine(o);
         });
-        Engine.Event += (_, o) => EngineLog(o.ToJsonString());
+        Engine.Event += (_, o) => { if (!ProgressTooSoon(o)) EngineLog(o.ToJsonString()); };
         Engine.Log += EngineLog;
         Mta.Event += o => Dispatcher.BeginInvoke(() => OnEngine(o));
         Mta.Event += o =>
@@ -338,6 +338,26 @@ public sealed class App : Application
     }
 
     static readonly object EngineLogLock = new();
+    static readonly Dictionary<string, DateTime> ProgressLogged = [];
+
+    /// AirDrop progress ("send" while sending, "incoming") arrives about ten times a
+    /// second per transfer and pushed everything else out of the 1 MB engine.log;
+    /// keep the first one and then one every two seconds per transfer.
+    static bool ProgressTooSoon(JsonObject o)
+    {
+        var ev = (string?)o["event"];
+        if (ev != "incoming" && !(ev == "send" && (string?)o["state"] == "sending")) return false;
+        var key = ev + ":" + (string?)o["id"];
+        var now = DateTime.UtcNow;
+        lock (ProgressLogged)
+        {
+            if (ProgressLogged.TryGetValue(key, out var last) && now - last < TimeSpan.FromSeconds(2)) return true;
+            if (ProgressLogged.Count > 64) ProgressLogged.Clear();
+            ProgressLogged[key] = now;
+        }
+        return false;
+    }
+
 
     /// <summary>The engine's events and stderr, kept in %LocalAppData%\nekodrop\engine.log (1 MB, one old copy).</summary>
     static void EngineLog(string line)

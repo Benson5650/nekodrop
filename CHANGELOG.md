@@ -6,6 +6,10 @@
 
 ---
 
+## Unreleased
+
+- **诊断日志保留更久**：AirDrop 传输进度原来每秒约 10 行写进 `engine.log`，一次大文件传输就占满 1 MB、把之前的日志挤掉（9:53 起的 2000 行里约 1600 行是进度）。现在每个传输每 2 秒只记一行进度，开始和结束照常记录。/ **Diagnostic logs last longer**: AirDrop progress used to write about ten lines a second to `engine.log`, so one large transfer filled the 1 MB log and pushed earlier lines out; it now logs one progress line every 2 seconds per transfer, plus the start and the end.
+
 ## v2.6.3 (Preview / 预览版)
 
 - **RTL8922AE：AirDrop 速度大幅提升（实验性）**（[#256](https://github.com/zheznanohana/nekodrop/pull/256)，感谢 @dddd-zdf）：RTL8922AE 收发大文件时启用了 Block Ack / A-MPDU 聚合（移植自 Linux `rtw89`），发送也会用 iPhone 声明的 VHT 速率。作者在 RTL8922AE + iPhone（信道 149、80 MHz、按需模式）实测 176 MB：电脑 → iPhone 从约 0.4 MB/s 提到 **26.8 MB/s**，iPhone → 电脑从约 4.5 MB/s 提到 **33.1 MB/s**。只影响 RTL8922AE；Intel 网卡共用的速率代码只是挪了位置，行为不变（本地 Intel 自测通过）。其它 RTL8922AE 机器尚未验证。/ **RTL8922AE: much faster AirDrop (experimental)** ([#256](https://github.com/zheznanohana/nekodrop/pull/256), thanks @dddd-zdf): bulk transfers on the RTL8922AE now use Block Ack / A-MPDU aggregation (ported from Linux `rtw89`), and sends use the iPhone's advertised VHT rates. On the author's RTL8922AE with an iPhone (channel 149, 80 MHz, on demand), a 176 MB file went from about 0.4 MB/s to **26.8 MB/s** sending and from about 4.5 MB/s to **33.1 MB/s** receiving. Only the RTL8922AE is affected; the rate code shared with Intel cards was moved without behaviour changes (Intel self-tests pass). Not yet verified on other RTL8922AE machines.
