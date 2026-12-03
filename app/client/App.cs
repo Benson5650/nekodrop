@@ -120,6 +120,84 @@ public sealed class App : Application
     /// <summary>The rules that work now, or none while the relay is off.</summary>
     public List<RelayRule> WorkingRelayRules => Settings.RelayOn ? Relay.Working(RelayRules, Settings) : [];
 
+    List<DefaultTarget> _defaultTargets = [];
+    /// <summary>User-pinned default send devices across all protocols.</summary>
+    public IReadOnlyList<DefaultTarget> DefaultTargets => _defaultTargets;
+    public event Action? DefaultTargetsChanged;
+
+    public bool IsDefaultDevice(Device d) => DefaultDevices.Contains(_defaultTargets, d);
+
+    public bool ToggleDefaultDevice(Device d)
+    {
+        var list = DefaultDevices.Load(Settings.DefaultDevices);
+        var added = DefaultDevices.Toggle(list, d);
+        Settings.DefaultDevices = DefaultDevices.Save(list);
+        Settings.Save();
+        ReloadDefaultTargets();
+        return added;
+    }
+
+    public void SetDefaultTargets(IEnumerable<DefaultTarget> targets)
+    {
+        Settings.DefaultDevices = DefaultDevices.Save(targets);
+        Settings.Save();
+        ReloadDefaultTargets();
+    }
+
+    public void ReloadDefaultTargets()
+    {
+        _defaultTargets = DefaultDevices.Load(Settings.DefaultDevices);
+        foreach (var d in Model.Devices) d.IsDefault = IsDefaultDevice(d);
+        DefaultTargetsChanged?.Invoke();
+    }
+
+    void AttachDefaultDeviceSync()
+    {
+        ReloadDefaultTargets();
+        Model.Devices.CollectionChanged += (_, e) =>
+        {
+            if (e.OldItems is not null)
+                foreach (Device d in e.OldItems) d.PropertyChanged -= OnDeviceIdentityChanged;
+            if (e.NewItems is not null)
+                foreach (Device d in e.NewItems)
+                {
+                    d.IsDefault = IsDefaultDevice(d);
+                    d.PropertyChanged += OnDeviceIdentityChanged;
+                }
+        };
+    }
+
+    void OnDeviceIdentityChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (sender is Device d && e.PropertyName is nameof(Device.Name) or nameof(Device.Protocol))
+            d.IsDefault = IsDefaultDevice(d);
+    }
+
+    /// <summary>Builds a theme-aware right-click context menu for toggling a device's default-send status.</summary>
+    public System.Windows.Controls.ContextMenu CreateDeviceContextMenu(Device d)
+    {
+        var isDefault = IsDefaultDevice(d);
+        var item = new System.Windows.Controls.MenuItem
+        {
+            Header = L.T(isDefault ? "def.unsetMenu" : "def.setMenu"),
+            Icon = new System.Windows.Controls.TextBlock
+            {
+                Text = isDefault ? "\uE734" : "\uE735",
+                FontFamily = (System.Windows.Media.FontFamily)Resources["IconFont"],
+                FontSize = 12,
+                Foreground = (System.Windows.Media.Brush)Resources[isDefault ? "Text2" : "Accent"],
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            },
+        };
+        if (Resources["WinMenuItem"] is Style itemStyle) item.Style = itemStyle;
+        item.Click += (_, _) => ToggleDefaultDevice(d);
+        var menu = new System.Windows.Controls.ContextMenu();
+        if (Resources["WinContextMenu"] is Style menuStyle) menu.Style = menuStyle;
+        menu.Items.Add(item);
+        return menu;
+    }
+
     /// <summary>Look for devices of one protocol (wakes Apple devices for AirDrop).</summary>
     public void LookOn(string protocol)
     {
@@ -275,6 +353,7 @@ public sealed class App : Application
         var updates = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         updates.Tick += (_, _) => { updates.Interval = TimeSpan.FromHours(6); _ = CheckForUpdate(false); };
         updates.Start();
+        AttachDefaultDeviceSync();
         _ = Task.Run(ListenForArgs);
         HandleArgs(_startArgs, fromStart: true);
     }
@@ -766,6 +845,29 @@ public sealed class App : Application
 
     SendWindow? _send;
     DateTime _lastSend = DateTime.MinValue;
+    System.Windows.Threading.DispatcherTimer? _sendArgsAutoTimer;
+
+    void ScheduleSendWindowDefaultAutoSend()
+    {
+        if (_defaultTargets.Count == 0 || Model.Files.Count == 0) return;
+        _sendArgsAutoTimer ??= CreateSendArgsAutoTimer();
+        _sendArgsAutoTimer.Stop();
+        _sendArgsAutoTimer.Start();
+    }
+
+    System.Windows.Threading.DispatcherTimer CreateSendArgsAutoTimer()
+    {
+        // Classic Explorer multi-select verbs launch one process per file within ~50-150ms;
+        // debounce briefly so all selected files merge into one batch before auto-sending.
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
+        t.Tick += (_, _) =>
+        {
+            t.Stop();
+            if (_defaultTargets.Count > 0 && Model.Files.Count > 0 && _send is { IsVisible: true })
+                _send.BeginDefaultAutoSend();
+        };
+        return t;
+    }
 
     /// <summary>The share sheet: what is being sent, and who to send it to.</summary>
     public void ShowSendWindow()
@@ -884,6 +986,7 @@ public sealed class App : Application
             Model.Files.Clear();
             foreach (var f in selected) Model.Files.Add(f);
             ShowSendWindow();
+            if (_defaultTargets.Count > 0) _send?.BeginDefaultAutoSend();
         });
         return _hotkey is not null;
     }
@@ -1161,6 +1264,7 @@ public sealed class App : Application
             _lastSend = DateTime.UtcNow;
             foreach (var f in files) if (!Model.Files.Contains(f)) Model.Files.Add(f);
             ShowSendWindow();
+            ScheduleSendWindowDefaultAutoSend();
         }
         else if (args.Contains("--send")) ShowSendWindow();
         else if (!(fromStart && args.Contains("--background"))) ShowWindow();
@@ -1345,13 +1449,27 @@ public sealed class App : Application
     public void SendTo(Device d)
     {
         if (Model.Files.Count == 0) return;
-        var files = Model.Files.ToList();
-        if (SendRules.Check(files) is { } problem)
+        SendFilesTo([d], Model.Files.ToList());
+    }
+
+    /// <summary>Validates <paramref name="files"/> once and dispatches concurrent transfers to all idle <paramref name="targets"/>.</summary>
+    public bool SendFilesTo(IReadOnlyList<Device> targets, IReadOnlyList<string> files)
+    {
+        if (targets.Count == 0 || files.Count == 0) return false;
+        var list = files.ToList();
+        if (SendRules.Check(list) is { } problem)
         {
             ShowSendError(problem);
-            return;
+            return false;
         }
-        SendFilesToDevice(d, files);
+        var sent = false;
+        foreach (var d in targets)
+        {
+            if (d.Busy) continue;
+            SendFilesToDevice(d, list);
+            sent = true;
+        }
+        return sent;
     }
 
     void SendFilesToDevice(Device d, List<string> files, (string FromName, List<string> TempPaths)? relayMeta = null)
@@ -1402,7 +1520,7 @@ public sealed class App : Application
     /// reason and the accepted object type, instead of a Win32 message box or
     /// a bare "发送失败 · not_a_file" status.
     /// </summary>
-    static void ShowSendError(SendProblem problem)
+    internal static void ShowSendError(SendProblem problem)
     {
         var owner = Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive)
                  ?? Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsVisible);

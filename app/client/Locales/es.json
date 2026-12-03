@@ -462,5 +462,22 @@
   "qs.on": "Activar Quick Share (misma red)",
   "qs.hint": "Envía y recibe archivos con Quick Share de Android en la misma red local, sin instalar otra aplicación en el móvil. Comprueba el código en ambos dispositivos antes de aceptar. Usa la visibilidad «Todo el mundo». No se admiten los contactos, el texto ni Wi-Fi Direct.",
   "qs.pin": "Comprueba el código: {0}",
-  "qs.ask": "{0} quiere enviar archivos mediante Quick Share"
+  "qs.ask": "{0} quiere enviar archivos mediante Quick Share",
+  "drag.proto.huawei": "Huawei Share",
+  "set.defaultDevices": "Dispositivos de envío predeterminados",
+  "set.defaultDevicesHint": "Envía automáticamente a estos dispositivos al soltar en la barra flotante, usar Enviar desde el menú contextual o el atajo (admite varios dispositivos; espera hasta 12 s si están desconectados).",
+  "def.setMenu": "Establecer como dispositivo predeterminado",
+  "def.unsetMenu": "Quitar de dispositivos predeterminados",
+  "def.badge": "Predet.",
+  "def.add": "Añadir",
+  "def.remove": "Quitar",
+  "def.clearAll": "Borrar todo",
+  "def.noNearby": "No hay dispositivos cercanos para añadir",
+  "def.empty": "Aún no hay dispositivos predeterminados. Añade uno cercano arriba o haz clic derecho en cualquier dispositivo en la ventana principal o flotante.",
+  "def.protoOff": "{1} está desactivado para {0}",
+  "def.waiting": "Esperando a {0} dispositivo(s) predeterminado(s) ({1} s restantes): {2}",
+  "def.waitingPartial": "Enviado a {0} dispositivo(s) predeterminado(s); esperando a {1} más ({2} s restantes): {3}",
+  "def.timeout": "No se encontraron dispositivos predeterminados (tiempo agotado): {0}",
+  "def.stopWait": "Dejar de esperar",
+  "def.dismiss": "Cerrar"
 }

@@ -462,5 +462,22 @@
   "qs.on": "Quick Share 사용(같은 네트워크)",
   "qs.hint": "같은 로컬 네트워크에서 Android 기본 Quick Share와 파일을 주고받습니다. 휴대전화에 별도 앱을 설치할 필요가 없습니다. 수락하기 전에 두 기기의 코드를 비교하고 공개 범위를 모든 사용자로 설정하세요. 연락처, 텍스트, Wi-Fi Direct는 지원하지 않습니다.",
   "qs.pin": "코드를 확인하세요: {0}",
-  "qs.ask": "{0}에서 Quick Share로 파일을 보내려고 합니다"
+  "qs.ask": "{0}에서 Quick Share로 파일을 보내려고 합니다",
+  "drag.proto.huawei": "Huawei Share",
+  "set.defaultDevices": "기본 전송 기기",
+  "set.defaultDevicesHint": "플로팅 바에 놓거나 오른쪽 클릭 전송 또는 단축키 실행 시 이 기기들로 자동 전송합니다(여러 기기 동시 전송 지원, 오프라인 시 최대 12초 대기).",
+  "def.setMenu": "기본 전송 기기로 설정",
+  "def.unsetMenu": "기본 전송 기기 해제",
+  "def.badge": "기본",
+  "def.add": "추가",
+  "def.remove": "제거",
+  "def.clearAll": "모두 지우기",
+  "def.noNearby": "추가할 주변 기기가 없습니다",
+  "def.empty": "설정된 기본 기기가 없습니다. 위에서 주변 기기를 추가하거나 메인 창 또는 플로팅 창에서 기기를 마우스 오른쪽 버튼으로 클릭해 설정하세요.",
+  "def.protoOff": "{0}의 {1} 프로토콜이 꺼져 있습니다",
+  "def.waiting": "기본 기기 {0}대 연결 대기 중({1}초 남음): {2}",
+  "def.waitingPartial": "기본 기기 {0}대로 전송 중, 나머지 {1}대 대기 중({2}초 남음): {3}",
+  "def.timeout": "기본 기기를 찾지 못했습니다(시간 초과): {0}",
+  "def.stopWait": "대기 중지",
+  "def.dismiss": "닫기"
 }

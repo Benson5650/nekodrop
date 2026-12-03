@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 using System.Collections.Specialized;
+using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -10,11 +11,17 @@ namespace NekoDrop;
 /// <summary>
 /// The window "用 nekodrop 发送" opens, like the Windows share sheet: the
 /// files on top, nearby AirDrop receivers below; a click sends, and each
-/// receiver shows its own progress.
+/// receiver shows its own progress. When default devices are configured,
+/// right-click send and the global hotkey automatically dispatch to them
+/// (with a 12-second discovery wait) and auto-close once every transfer succeeds.
 /// </summary>
 public partial class SendWindow : Window
 {
     static App A => App.Instance;
+    readonly DefaultAutoDispatch _defaultAuto = new();
+    readonly System.Windows.Threading.DispatcherTimer _defaultWaitTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    readonly System.Windows.Threading.DispatcherTimer _autoCloseTimer = new() { Interval = TimeSpan.FromMilliseconds(2500) };
+    readonly HashSet<Device> _observedDevices = [];
 
     public SendWindow()
     {
@@ -23,10 +30,25 @@ public partial class SendWindow : Window
         Native.Chrome(this);
         Radar.Compact = true;
         HintText.Text = L.T("send.hint") + (A.Settings.Hotkey ? " · " + Hotkey.Show(A.Settings.HotkeyKeys).Replace(" ", "") : "");
+        _defaultWaitTimer.Tick += (_, _) => PollDefaultAutoSend();
+        _autoCloseTimer.Tick += (_, _) =>
+        {
+            _autoCloseTimer.Stop();
+            if (!IsMouseOver && CanAutoClose()) Close();
+        };
         A.Model.Files.CollectionChanged += OnChanged;
+        A.Model.Devices.CollectionChanged += OnDevicesChanged;
+        foreach (var d in A.Model.Devices) WatchDevice(d);
+        MouseEnter += (_, _) => _autoCloseTimer.Stop();
+        MouseLeave += (_, _) => CheckAutoClose();
         Closed += (_, _) =>
         {
+            _defaultWaitTimer.Stop();
+            _autoCloseTimer.Stop();
+            _defaultAuto.Reset();
             A.Model.Files.CollectionChanged -= OnChanged;
+            A.Model.Devices.CollectionChanged -= OnDevicesChanged;
+            foreach (var d in _observedDevices.ToList()) UnwatchDevice(d);
         };
         Drop += (_, e) =>
         {
@@ -34,6 +56,163 @@ public partial class SendWindow : Window
                 foreach (var p in paths) if (!A.Model.Files.Contains(p)) A.Model.Files.Add(p);
         };
         Refresh();
+    }
+
+    void WatchDevice(Device d)
+    {
+        if (!_observedDevices.Add(d)) return;
+        d.PropertyChanged += OnDeviceChanged;
+    }
+
+    void UnwatchDevice(Device d)
+    {
+        if (!_observedDevices.Remove(d)) return;
+        d.PropertyChanged -= OnDeviceChanged;
+    }
+
+    void OnDevicesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.OldItems is not null)
+            foreach (Device d in e.OldItems) UnwatchDevice(d);
+        if (e.NewItems is not null)
+            foreach (Device d in e.NewItems) WatchDevice(d);
+        if (_defaultAuto.IsWaiting) PollDefaultAutoSend();
+        CheckAutoClose();
+    }
+
+    void OnDeviceChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(Device.State) or nameof(Device.Busy))
+        {
+            _defaultAuto.ObserveDevices(A.Model.Devices);
+            if (_defaultAuto.IsWaiting) PollDefaultAutoSend();
+            RefreshDefaultAutoBanner();
+            CheckAutoClose();
+        }
+    }
+
+    /// <summary>Starts auto-sending current files to all configured default devices (up to 12s wait for offline ones).</summary>
+    public void BeginDefaultAutoSend()
+    {
+        _autoCloseTimer.Stop();
+        var files = A.Model.Files.ToList();
+        if (files.Count == 0 || A.DefaultTargets.Count == 0) return;
+        if (SendRules.Check(files) is { } problem)
+        {
+            App.ShowSendError(problem);
+            return;
+        }
+        _defaultAuto.Start(A.DefaultTargets, DateTime.UtcNow);
+        _defaultWaitTimer.Stop();
+        _defaultWaitTimer.Start();
+        PollDefaultAutoSend();
+    }
+
+    void PollDefaultAutoSend()
+    {
+        if (!_defaultAuto.SessionActive)
+        {
+            _defaultWaitTimer.Stop();
+            RefreshDefaultAutoBanner();
+            return;
+        }
+        var files = A.Model.Files.ToList();
+        if (files.Count == 0)
+        {
+            _defaultAuto.Reset();
+            _defaultWaitTimer.Stop();
+            RefreshDefaultAutoBanner();
+            return;
+        }
+        var ready = _defaultAuto.Poll(A.Model.Devices, A.Settings, DateTime.UtcNow);
+        if (ready.Count > 0) A.SendFilesTo(ready, files);
+        if (!_defaultAuto.IsWaiting) _defaultWaitTimer.Stop();
+        RefreshDefaultAutoBanner();
+        CheckAutoClose();
+    }
+
+    bool CanAutoClose() =>
+        _defaultAuto.IsAllSucceeded(A.Model.Devices) && !A.Model.Devices.Any(d => d.Busy);
+
+    void CheckAutoClose()
+    {
+        if (!IsVisible || IsMouseOver)
+        {
+            _autoCloseTimer.Stop();
+            return;
+        }
+        if (CanAutoClose())
+        {
+            if (!_autoCloseTimer.IsEnabled) _autoCloseTimer.Start();
+        }
+        else
+        {
+            _autoCloseTimer.Stop();
+        }
+    }
+
+    void RefreshDefaultAutoBanner()
+    {
+        if (!_defaultAuto.SessionActive)
+        {
+            DefaultAutoBanner.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (_defaultAuto.IsWaiting)
+        {
+            var names = string.Join("、", _defaultAuto.Pending.Select(t => t.Name));
+            var sec = _defaultAuto.RemainingSeconds(DateTime.UtcNow);
+            DefaultAutoBanner.SetResourceReference(Border.BackgroundProperty, "AccentSubtle");
+            DefaultAutoBanner.SetResourceReference(Border.BorderBrushProperty, "Accent");
+            DefaultAutoIcon.Text = "\uE735";
+            DefaultAutoIcon.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+            DefaultAutoText.Text = _defaultAuto.DispatchedDeviceIds.Count > 0
+                ? L.F("def.waitingPartial", _defaultAuto.DispatchedDeviceIds.Count, _defaultAuto.Pending.Count, sec, names)
+                : L.F("def.waiting", _defaultAuto.Pending.Count, sec, names);
+            DefaultAutoAction.Content = L.T("def.stopWait");
+            DefaultAutoBanner.Visibility = Visibility.Visible;
+            return;
+        }
+        if (_defaultAuto.TimedOut && _defaultAuto.Pending.Count > 0)
+        {
+            var names = string.Join("、", _defaultAuto.Pending.Select(t => t.Name));
+            DefaultAutoBanner.SetResourceReference(Border.BackgroundProperty, "WarnBg");
+            DefaultAutoBanner.SetResourceReference(Border.BorderBrushProperty, "BorderStrong");
+            DefaultAutoIcon.Text = "\uE7BA";
+            DefaultAutoIcon.SetResourceReference(TextBlock.ForegroundProperty, "Warn");
+            DefaultAutoText.Text = L.F("def.timeout", names);
+            DefaultAutoAction.Content = L.T("def.dismiss");
+            DefaultAutoBanner.Visibility = Visibility.Visible;
+            return;
+        }
+        if (_defaultAuto.Disabled.Count > 0)
+        {
+            var reasons = string.Join("；", _defaultAuto.Disabled.Select(t => DefaultDevices.ProtocolBlockedReason(t, A.Settings)));
+            DefaultAutoBanner.SetResourceReference(Border.BackgroundProperty, "WarnBg");
+            DefaultAutoBanner.SetResourceReference(Border.BorderBrushProperty, "BorderStrong");
+            DefaultAutoIcon.Text = "\uE7BA";
+            DefaultAutoIcon.SetResourceReference(TextBlock.ForegroundProperty, "Warn");
+            DefaultAutoText.Text = reasons;
+            DefaultAutoAction.Content = L.T("def.dismiss");
+            DefaultAutoBanner.Visibility = Visibility.Visible;
+            return;
+        }
+        DefaultAutoBanner.Visibility = Visibility.Collapsed;
+    }
+
+    void DefaultAutoAction_Click(object sender, RoutedEventArgs e)
+    {
+        _autoCloseTimer.Stop();
+        if (_defaultAuto.IsWaiting)
+        {
+            _defaultAuto.StopWaiting();
+            _defaultWaitTimer.Stop();
+        }
+        else
+        {
+            _defaultAuto.Reset();
+        }
+        RefreshDefaultAutoBanner();
     }
 
     void OnChanged(object? s, NotifyCollectionChangedEventArgs e) => Refresh();
@@ -71,6 +250,13 @@ public partial class SendWindow : Window
         b >= 1L << 10 ? $"{b / 1024.0:0} KB" : $"{b} B";
 
     void More_Click(object sender, RoutedEventArgs e) => A.ShowWindow();
-    void Clear_Click(object sender, RoutedEventArgs e) => A.Model.Files.Clear();
+    void Clear_Click(object sender, RoutedEventArgs e)
+    {
+        _autoCloseTimer.Stop();
+        _defaultWaitTimer.Stop();
+        _defaultAuto.Reset();
+        RefreshDefaultAutoBanner();
+        A.Model.Files.Clear();
+    }
     void Close_Click(object sender, RoutedEventArgs e) => Close();
 }

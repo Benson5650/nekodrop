@@ -462,5 +462,22 @@
   "qs.on": "啟用 Quick Share 互傳（同區域網路）",
   "qs.hint": "可在同一區域網路與 Android 系統 Quick Share 互傳檔案，手機不必另裝 App。接收前請在兩部裝置核對驗證碼。請選擇「所有人」可見；暫不支援聯絡人、文字或 Wi-Fi Direct。",
   "qs.pin": "請核對驗證碼：{0}",
-  "qs.ask": "{0} 想透過 Quick Share 傳送檔案"
+  "qs.ask": "{0} 想透過 Quick Share 傳送檔案",
+  "drag.proto.huawei": "華為分享",
+  "set.defaultDevices": "預設傳送裝置",
+  "set.defaultDevicesHint": "拖到懸浮條放開、右鍵傳送或按快捷鍵時，自動向這些裝置傳輸（支援多部同時傳送；未在線時自動等待 12 秒）。",
+  "def.setMenu": "設為預設傳送裝置",
+  "def.unsetMenu": "取消預設傳送裝置",
+  "def.badge": "預設",
+  "def.add": "新增",
+  "def.remove": "移除",
+  "def.clearAll": "清空全部",
+  "def.noNearby": "未發現可新增的附近裝置",
+  "def.empty": "尚未設定預設裝置。可從上方新增附近裝置，或在主介面／懸浮窗右鍵任意裝置設為預設。",
+  "def.protoOff": "{0} 的 {1} 協定未開啟",
+  "def.waiting": "正在等待 {0} 部預設裝置上線（剩餘 {1} 秒）：{2}",
+  "def.waitingPartial": "已向 {0} 部預設裝置傳送，繼續等待 {1} 部上線（剩餘 {2} 秒）：{3}",
+  "def.timeout": "未發現預設裝置（已逾時）：{0}",
+  "def.stopWait": "停止等待",
+  "def.dismiss": "關閉"
 }

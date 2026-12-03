@@ -50,6 +50,8 @@ public sealed class Settings
     public string HotkeyKeys { get; set; } = NekoDrop.Hotkey.Default;
     /// <summary>Show live transfer speed (MB/s or KB/s) next to send and receive progress.</summary>
     public bool ShowTransferSpeed { get; set; } = true;
+    /// <summary>Fixed default send targets (serialized DefaultTarget entries); empty disables auto-send.</summary>
+    public List<string> DefaultDevices { get; set; } = [];
     /// <summary>Experimental: use the Apple ID identity (AppleId) at all. Off, the engine stays anonymous (Everyone).</summary>
     public bool AppleIdOn { get; set; }
     /// <summary>

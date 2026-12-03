@@ -155,6 +155,23 @@
               </DockPanel>
             </StackPanel>
           </Border>
+          <Border Style="{StaticResource CardPad}">
+            <StackPanel>
+              <DockPanel>
+                <Button x:Name="DefaultClearBtn" DockPanel.Dock="Right" Style="{StaticResource QuietButton}"
+                        Content="{local:T def.clearAll}" Click="DefaultClear_Click" Padding="8,3" FontSize="11"
+                        VerticalAlignment="Center" Visibility="Collapsed"/>
+                <TextBlock Text="{local:T set.defaultDevices}" Style="{StaticResource T13S}" VerticalAlignment="Center"/>
+              </DockPanel>
+              <TextBlock Text="{local:T set.defaultDevicesHint}" Style="{StaticResource Sub12}" Margin="0,3,0,10" TextWrapping="Wrap"/>
+              <DockPanel Margin="0,0,0,10">
+                <Button x:Name="DefaultAddBtn" DockPanel.Dock="Right" Style="{StaticResource WinButton}"
+                        Content="{local:T def.add}" Click="DefaultAdd_Click" Padding="12,5" Margin="8,0,0,0"/>
+                <ComboBox x:Name="DefaultAddBox" Style="{StaticResource WinCombo}"/>
+              </DockPanel>
+              <StackPanel x:Name="DefaultDevicesPanel"/>
+            </StackPanel>
+          </Border>
         </StackPanel>
 
         <!-- Network and receiving -->

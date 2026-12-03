@@ -462,5 +462,22 @@
   "qs.on": "Activer Quick Share (même réseau)",
   "qs.hint": "Échangez des fichiers avec Quick Share sur Android sur le même réseau local, sans autre application sur le téléphone. Comparez le code sur les deux appareils avant d’accepter. Choisissez la visibilité « Tout le monde ». Contacts, texte et Wi-Fi Direct ne sont pas pris en charge.",
   "qs.pin": "Comparez le code : {0}",
-  "qs.ask": "{0} souhaite envoyer des fichiers via Quick Share"
+  "qs.ask": "{0} souhaite envoyer des fichiers via Quick Share",
+  "drag.proto.huawei": "Huawei Share",
+  "set.defaultDevices": "Appareils d’envoi par défaut",
+  "set.defaultDevicesHint": "Envoie automatiquement vers ces appareils lorsque vous déposez sur la barre flottante, utilisez le menu contextuel ou le raccourci (envoi simultané pris en charge ; attente jusqu’à 12 s si hors ligne).",
+  "def.setMenu": "Définir comme appareil par défaut",
+  "def.unsetMenu": "Retirer des appareils par défaut",
+  "def.badge": "Défaut",
+  "def.add": "Ajouter",
+  "def.remove": "Retirer",
+  "def.clearAll": "Tout effacer",
+  "def.noNearby": "Aucun appareil proche à ajouter",
+  "def.empty": "Aucun appareil par défaut. Ajoutez un appareil proche ci-dessus ou faites un clic droit sur un appareil dans la fenêtre principale ou flottante.",
+  "def.protoOff": "{1} est désactivé pour {0}",
+  "def.waiting": "En attente de {0} appareil(s) par défaut ({1} s restantes) : {2}",
+  "def.waitingPartial": "Envoyé à {0} appareil(s) par défaut ; en attente de {1} autre(s) ({2} s restantes) : {3}",
+  "def.timeout": "Appareil(s) par défaut introuvable(s) (délai expiré) : {0}",
+  "def.stopWait": "Arrêter d’attendre",
+  "def.dismiss": "Fermer"
 }

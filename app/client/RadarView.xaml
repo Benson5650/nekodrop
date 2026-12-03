@@ -130,6 +130,7 @@
     <DataTemplate x:Key="RadarNode" DataType="local:Device">
       <Grid Width="112">
         <Button x:Name="node" Style="{StaticResource Bare}" Tag="{Binding}" Click="Node_Click"
+                MouseRightButtonUp="Node_RightClick"
                 DragEnter="Node_DragEnter" DragOver="Node_DragOver" DragLeave="Node_DragLeave" Drop="Node_Drop"
                 RenderTransformOrigin="0.5,0.27" VerticalAlignment="Top"
                 AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{Binding Status}">
@@ -164,6 +165,14 @@
               <Ellipse x:Name="wave" StrokeThickness="2" Opacity="0" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5" Stroke="{DynamicResource Sending}">
                 <Ellipse.RenderTransform><ScaleTransform x:Name="waveScale"/></Ellipse.RenderTransform>
               </Ellipse>
+              <!-- Default send device badge -->
+              <Border x:Name="defaultBadge" Width="16" Height="16" CornerRadius="8" Background="{DynamicResource Accent}"
+                      BorderBrush="{DynamicResource MicaSolid}" BorderThickness="1.5"
+                      HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,-2,0"
+                      Visibility="Collapsed" IsHitTestVisible="False">
+                <TextBlock FontFamily="{DynamicResource IconFont}" Text="&#xE735;" FontSize="8"
+                           Foreground="{DynamicResource OnAccent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
             </Grid>
             <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" TextAlignment="Center"
                        TextTrimming="CharacterEllipsis" Margin="2,4,2,0" ToolTip="{Binding Name}"/>
@@ -196,6 +205,9 @@
         </Canvas>
       </Grid>
       <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding IsDefault}" Value="True">
+          <Setter TargetName="defaultBadge" Property="Visibility" Value="Visible"/>
+        </DataTrigger>
         <!-- Found: fades in and grows from 60 % with a slight overshoot -->
         <EventTrigger SourceName="node" RoutedEvent="FrameworkElement.Loaded">
           <BeginStoryboard>
@@ -364,7 +376,7 @@
     <!-- The same device as a row of the list -->
     <DataTemplate x:Key="ListRow" DataType="local:Device">
       <Border x:Name="row" Style="{StaticResource WinCard}" Padding="12,10" Margin="0,0,0,8" AllowDrop="True" Tag="{Binding}"
-              MouseLeftButtonUp="ListRow_Click"
+              MouseLeftButtonUp="ListRow_Click" MouseRightButtonUp="Node_RightClick"
               DragEnter="Node_DragEnter" DragOver="Node_DragOver" DragLeave="Node_DragLeave" Drop="Node_Drop">
         <DockPanel>
           <Grid DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0">
@@ -391,12 +403,24 @@
                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Grid>
           <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock x:Name="listStar" FontFamily="{DynamicResource IconFont}" Text="&#xE735;" FontSize="11"
+                         Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,5,0" Visibility="Collapsed"/>
+              <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+              <Border x:Name="listDefaultTag" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"
+                      Background="{DynamicResource AccentSubtle}" VerticalAlignment="Center" Visibility="Collapsed">
+                <TextBlock Text="{local:T def.badge}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
+              </Border>
+            </StackPanel>
             <TextBlock x:Name="listStatus" Text="{Binding Status}" Style="{StaticResource StateText}" FontSize="12"/>
           </StackPanel>
         </DockPanel>
       </Border>
       <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding IsDefault}" Value="True">
+          <Setter TargetName="listStar" Property="Visibility" Value="Visible"/>
+          <Setter TargetName="listDefaultTag" Property="Visibility" Value="Visible"/>
+        </DataTrigger>
         <Trigger SourceName="row" Property="IsMouseOver" Value="True">
           <Setter TargetName="row" Property="Background" Value="{DynamicResource CardHover}"/>
           <Setter TargetName="row" Property="BorderBrush" Value="{DynamicResource BorderStrong}"/>
