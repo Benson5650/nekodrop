@@ -42,6 +42,32 @@ static class ModeTransitionSelfTest
         Check(!Supervisor.QuietChannelFallback(44, true, S(400), S(400), S(30)), "no fallback while data flows");
         Check(!Supervisor.QuietChannelFallback(149, true, S(400), S(400), S(400)) &&
               !Supervisor.QuietChannelFallback(6, true, S(400), S(400), S(400)), "149 and 6 never fall back");
+        Check(!Supervisor.QuietChannelFallback(44, true, S(91), S(91), S(91), heardSinceStart: false, pinChannel: 44),
+              "fixed 44 stays after 90 s without hearing AWDL");
+        Check(!Supervisor.QuietChannelFallback(44, true, S(301), S(400), S(120), pinChannel: 44),
+              "fixed 44 stays after five quiet minutes following an AWDL frame");
+
+        var channelConfig = new ServiceConfig { PeerChannel = 44 };
+        int moveGeneration = 1;
+        int queuedGeneration = moveGeneration;
+        using var launchGate = new SemaphoreSlim(0, 1);
+        async Task<bool> RunQueuedMove()
+        {
+            await launchGate.WaitAsync();
+            return Supervisor.TryRememberAutomaticChannel(channelConfig, 149, queuedGeneration, moveGeneration);
+        }
+        var queuedMove = RunQueuedMove();
+        channelConfig.PinChannel = 44;
+        channelConfig.PeerChannel = 0;
+        moveGeneration++;
+        launchGate.Release();
+        Check(!queuedMove.GetAwaiter().GetResult() && channelConfig.PeerChannel == 0,
+              "an automatic move queued before fixing 44 neither restarts the radio nor learns 149");
+        channelConfig.PinChannel = 0;
+        Check(!Supervisor.TryRememberAutomaticChannel(channelConfig, 149, queuedGeneration, moveGeneration) &&
+              channelConfig.PeerChannel == 0, "canceling a pin does not revive an older automatic move");
+        Check(Supervisor.TryRememberAutomaticChannel(channelConfig, 149, moveGeneration, moveGeneration) &&
+              channelConfig.PeerChannel == 149, "a current automatic move to 149 updates the learned channel");
 
         var off = Supervisor.RadioState.Off;
         Check(Supervisor.CanSkipModeStop(false, false, true, off, true), "idle native Off/OnDemand is immediate");

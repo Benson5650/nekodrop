@@ -422,7 +422,7 @@ public sealed class Supervisor : IDisposable
             return false;
         if (pending && previous == selected || !pending && _stationRetained && selected == NetMode.Off) return true;
         int epoch = _stationModeEpoch = ++_wifiEpoch;
-        Interlocked.Increment(ref _moveGen);
+        ++_moveGen;
         Monitor.PulseAll(_lock);
         _ = Task.Run(() => SwitchStationMode(selected, epoch));
         return true;
@@ -634,12 +634,14 @@ public sealed class Supervisor : IDisposable
         {
             if (_cfg.PinChannel == channel) return;
             _cfg.PinChannel = channel;
+            ++_moveGen;
+            _peerChannel = 0;
             if (channel != 0) _cfg.PeerChannel = 0;
             _cfg.Save();
         }
         Say(channel == 0 ? "AirDrop channel: automatic" : $"AirDrop channel pinned to {channel}");
         if (State is RadioState.On or RadioState.Starting)
-            _ = Task.Run(() => Relaunch(channel != 0 ? channel : _cfg.StartChannel));
+            _ = Task.Run(() => Relaunch(_cfg.StartChannel));
         Publish();
     }
 
@@ -981,10 +983,10 @@ public sealed class Supervisor : IDisposable
         if (!_wanted) return;
         WaitForWifiReconnect("taking the card");
         if (!_wanted) return;
-        channel = Mt76RadioBackend.ChannelFor(_profile, channel, _cfg.Country);
         int gen;
         lock (_lock)
         {
+            channel = Mt76RadioBackend.ChannelFor(_profile, _cfg.PinChannel != 0 ? _cfg.PinChannel : channel, _cfg.Country);
             State = RadioState.Starting; _channel = channel; _detail = "";
             _stationRetained = _awdlAttached = false;
             _earlyFirmwareError = false;
@@ -1131,8 +1133,11 @@ public sealed class Supervisor : IDisposable
             if (!kernel && EffectiveMode() == NetMode.Concurrent) EnsureTapMac();
             if (ReleaseStationTap(keep: stationTapId) is { Length: > 0 } tapError)
                 Say("Wi-Fi: could not release the previous TAP address: " + tapError);
-            channel = Mt76RadioBackend.ChannelFor(_profile, channel, _cfg.Country);
-            lock (_lock) _channel = channel;
+            lock (_lock)
+            {
+                channel = Mt76RadioBackend.ChannelFor(_profile, _cfg.PinChannel != 0 ? _cfg.PinChannel : channel, _cfg.Country);
+                _channel = channel;
+            }
             var launch = CardCatalog.BuildRadioLaunch(_profile, channel, kernel, _cfg.Country, staConf, true, _cfg.FastUnlock,
                                                       _cfg.CoexPlan, btCoexBalanced: true, highThroughput: _cfg.HighThroughput,
                                                       ax201SofChannel149Test20MHz: _cfg.Ax201SofChannel149Test20MHz);
@@ -1541,17 +1546,27 @@ public sealed class Supervisor : IDisposable
                 if (value.Split(' ', 2) is [_, var seq] && seq.Split(',').Contains("149")) Saw149(name);
                 break;
             case "peer-channel":
-                if (_cfg.PinChannel != 0) break; // pinned: never follow a peer
                 if (int.TryParse(value, out var ch) && (ch == 44 || ch == 149))
                 {
-                    if (ch == 149) Saw149(name);
+                    int moveGen;
                     lock (_lock)
                     {
-                        if (_cfg.PeerChannel != ch) _peerChannelSince = DateTime.UtcNow;
-                        _cfg.PeerChannel = ch;
-                        SaveLearnedRadioSettings(name, _cfg.Save, Say);
+                        if (_cfg.PinChannel != 0 || generation != _launchGen) break;
+                        if (ch == 149) Saw149(name);
+                        if (_peerChannel != ch)
+                        {
+                            _peerChannel = ch;
+                            _peerChannelSince = DateTime.UtcNow;
+                        }
+                        moveGen = ++_moveGen;
+                        if (_channel == ch)
+                        {
+                            _cfg.PeerChannel = ch;
+                            SaveLearnedRadioSettings(name, _cfg.Save, Say);
+                            break;
+                        }
                     }
-                    if (_channel != ch) _ = Task.Run(() => MoveWhenIdle(ch));
+                    _ = Task.Run(() => MoveWhenIdle(ch, moveGen));
                 }
                 break;
             case "channel":
@@ -1563,23 +1578,31 @@ public sealed class Supervisor : IDisposable
                 }
                 else if (value.EndsWith("passive", StringComparison.Ordinal))
                 {
-                    int gen, passiveCh;
-                    lock (_lock) { gen = _launchGen; passiveCh = _channel; }
+                    int passiveCh;
+                    lock (_lock)
+                    {
+                        if (_cfg.PinChannel != 0 || generation != _launchGen) break;
+                        passiveCh = _channel;
+                    }
                     _ = Task.Run(async () =>
                     {
                         await Task.Delay(TimeSpan.FromSeconds(30));
-                        bool bounce;
+                        int moveGen;
                         lock (_lock)
-                            bounce = State == RadioState.On && !Mt76RadioBackend.IsMt7925(_profile) &&
-                                     _launchGen == gen && _channel == passiveCh &&
-                                     _channel > 14 && !_channelOpen && _rxToUs == 0 && _wifi != "connected";
-                        if (bounce)
                         {
-                            var backTo = _cfg.PinChannel != 0 ? _cfg.PinChannel : _cfg.StartChannel;
-                            Say($"channel {passiveCh} stayed passive: back to {backTo}");
-                            lock (_lock) _cfg.PeerChannel = 0;
-                            Relaunch(backTo);
+                            if (_cfg.PinChannel != 0 || !PassiveChannelFallback(generation, passiveCh)) return;
+                            moveGen = _moveGen;
                         }
+                        var backTo = _cfg.StartChannel;
+                        Relaunch(backTo, prepareChannelMove: () =>
+                        {
+                            if (!PassiveChannelFallback(generation, passiveCh) ||
+                                !TryRememberAutomaticChannel(_cfg, 0, moveGen, _moveGen)) return false;
+                            _peerChannel = 0;
+                            ++_moveGen;
+                            Say($"channel {passiveCh} stayed passive: back to {backTo}");
+                            return true;
+                        });
                     });
                 }
                 break;
@@ -1717,7 +1740,9 @@ public sealed class Supervisor : IDisposable
         }
     }
 
-    int _moveGen;
+    // The last peer report may be waiting for an idle move. Remember it in settings
+    // once the radio is on that channel or commits to moving there.
+    int _moveGen, _peerChannel;
     DateTime _peerChannelSince = DateTime.UtcNow;
     // #122: an iPhone named 44 and 149 by turns, a few seconds apart. Each
     // move restarts the radio, so the PC followed it back and forth, lost the
@@ -1759,11 +1784,30 @@ public sealed class Supervisor : IDisposable
     }
 
     internal static bool QuietChannelFallback(int channel, bool seen149, TimeSpan sinceAwdlHeard, TimeSpan sinceStart,
-                                              TimeSpan sinceData, bool heardSinceStart = true)
+                                              TimeSpan sinceData, bool heardSinceStart = true, int pinChannel = 0)
     {
         var quiet = heardSinceStart ? QuietPeerChannel : QuietAfterStart;
-        return channel == 44 && seen149 && sinceAwdlHeard >= quiet && sinceStart >= quiet &&
+        return pinChannel == 0 && channel == 44 && seen149 && sinceAwdlHeard >= quiet && sinceStart >= quiet &&
                sinceData >= TimeSpan.FromSeconds(60);
+    }
+
+    internal static bool TryRememberAutomaticChannel(ServiceConfig config, int channel, int queuedGeneration, int generation)
+    {
+        if (config.PinChannel != 0 || queuedGeneration != generation) return false;
+        config.PeerChannel = channel;
+        return true;
+    }
+
+    bool PassiveChannelFallback(int generation, int channel) =>
+        State == RadioState.On && !Mt76RadioBackend.IsMt7925(_profile) && _launchGen == generation &&
+        _channel == channel && channel > 14 && !_channelOpen && _rxToUs == 0 && _wifi != "connected";
+
+    bool QuietChannelFallback(DateTime now, out TimeSpan silence)
+    {
+        var heardSinceStart = _lastAwdlHeard > _startedAt;
+        silence = now - (heardSinceStart ? _lastAwdlHeard : _startedAt);
+        return State == RadioState.On && QuietChannelFallback(_channel, _cfg.PeerVisits149, silence,
+            now - _startedAt, now - _lastData, heardSinceStart, _cfg.PinChannel);
     }
 
     internal static bool ChannelMoveReady(bool hop, TimeSpan sinceData, TimeSpan peerSteady, TimeSpan sinceStart,
@@ -1772,7 +1816,7 @@ public sealed class Supervisor : IDisposable
         (!hop || (peerSteady >= PeerChannelSteady && sinceStart >= MoveAfterStart &&
                   (sinceAwdlHeard >= PeerHeardRecently || peerSteady >= PeerChannelLong)));
 
-    async Task MoveWhenIdle(int channel)
+    async Task MoveWhenIdle(int channel, int generation)
     {
         // Upstream waits 10 s without data before a move (kChannelMoveIdleUS).
         // No time limit: it gave up waiting after 120 s and moved anyway, which
@@ -1780,38 +1824,44 @@ public sealed class Supervisor : IDisposable
         // old channel (#9: 1.8 MB/s on 44, cut with TLS EOF 120 s after the
         // iPhone first named 149). One mover at a time, and none once the peer
         // names our channel again (#9's iPhone alternated 44 and 149).
-        var gen = Interlocked.Increment(ref _moveGen);
         while (true)
         {
-            if (!_wanted || _channel == channel || Volatile.Read(ref _moveGen) != gen || _cfg.PeerChannel != channel) return;
-            var now = DateTime.UtcNow;
-            // From the start channel (6) a move is as prompt as before; only
-            // the hop between 44 and 149 waits for a steady peer.
-            var hop = _channel is 44 or 149;
-            if (ChannelMoveReady(hop, now - _lastData, now - _peerChannelSince, now - _startedAt,
-                                 now - _lastAwdlHeard)) break;
+            lock (_lock)
+            {
+                if (!_wanted || _cfg.PinChannel != 0 || _channel == channel || generation != _moveGen) return;
+                if (PeerMoveReady(DateTime.UtcNow)) break;
+            }
             await Task.Delay(1000);
         }
-        if (_wanted && _channel != channel && Volatile.Read(ref _moveGen) == gen)
+        Relaunch(channel, prepareChannelMove: () =>
         {
+            if (_channel == channel || !PeerMoveReady(DateTime.UtcNow) ||
+                !TryRememberAutomaticChannel(_cfg, channel, generation, _moveGen)) return false;
+            SaveLearnedRadioSettings("peer-channel", _cfg.Save, Say);
             Say($"peer uses channel {channel}: moving there (country {_cfg.Country})");
-            Relaunch(channel);
-        }
+            return true;
+        });
     }
 
-    void Relaunch(int channel, Wlan.Network? requested = null)
+    // From channel 6 the peer move only waits for idle data. A hop between 44 and 149
+    // also waits for a steady peer.
+    bool PeerMoveReady(DateTime now) => ChannelMoveReady(_channel is 44 or 149, now - _lastData,
+        now - _peerChannelSince, now - _startedAt, now - _lastAwdlHeard);
+
+    bool Relaunch(int channel, Wlan.Network? requested = null, Func<bool>? prepareChannelMove = null)
     {
         int epoch = Volatile.Read(ref _wifiEpoch);
         _launchGate.Wait();
         try
         {
-            if (!_wanted || _stationRetained || _stationModeEpoch == _wifiEpoch || epoch != Volatile.Read(ref _wifiEpoch)) return;
-            // A queued scan result must not restart the radio after a newer
-            // manual selection, disconnect or stop superseded its target.
-            if (requested is not null)
-                lock (_lock)
+            lock (_lock)
+            {
+                if (!_wanted || _stationRetained || _stationModeEpoch == _wifiEpoch || epoch != _wifiEpoch) return false;
+                // A queued scan result must not restart the radio after a newer
+                // manual selection, disconnect or stop superseded its target.
+                if (requested is not null)
                 {
-                    if (!_wanted || !ReferenceEquals(requested, _net)) return;
+                    if (!ReferenceEquals(requested, _net)) return false;
                     // The same network asked for again while the radio already joining or
                     // joined to it is up (a second click, the client asking twice): a restart
                     // only WFSYS-resets the card once more. #239 saw four resets in a minute,
@@ -1823,7 +1873,7 @@ public sealed class Supervisor : IDisposable
                         if (ReferenceEquals(_pendingManualSuccess, requested)) _pendingManualSuccess = same;
                         _wifiJoinQueued = false;
                         Say($"Wi-Fi: already joining \"{same.Ssid}\"; not restarting the radio");
-                        return;
+                        return false;
                     }
                     // The old station can reconnect on its own while this
                     // background choice is waiting for the launch gate.
@@ -1835,11 +1885,16 @@ public sealed class Supervisor : IDisposable
                         _userChose = _runningUserChose;
                         _staSsid = recovered.Ssid;
                         _wifiJoinQueued = false;
-                        return;
+                        return false;
                     }
                 }
+                // Decide and record an automatic move only after waiting for the gate.
+                // A user may have pinned a channel while this request was queued.
+                if (prepareChannelMove is not null && !prepareChannelMove()) return false;
+            }
             KillDaemons();
             LaunchLocked(channel);
+            return true;
         }
         finally
         {
@@ -1999,26 +2054,26 @@ public sealed class Supervisor : IDisposable
                 }
             }
             bool quietFallback;
+            int moveGen;
             lock (_lock)
             {
-                var now2 = DateTime.UtcNow;
-                var heardSinceStart = _lastAwdlHeard > _startedAt;
-                var heard = heardSinceStart ? _lastAwdlHeard : _startedAt;
-                quietFallback = State == RadioState.On && _launchGate.CurrentCount > 0 &&
-                                QuietChannelFallback(_channel, _cfg.PeerVisits149, now2 - heard,
-                                                     now2 - _startedAt, now2 - _lastData, heardSinceStart);
-                if (quietFallback)
-                {
-                    _cfg.PeerChannel = 149;
-                    _peerChannelSince = now2;
-                    Interlocked.Increment(ref _moveGen);
-                }
+                moveGen = _moveGen;
+                quietFallback = _launchGate.CurrentCount > 0 && QuietChannelFallback(DateTime.UtcNow, out _);
             }
             if (quietFallback)
             {
-                Say($"channel 44: no AWDL frame for {(DateTime.UtcNow - (_lastAwdlHeard > _startedAt ? _lastAwdlHeard : _startedAt)).TotalSeconds:0} s; back to 149, which every peer visits (#186)");
-                Relaunch(149);
-                continue;
+                var moved = Relaunch(149, prepareChannelMove: () =>
+                {
+                    var now = DateTime.UtcNow;
+                    if (!QuietChannelFallback(now, out var silence) ||
+                        !TryRememberAutomaticChannel(_cfg, 149, moveGen, _moveGen)) return false;
+                    _peerChannel = 149;
+                    _peerChannelSince = now;
+                    ++_moveGen;
+                    Say($"channel 44: no AWDL frame for {silence.TotalSeconds:0} s; back to 149, which every peer visits (#186)");
+                    return true;
+                });
+                if (moved) continue;
             }
             if (DateTime.UtcNow - _probeAt >= TimeSpan.FromSeconds(15))
             {
