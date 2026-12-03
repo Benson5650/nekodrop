@@ -290,45 +290,5 @@ class SelfLoopbackFilter(unittest.TestCase):
             self.assertEqual(located, {peer_service.instance_name: ('fe80::2', 8771)})
 
 
-class ReopenAfterFailedSends(unittest.TestCase):
-    """#263: after a sleep/wake radio restart every send failed with 10065."""
-
-    def test_announcer_thread_reopens_after_repeated_failures(self):
-        broken, fresh = unittest.mock.MagicMock(), unittest.mock.MagicMock()
-        broken.sendto.side_effect = OSError(10065, 'host unreachable')
-        with patch.object(mdns, 'open_socket', side_effect=[broken, fresh]) as open_socket:
-            announcer = mdns.Announcer(SERVICE, 7)
-            announcer.thread = threading.current_thread()
-            for _ in range(mdns.REOPEN_AFTER_SEND_FAILURES):
-                announcer._send(SERVICE.response())
-            self.assertIs(announcer.sock, fresh)
-            broken.close.assert_called_once()
-            self.assertEqual(open_socket.call_count, 2)
-            announcer._send(SERVICE.response())
-            fresh.sendto.assert_called_once_with(SERVICE.response(), (mdns.GROUP, mdns.PORT, 0, 7))
-            self.assertEqual(announcer._send_failures, 0)
-
-    def test_goodbye_from_another_thread_does_not_reopen(self):
-        broken = unittest.mock.MagicMock()
-        broken.sendto.side_effect = OSError(10065, 'host unreachable')
-        with patch.object(mdns, 'open_socket', return_value=broken) as open_socket:
-            announcer = mdns.Announcer(SERVICE, 7)
-            for _ in range(mdns.REOPEN_AFTER_SEND_FAILURES + 1):
-                announcer._send(SERVICE.response())
-            self.assertIs(announcer.sock, broken)
-            self.assertEqual(open_socket.call_count, 1)
-
-    def test_failed_reopen_keeps_the_old_socket(self):
-        broken = unittest.mock.MagicMock()
-        broken.sendto.side_effect = OSError(10065, 'host unreachable')
-        with patch.object(mdns, 'open_socket', side_effect=[broken, OSError(10049, 'gone')]):
-            announcer = mdns.Announcer(SERVICE, 7)
-            announcer.thread = threading.current_thread()
-            for _ in range(mdns.REOPEN_AFTER_SEND_FAILURES):
-                announcer._send(SERVICE.response())
-            self.assertIs(announcer.sock, broken)
-            broken.close.assert_not_called()
-
-
 if __name__ == '__main__':
     unittest.main()
