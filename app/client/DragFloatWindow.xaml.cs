@@ -1350,6 +1350,15 @@ public partial class DragFloatWindow : Window
             PrimarySend_Click(this, new RoutedEventArgs());
             e.Handled = true;
         }
+        else if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control && _stage == FloatStage.Staged)
+        {
+            var items = ClipboardData.ExtractClipboard();
+            if (items.Length > 0)
+            {
+                SetStagedFiles(items, append: true);
+                e.Handled = true;
+            }
+        }
     }
 
     // --------------------------------------------------------- helpers

@@ -109,6 +109,7 @@
   "radar.noCardHint": "サポートされている Intel、Realtek、またはMediaTek カードは見つかりません。",
   "radar.chooseCard": "設定で選択する",
   "main.add": "+ ファイルを追加",
+  "main.paste": "貼り付け",
   "main.dropHint": "ファイルをここに、または上記のデバイスにダウンロードする",
   "main.count": "{0}件",
   "main.received": "受信済み",

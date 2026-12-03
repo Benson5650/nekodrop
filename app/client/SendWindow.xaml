@@ -38,6 +38,8 @@
                     BorderBrush="{DynamicResource Frame}" BorderThickness="{DynamicResource SkinOutline}" VerticalAlignment="Center">
               <TextBlock x:Name="CountText" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
             </Border>
+            <Button x:Name="PasteButton" Style="{StaticResource QuietButton}" Content="{local:T main.paste}" Click="Paste_Click"
+                    Margin="4,0,0,0" ToolTip="Ctrl+V" AutomationProperties.Name="{local:T main.paste}"/>
             <Button x:Name="ClearButton" Style="{StaticResource QuietButton}" Content="{local:T send.clear}" Click="Clear_Click"
                     Margin="4,0,0,0" ToolTip="{local:T send.clear}" AutomationProperties.Name="{local:T send.clear}"/>
           </StackPanel>

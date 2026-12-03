@@ -57,6 +57,29 @@ public partial class SendWindow : Window
         };
         RefreshThemeVisuals();
         Refresh();
+        Activated += (_, _) => RefreshPaste();
+        PreviewKeyDown += OnPreviewKeyDown;
+        RefreshPaste();
+    }
+
+    void RefreshPaste() => PasteButton.IsEnabled = ClipboardData.CanPaste();
+
+    void Paste_Click(object sender, RoutedEventArgs e) => PasteFromClipboard();
+
+    void OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.V || System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.Control) return;
+        if (System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase) return;
+        if (PasteFromClipboard()) e.Handled = true;
+    }
+
+    bool PasteFromClipboard()
+    {
+        var items = ClipboardData.ExtractClipboard();
+        if (items.Length == 0) { RefreshPaste(); return false; }
+        foreach (var p in items) if (!A.Model.Files.Contains(p)) A.Model.Files.Add(p);
+        RefreshPaste();
+        return true;
     }
 
     void WatchDevice(Device d)
