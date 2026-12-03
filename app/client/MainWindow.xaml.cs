@@ -275,6 +275,13 @@ public partial class MainWindow : Window
     internal bool Releasing;
 
     /// <summary>
+    /// True once this instance has been on screen. A window that was shown keeps
+    /// an HwndSource; one that lost it cannot be shown again, so the app checks
+    /// this together with PresentationSource.FromVisual before every reuse.
+    /// </summary>
+    internal bool HasShown;
+
+    /// <summary>
     /// Another program took the focus: go away, except just after opening.
     /// A double click on the tray icon, or Explorer taking the focus back
     /// after starting nekodrop from a shortcut, would otherwise close it at once.

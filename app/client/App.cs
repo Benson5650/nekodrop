@@ -34,7 +34,7 @@ public sealed class App : Application
         if (args.Length == 0 && Shell.SharedFiles() is { Length: > 0 } shared) args = ["--send", .. shared];
         var pipeName = "nekodrop-ui-" + WindowsIdentity.GetCurrent().User?.Value;
         using var single = new Mutex(true, @"Local\nekodrop-ui", out var first);
-        if (!first && !args.Contains("--snapshot"))
+        if (!first && !args.Contains("--snapshot") && !args.Contains("--panel-selftest"))
         {
             // Hand the arguments (files to send, a notification's answer) to the running copy.
             // Explorer or the notification gave this short-lived process the right to
@@ -267,6 +267,7 @@ public sealed class App : Application
         L.Use(Settings.Language);
         var snap = Array.IndexOf(_startArgs, "--snapshot");
         if (snap >= 0 && snap + 1 < _startArgs.Length) { Snapshot(_startArgs[snap + 1]); return; }
+        if (_startArgs.Contains("--panel-selftest")) { ApplyTheme(); Shutdown(PanelLifecycleSelfTest.Run(this)); return; }
         foreach (var rec in TransferHistory.Load()) Model.History.Add(rec);
         Shell.SetIdentity();
         Shell.Log = EngineLog;
@@ -525,11 +526,21 @@ public sealed class App : Application
         // Left: the main window. Right: the design's menu at the pointer.
         _tray.MouseClick += (_, a) =>
         {
-            if (a.Button == Forms.MouseButtons.Right) ShowTrayMenu();
-            else if (a.Button != Forms.MouseButtons.Left) return;
-            // A click on the icon of an open panel closes it (a double click keeps it open).
-            else if (_window is { IsVisible: true } w && DateTime.UtcNow - w.ShownAt > NekoDrop.MainWindow.Grace) w.Shut();
-            else ShowWindow();
+            // This runs inside the WinForms message loop, which has no handler of
+            // its own: anything that escapes it ends the tray app in a .NET crash
+            // dialog and leaves no tray icon (#272). Keep the click harmless.
+            try
+            {
+                if (a.Button == Forms.MouseButtons.Right) ShowTrayMenu();
+                else if (a.Button != Forms.MouseButtons.Left) return;
+                // A click on the icon of an open panel closes it (a double click keeps it open).
+                else if (_window is { IsVisible: true } w && DateTime.UtcNow - w.ShownAt > NekoDrop.MainWindow.Grace) w.Shut();
+                else ShowWindow();
+            }
+            catch (Exception e)
+            {
+                EngineLog($"tray: the click failed ({e.GetType().Name}: {e.Message})");
+            }
         };
     }
 
@@ -586,6 +597,12 @@ public sealed class App : Application
     }
 
     public MainWindow? Window => _window;
+
+    /// <summary>For --panel-selftest: the same open path a tray click takes.</summary>
+    internal bool OpenPanelForTest() => OpenPanel();
+
+    /// <summary>For --panel-selftest: the idle release that closes the hidden window.</summary>
+    internal void ReleasePanelForTest() => ReleaseHiddenWindow();
 
     async Task LiveSnapshot(string dir, (string Name, Window W)[] windows)
     {
@@ -1212,29 +1229,86 @@ public sealed class App : Application
 
     public void ShowWindow()
     {
-        Service.Wake();
-        if (_window is null)
+        if (_openingPanel) return; // a second click that lands inside the first one
+        _openingPanel = true;
+        try
         {
-            var w = new MainWindow();
-            w.Closed += (_, _) => { if (_window == w) _window = null; };
-            _window = w;
-            TrackPanelVisibility(w);
+            if (!OpenPanel()) return;
+            _lookTimer?.Stop();
+            LookForAirDrop(true);
+            Mta.Look(true);
+            LocalSend.Look(true);
+            QuickShare.Look(true);
+            Huawei.Look(true);
         }
-        // A click on the tray icon while the panel is open first takes the
-        // focus from it (it goes away); that click means "close", not "open again".
-        else if (!_window.IsVisible && (DateTime.UtcNow - _window.ShutAt).TotalMilliseconds < 400) return;
-        _window.DockRight();
-        var opening = !_window.IsVisible;
-        _window.Show();
-        if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
-        _window.Activate();
-        if (opening) _window.Reveal();
-        _lookTimer?.Stop();
-        LookForAirDrop(true);
-        Mta.Look(true);
-        LocalSend.Look(true);
-        QuickShare.Look(true);
-        Huawei.Look(true);
+        finally { _openingPanel = false; }
+    }
+
+    bool _openingPanel;
+
+    /// <summary>
+    /// Shows the panel, rebuilding the window when the cached one is unusable.
+    /// Returns false when the click only closed the panel.
+    /// </summary>
+    bool OpenPanel()
+    {
+        Service.Wake();
+        for (var attempt = 0; ; attempt++)
+        {
+            // The panel keeps its window between clicks. WPF can lose that window's
+            // HwndSource under it - the shell destroys the HWND, the target disconnects,
+            // or the source was disposed - and a window without a source can never be
+            // shown again: Window.Show() throws "the root Visual cannot have a parent"
+            // (#272). A cached window in that state is dropped, not reused.
+            var w = _window;
+            if (w is null || w.HasShown && PresentationSource.FromVisual(w) is null)
+            {
+                if (w is not null) EngineLog("ui: the panel lost its window; rebuilding it");
+                DropPanel();
+                BuildPanel();
+                w = _window!;
+            }
+            // A click on the tray icon while the panel is open first takes the
+            // focus from it (it goes away); that click means "close", not "open again".
+            else if (!w.IsVisible && (DateTime.UtcNow - w.ShutAt).TotalMilliseconds < 400) return false;
+            try
+            {
+                var opening = !w.IsVisible;
+                w.DockRight();
+                w.Show();
+                w.HasShown = true;
+                if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+                w.Activate();
+                if (opening) w.Reveal();
+                return true;
+            }
+            catch (Exception e) when (attempt == 0)
+            {
+                // Whatever the state of the window, a panel is more useful than a
+                // crash: drop it and open a new one from Model and Settings.
+                EngineLog($"ui: the panel did not open ({e.GetType().Name}: {e.Message}); rebuilding it");
+                DropPanel();
+            }
+        }
+    }
+
+    void BuildPanel()
+    {
+        var w = new MainWindow();
+        w.Closed += (_, _) => { if (_window == w) _window = null; };
+        _window = w;
+        TrackPanelVisibility(w);
+    }
+
+    /// <summary>Forgets the panel window and closes it, whatever state it is in.</summary>
+    void DropPanel()
+    {
+        var w = _window;
+        _window = null;
+        if (w is null) return;
+        w.Releasing = true;
+        try { w.Close(); }
+        catch (Exception e) { EngineLog($"ui: the old panel would not close ({e.GetType().Name}: {e.Message})"); }
     }
 
     void TrackPanelVisibility(Window panel)
@@ -1265,9 +1339,7 @@ public sealed class App : Application
     {
         if (_window is not { IsVisible: false } w) return;
         if (w.HasActiveDialog || w.OwnedWindows.Count > 0 || HasActiveTransfer()) return;
-        _window = null;
-        w.Releasing = true;
-        w.Close();
+        DropPanel();
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
     }
 
