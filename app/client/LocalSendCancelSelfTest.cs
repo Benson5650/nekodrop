@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: GPL-2.0-only
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace NekoDrop;
+
+internal static class LocalSendCancelSelfTest
+{
+    const string Api = "/api/localsend/v2/";
+    const string Fingerprint = "fixture";
+    const string Link = "https://example.invalid/link";
+    const string Session = "session+id&1";
+    const string Token = "file-token";
+    const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    enum Scenario { LinkCancelAfterFallback, LinkDirect, LinkCancelBeforeSession, CancelError, CancelTimeout, LinkDeclined, LinkUploaded, FileCancel }
+
+    public static async Task<int> RunAsync()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var scoped = new Uri("https://[fe80::1%5]:53317/api/localsend/v2/prepare-upload");
+            Require(LocalSendEngine.GetReceiverBaseUrl(scoped) == "https://[fe80::1%5]:53317",
+                "prepare-upload endpoint lost its IPv6 scope ID");
+            Console.WriteLine("PASS LocalSend scoped IPv6 endpoint");
+
+            await File.WriteAllTextAsync(path, "fixture file");
+            foreach (var scenario in Enum.GetValues<Scenario>())
+            {
+                await CheckAsync(scenario, path);
+                Console.WriteLine($"PASS LocalSend {scenario}");
+            }
+            return 0;
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine(e);
+            return 1;
+        }
+        finally { File.Delete(path); }
+    }
+
+    static async Task CheckAsync(Scenario scenario, string path)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = timeout.Token;
+        using var server = new TcpListener(IPAddress.Loopback, 0);
+        server.Start();
+        using var engine = new LocalSendEngine();
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = Timeout.InfiniteTimeSpan };
+        // Seed discovery and the HTTP client without starting multicast or the app's LAN listener.
+        typeof(LocalSendEngine).GetField("_http", PrivateInstance)!.SetValue(engine, http);
+        var port = ((IPEndPoint)server.LocalEndpoint).Port;
+        Remember(engine, port, scenario == Scenario.LinkCancelAfterFallback ? "https" : "http");
+
+        var terminal = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+        const string id = "fixture-send";
+        engine.Event += e =>
+        {
+            if ((string?)e["id"] == id && (string?)e["state"] is "failed" or "sent" or "declined")
+                terminal.TrySetResult(e);
+        };
+
+        if (scenario == Scenario.FileCancel)
+            engine.SendFiles(id, LocalSendEngine.PeerPrefix + Fingerprint, [path]);
+        else
+            engine.SendUrls(id, LocalSendEngine.PeerPrefix + Fingerprint, [Link]);
+
+        if (scenario == Scenario.LinkCancelAfterFallback)
+        {
+            // The fixture only speaks HTTP despite the announcement.
+            using var tls = await server.AcceptTcpClientAsync(ct);
+            var firstByte = new byte[1];
+            await tls.GetStream().ReadExactlyAsync(firstByte, ct);
+            Require(firstByte[0] == 0x16, "prepare-upload did not start with the advertised TLS protocol");
+        }
+
+        var prepare = await ReadAsync(server, ct);
+        using var prepareConnection = prepare.Connection;
+        Require(prepare.Target == Api + "prepare-upload", $"unexpected first request {prepare.Target}");
+        var file = ((JsonObject)JsonNode.Parse(prepare.Body)!["files"]!).Single();
+        if (scenario != Scenario.FileCancel)
+            Require((string?)file.Value?["preview"] == Link, "prepare-upload did not contain the URL preview");
+
+        var expectedState = "failed";
+        switch (scenario)
+        {
+            case Scenario.LinkDirect:
+                await ReplyAsync(prepareConnection, 204, ct);
+                expectedState = "sent";
+                break;
+            case Scenario.LinkDeclined:
+                await ReplyAsync(prepareConnection, 403, ct);
+                expectedState = "declined";
+                break;
+            case Scenario.LinkCancelBeforeSession:
+                engine.Cancel(id);
+                break;
+            default:
+            {
+                var answer = new JsonObject { ["sessionId"] = Session, ["files"] = new JsonObject { [file.Key] = Token } };
+                await ReplyAsync(prepareConnection, 200, ct, answer.ToJsonString());
+                var upload = await ReadAsync(server, ct);
+                using var uploadConnection = upload.Connection;
+                var sessionQuery = $"?sessionId={Uri.EscapeDataString(Session)}";
+                Require(upload.Target == $"{Api}upload{sessionQuery}&fileId={file.Key}&token={Token}", "wrong upload session, file ID, or token");
+                Require(upload.Body == (scenario == Scenario.FileCancel ? "fixture file" : Link), "wrong upload body");
+
+                if (scenario == Scenario.LinkUploaded)
+                {
+                    await ReplyAsync(uploadConnection, 200, ct);
+                    expectedState = "sent";
+                    break;
+                }
+
+                using var newEndpoint = new TcpListener(IPAddress.Loopback, 0);
+                if (scenario == Scenario.LinkCancelAfterFallback)
+                {
+                    newEndpoint.Start();
+                    Remember(engine, ((IPEndPoint)newEndpoint.LocalEndpoint).Port, "https");
+                }
+                var waited = Stopwatch.StartNew();
+                engine.Cancel(id);
+                var incoming = ReadAsync(server, ct);
+                if (await Task.WhenAny(incoming, terminal.Task) == terminal.Task)
+                {
+                    timeout.Cancel();
+                    try { (await incoming).Connection.Dispose(); } catch (OperationCanceledException) { }
+                    throw new InvalidOperationException($"{scenario}: send ended before the receiver got /cancel");
+                }
+                var cancel = await incoming;
+                using var cancelConnection = cancel.Connection;
+                Require(cancel.Target == Api + "cancel" + sessionQuery, "cancel did not carry the upload session ID");
+                if (scenario == Scenario.CancelTimeout)
+                {
+                    await terminal.Task.WaitAsync(ct);
+                    Require(waited.Elapsed >= TimeSpan.FromSeconds(2), $"cancel ended after {waited.Elapsed} without waiting for its independent timeout");
+                }
+                else
+                    await ReplyAsync(cancelConnection, scenario == Scenario.CancelError ? 500 : 200, ct);
+
+                if (scenario == Scenario.LinkCancelAfterFallback)
+                    Require(!newEndpoint.Pending(), "cancel also contacted the newly announced endpoint");
+                break;
+            }
+        }
+
+        var result = await terminal.Task.WaitAsync(ct);
+        Require((string?)result["state"] == expectedState, $"{scenario}: unexpected terminal event {result}");
+        if (expectedState == "failed")
+            Require((string?)result["reason"] == "cancelled", $"{scenario}: cancellation result was replaced");
+        Require(!server.Pending(), $"{scenario}: unexpected extra request");
+    }
+
+    static void Remember(LocalSendEngine engine, int port, string protocol)
+    {
+        var info = new JsonObject { ["fingerprint"] = Fingerprint, ["port"] = port, ["protocol"] = protocol };
+        typeof(LocalSendEngine).GetMethod("Remember", PrivateInstance)!.Invoke(engine, [info, IPAddress.Loopback]);
+    }
+
+    static async Task<(TcpClient Connection, string Target, string Body)> ReadAsync(TcpListener server, CancellationToken ct)
+    {
+        var connection = await server.AcceptTcpClientAsync(ct);
+        try
+        {
+            using var reader = new StreamReader(connection.GetStream(), Encoding.ASCII, leaveOpen: true);
+            var request = (await reader.ReadLineAsync(ct))?.Split(' ');
+            Require(request is ["POST", _, "HTTP/1.1"], "expected an HTTP/1.1 POST");
+            var length = 0;
+            while (await reader.ReadLineAsync(ct) is { Length: > 0 } header)
+                if (header.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                    length = int.Parse(header["Content-Length:".Length..]);
+            var body = new char[length];
+            Require(await reader.ReadBlockAsync(body, ct) == length, "incomplete fixture request");
+            return (connection, request![1], new string(body));
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    static Task ReplyAsync(TcpClient connection, int status, CancellationToken ct, string body = "") =>
+        connection.GetStream().WriteAsync(Encoding.ASCII.GetBytes(
+            $"HTTP/1.1 {status} Fixture\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}"), ct).AsTask();
+
+    static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}
