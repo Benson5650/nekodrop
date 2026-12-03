@@ -50,10 +50,10 @@ public partial class SendWindow : Window
             A.Model.Devices.CollectionChanged -= OnDevicesChanged;
             foreach (var d in _observedDevices.ToList()) UnwatchDevice(d);
         };
+        DragOver += (_, e) => { e.Effects = DropData.CanDrop(e.Data) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
         Drop += (_, e) =>
         {
-            if (e.Data.GetData(DataFormats.FileDrop) is string[] paths)
-                foreach (var p in paths) if (!A.Model.Files.Contains(p)) A.Model.Files.Add(p);
+            foreach (var p in DropData.ExtractDropped(e.Data)) if (!A.Model.Files.Contains(p)) A.Model.Files.Add(p);
         };
         RefreshThemeVisuals();
         Refresh();

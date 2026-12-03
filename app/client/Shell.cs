@@ -655,7 +655,7 @@ public static class Shell
         return WriteShared(label, "link", ".txt", System.Text.Encoding.UTF8.GetBytes(text));
     }
 
-    static string WriteShared(string? title, string fallback, string extension, byte[] bytes)
+    internal static string WriteShared(string? title, string fallback, string extension, byte[] bytes)
     {
         var root = Path.Combine(Path.GetTempPath(), "nekodrop-share");
         try
