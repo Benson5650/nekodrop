@@ -36,18 +36,27 @@ public static class Native
 
     /// <summary>
     /// Dark title bar, rounded corners, and Mica on Windows 11 22H2+ with
-    /// transparency effects on. Mica needs the DWM frame over the whole client
-    /// area and a transparent WPF surface; without both the window turns black,
-    /// so either all of it applies (true: make the background transparent) or
-    /// the plain theme background stays (false).
+    /// transparency effects on (disabled for Manga skins so they always stay
+    /// crisp opaque paper without wallpaper colour tinting on focus).
     /// </summary>
     public static bool ApplyMica(Window w)
     {
         var hwnd = new WindowInteropHelper(w).EnsureHandle();
-        int dark = AppsUseDarkTheme() ? 1 : 0;
+        int dark = !Theme.Manga && Theme.Dark ? 1 : 0;
         DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
         int round = 2;
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
+        if (Theme.Manga)
+        {
+            if (Environment.OSVersion.Version.Build >= 22621)
+            {
+                int noneBackdrop = 1; // DWMSBT_NONE: prevents blue/wallpaper Mica tint when focused
+                DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref noneBackdrop, sizeof(int));
+            }
+            if (HwndSource.FromHwnd(hwnd) is { CompositionTarget: { } mangaTarget })
+                mangaTarget.BackgroundColor = System.Windows.Media.Colors.White;
+            return false;
+        }
         if (Environment.OSVersion.Version.Build < 22621 || !TransparencyEnabled()) return false;
         if (HwndSource.FromHwnd(hwnd) is not { CompositionTarget: { } target }) return false;
         var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
@@ -64,6 +73,18 @@ public static class Native
     }
 
     /// <summary>
+    /// Applies or removes Windows 11 Mica backdrop for <paramref name="w"/> according to the
+    /// active theme. Safe to call both on window creation and live when switching themes in Settings.
+    /// </summary>
+    public static void SyncBackdrop(Window w)
+    {
+        if (w.AllowsTransparency) return;
+        if (new WindowInteropHelper(w).Handle == IntPtr.Zero) return;
+        if (ApplyMica(w)) w.Background = System.Windows.Media.Brushes.Transparent;
+        else w.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, Theme.Manga ? "Window" : "MicaSolid");
+    }
+
+    /// <summary>
     /// The design's window: no system title bar (each window draws its own,
     /// 40 px, with its own buttons), Mica where Windows has it, the theme's
     /// solid background elsewhere.
@@ -77,12 +98,12 @@ public static class Native
             ResizeBorderThickness = new Thickness(6),
             UseAeroCaptionButtons = false,
         });
-        w.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "MicaSolid");
+        w.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, Theme.Manga ? "Window" : "MicaSolid");
         w.SourceInitialized += (_, _) =>
         {
             NoSystemButtons(w);
             FitWorkArea(w);
-            if (ApplyMica(w)) w.Background = System.Windows.Media.Brushes.Transparent;
+            SyncBackdrop(w);
         };
     }
 
