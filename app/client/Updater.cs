@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
@@ -18,6 +19,8 @@ namespace NekoDrop;
 /// nekodrop-X.Y.Z-setup.exe, downloads it, checks its SHA-256 against the
 /// digest GitHub publishes for the asset, and runs it (Windows asks for
 /// administrator rights). Nothing installs without the user choosing to.
+/// When github.com cannot deliver the file, a GitHub mirror may (see
+/// DownloadSources); the digest still comes from GitHub, never from the mirror.
 /// </summary>
 public static class Updater
 {
@@ -27,6 +30,16 @@ public static class Updater
     const string TagUrlPrefix = "https://github.com/zheznanohana/nekodrop/releases/tag/";
     const string DownloadUrlPrefix = "https://github.com/zheznanohana/nekodrop/releases/download/";
     public const string ReleasesPage = "https://github.com/zheznanohana/nekodrop/releases";
+
+    /// <summary>
+    /// The public GitHub mirrors the source picker offers, in order ("镜像源 1",
+    /// "镜像源 2"): the installer URL is appended to the prefix
+    /// ("https://gh-proxy.com/" + "https://github.com/.../nekodrop-2.6.5-setup.exe").
+    /// They only carry bytes; the SHA-256 always comes from GitHub's release
+    /// metadata, so a mirror can neither substitute nor fake a build. Mirrors also
+    /// see this PC's address, and no two are equally fast or alive on a given day.
+    /// </summary>
+    public static readonly string[] Mirrors = ["https://gh-proxy.com/", "https://ghfast.top/"];
 
     public enum CheckStatus { UpToDate, Available, RateLimited, Failed }
 
@@ -356,71 +369,166 @@ public static class Updater
     public static async Task<Release?> FindNewer(bool includePreview) => (await Check(includePreview)).Release;
 
     /// <summary>Downloads, verifies and starts the installer. Returns "" or why not.</summary>
-    public static async Task<string> Install(Release r, IProgress<DownloadProgress>? progress = null, bool deleteAfterInstall = true, bool showWindow = true)
+    /// <param name="source">"auto", "github" or a mirror prefix; see DownloadSources.</param>
+    public static async Task<string> Install(Release r, IProgress<DownloadProgress>? progress = null, bool deleteAfterInstall = true, bool showWindow = true, string source = "auto")
     {
         var dir = Path.Combine(Path.GetTempPath(), "nekodrop-update");
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, $"nekodrop-{r.Version}-setup.exe");
         using var http = MakeClient(TimeSpan.FromMinutes(10));
-        using (var resp = await http.GetAsync(r.Url, HttpCompletionOption.ResponseHeadersRead))
+        var errors = new List<string>();
+        foreach (var attempt in DownloadSources(r.Url, source))
         {
-            resp.EnsureSuccessStatusCode();
-            var total = resp.Content.Headers.ContentLength ?? 0;
-            await using var src = await resp.Content.ReadAsStreamAsync();
-            await using var dst = File.Create(path);
-            var buf = new byte[1 << 16];
-            long done = 0;
-            int finished = 0;
-            int n;
-            var clock = Stopwatch.StartNew();
-            long lastDone = 0;
-            long lastMs = 0;
-            void Report()
-            {
-                if (Volatile.Read(ref finished) != 0) return;
-                var now = clock.ElapsedMilliseconds;
-                var elapsed = now - lastMs;
-                if (elapsed < 1) return;
-                var curDone = Volatile.Read(ref done);
-                var bps = Math.Max(0, (curDone - lastDone) * 1000 / elapsed);
-                if (total > 0) progress?.Report(new((int)Math.Min(100, curDone * 100 / total), bps));
-                lastDone = curDone;
-                lastMs = now;
-            }
-            System.Threading.Timer? timer = null;
-            if (progress is not null)
-                timer = new System.Threading.Timer(_ => { try { Report(); } catch (Exception) { } }, null, 500, 500);
             try
             {
-                while ((n = await src.ReadAsync(buf)) > 0)
-                {
-                    await dst.WriteAsync(buf.AsMemory(0, n));
-                    Interlocked.Add(ref done, n);
-                }
+                await Fetch(http, attempt, path, progress);
             }
-            finally
+            catch (Exception e)
             {
-                Interlocked.Exchange(ref finished, 1);
-                timer?.Dispose();
+                TryDelete(path);
+                errors.Add($"{Host(attempt)}: {e.Message}");
+                continue;
             }
-            if (progress is not null && total > 0)
+            string hash;
+            await using (var f = File.OpenRead(path))
+                hash = Convert.ToHexString(await SHA256.HashDataAsync(f)).ToLowerInvariant();
+            if (hash != r.Sha256)
             {
-                var finalDone = Volatile.Read(ref done);
-                var avg = clock.ElapsedMilliseconds > 0 ? finalDone * 1000 / clock.ElapsedMilliseconds : 0;
-                progress.Report(new(100, avg));
+                TryDelete(path);
+                errors.Add($"{Host(attempt)}: the download does not match the published SHA-256");
+                continue;
             }
+            // The installer closes this app itself (CloseApplications) and starts it again afterwards.
+            StartInstaller(path, deleteAfterInstall, showWindow);
+            return "";
         }
-        string hash;
-        await using (var f = File.OpenRead(path))
-            hash = Convert.ToHexString(await SHA256.HashDataAsync(f)).ToLowerInvariant();
-        if (hash != r.Sha256)
+        return errors.Count == 0 ? "the download failed" : string.Join("; ", errors);
+    }
+
+    /// <summary>
+    /// The installer URLs for the chosen source: "auto" (or a value an older
+    /// version wrote) tries github.com and then every mirror; "github" keeps to
+    /// github.com; a mirror prefix keeps to that mirror. Mirrors only serve bytes:
+    /// the digest compared above still came from GitHub's release metadata.
+    /// </summary>
+    public static IReadOnlyList<string> DownloadSources(string url, string source)
+    {
+        var list = new List<string>();
+        if (source == "github")
         {
-            File.Delete(path);
-            return "the download does not match the published SHA-256";
+            list.Add(url);
+            return list;
         }
-        // The installer closes this app itself (CloseApplications) and starts it again afterwards.
-        StartInstaller(path, deleteAfterInstall, showWindow);
-        return "";
+        if (source is not ("" or "auto") && IsMirrorPrefix(source))
+        {
+            AddMirror(list, source, url);
+            return list;
+        }
+        list.Add(url);
+        foreach (var mirror in Mirrors) AddMirror(list, mirror, url);
+        return list;
+    }
+
+    /// <summary>Joins a mirror prefix and the installer URL once; duplicates are kept out.</summary>
+    static void AddMirror(List<string> list, string prefix, string url)
+    {
+        var candidate = prefix.Trim().TrimEnd('/') + "/" + url;
+        if (!list.Contains(candidate, StringComparer.OrdinalIgnoreCase)) list.Add(candidate);
+    }
+
+    static bool IsMirrorPrefix(string? prefix)
+    {
+        var text = prefix?.Trim();
+        if (string.IsNullOrEmpty(text) || text.Contains(' ', StringComparison.Ordinal)) return false;
+        return Uri.TryCreate(text, UriKind.Absolute, out var uri)
+            && uri.Scheme == Uri.UriSchemeHttps
+            && !string.IsNullOrEmpty(uri.Host)
+            && string.IsNullOrEmpty(uri.Query)
+            && string.IsNullOrEmpty(uri.Fragment);
+    }
+
+    /// <summary>The host an attempt went to ("github.com", "gh-proxy.com"), for the error text.</summary>
+    static string Host(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : url;
+
+    static void TryDelete(string path)
+    {
+        try { File.Delete(path); } catch (Exception) { }
+    }
+
+    /// <summary>Headers only: a host that never answers is a failure, not a wait.</summary>
+    static async Task<HttpResponseMessage> GetHeaders(HttpClient http, string url, CancellationTokenSource cts)
+    {
+        try
+        {
+            return await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            throw new IOException("no answer within 30 s");
+        }
+    }
+
+    /// <summary>One attempt: headers within 30 s, then the body at the network's pace.</summary>
+    static async Task Fetch(HttpClient http, string url, string path, IProgress<DownloadProgress>? progress)
+    {
+        using var headers = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var resp = await GetHeaders(http, url, headers);
+        resp.EnsureSuccessStatusCode();
+        var total = resp.Content.Headers.ContentLength ?? 0;
+        await using var src = await resp.Content.ReadAsStreamAsync();
+        await using var dst = File.Create(path);
+        using var stall = new CancellationTokenSource();
+        var buf = new byte[1 << 16];
+        long done = 0;
+        int finished = 0;
+        var clock = Stopwatch.StartNew();
+        long lastDone = 0;
+        long lastMs = 0;
+        void Report()
+        {
+            if (Volatile.Read(ref finished) != 0) return;
+            var now = clock.ElapsedMilliseconds;
+            var elapsed = now - lastMs;
+            if (elapsed < 1) return;
+            var curDone = Volatile.Read(ref done);
+            var bps = Math.Max(0, (curDone - lastDone) * 1000 / elapsed);
+            if (total > 0) progress?.Report(new((int)Math.Min(100, curDone * 100 / total), bps));
+            lastDone = curDone;
+            lastMs = now;
+        }
+        System.Threading.Timer? timer = null;
+        if (progress is not null)
+            timer = new System.Threading.Timer(_ => { try { Report(); } catch (Exception) { } }, null, 500, 500);
+        try
+        {
+            while (true)
+            {
+                stall.CancelAfter(TimeSpan.FromSeconds(45));
+                int n;
+                try
+                {
+                    n = await src.ReadAsync(buf, stall.Token);
+                }
+                catch (OperationCanceledException) when (stall.IsCancellationRequested)
+                {
+                    throw new IOException("the download stalled (no data for 45 s)");
+                }
+                if (n == 0) break;
+                await dst.WriteAsync(buf.AsMemory(0, n));
+                Interlocked.Add(ref done, n);
+            }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref finished, 1);
+            timer?.Dispose();
+        }
+        if (progress is not null && total > 0)
+        {
+            var finalDone = Volatile.Read(ref done);
+            var avg = clock.ElapsedMilliseconds > 0 ? finalDone * 1000 / clock.ElapsedMilliseconds : 0;
+            progress.Report(new(100, avg));
+        }
     }
 
     /// <summary>

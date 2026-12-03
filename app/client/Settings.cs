@@ -37,6 +37,14 @@ public sealed class Settings
     public bool DeleteInstallerAfterInstall { get; set; } = true;
     /// <summary>After a successful update: "window" (show the main panel) or "background" (tray only).</summary>
     public string UpdateLaunch { get; set; } = "window";
+    /// <summary>
+    /// Where the installer is fetched from: "auto" (github.com first, then each
+    /// mirror in Updater.Mirrors), "github" (github.com only), or one of
+    /// Updater.Mirrors (that mirror only). The SHA-256 still comes from GitHub's
+    /// release metadata, so a mirror only carries bytes; it cannot change the
+    /// build that gets installed.
+    /// </summary>
+    public string UpdateSource { get; set; } = "auto";
     /// <summary>This PC's icon on the radar: "auto" (a laptop when there is a battery), "desktop" or "laptop".</summary>
     public string HubIcon { get; set; } = "auto";
     /// <summary>
