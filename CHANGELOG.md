@@ -6,7 +6,7 @@
 
 ---
 
-## Unreleased
+## v2.6.4 (Preview / 预览版)
 
 - **MT7921/MT7922 少重启几次网卡**（#239，感谢 @cmhaoso 的详细时间线）：在 nekodrop 里对同一个 Wi-Fi 连续点「连接」时，不再每点一次就重启一次无线（那次日志 5 秒内 4 次请求，导致两次 WFSYS 复位，其中一次离就绪只有 44 ms）；无线在启动阶段就退出时（例如锁不到足够的低 4 GiB 内存页），服务马上就能发现，不再干等 60 秒；其中 MT7921/7922 的「低 4 GiB 内存页不够」按内存紧张处理，隔 5 s、10 s、20 s…递增重试（同一次开机里几秒后往往就够了）。只经过编译和自测，未在真机上验证。/ **Fewer MT7921/MT7922 radio resets** (#239, thanks @cmhaoso): asking to join the same Wi-Fi again no longer restarts the radio each time (four requests in 5 s caused two WFSYS resets, one 44 ms after "ready"); a radio that exits during start-up is noticed at once instead of after 60 s, and the MT7921/7922 "not enough lockable pages below 4 GiB" error is retried after 5, 10, 20 s… like other DMA shortages. Build and self-tests only.
 - **自动隐藏任务栏时，主面板不再被任务栏挡住下半部分**（#255，感谢 @loikuan）。/ **The main panel no longer goes under an auto-hidden taskbar** (#255, thanks @loikuan).
