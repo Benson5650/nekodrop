@@ -50,24 +50,34 @@ static class ModeTransitionSelfTest
         var channelConfig = new ServiceConfig { PeerChannel = 44 };
         int moveGeneration = 1;
         int queuedGeneration = moveGeneration;
+        var automaticMoveLogs = 0;
+        Action? StageQuietMove(int generation) => Supervisor.StageAutomaticChannelLearning(channelConfig, 149,
+            generation, moveGeneration, () => automaticMoveLogs++);
         using var launchGate = new SemaphoreSlim(0, 1);
-        async Task<bool> RunQueuedMove()
+        async Task<Action?> RunQueuedMove()
         {
             await launchGate.WaitAsync();
-            return Supervisor.TryRememberAutomaticChannel(channelConfig, 149, queuedGeneration, moveGeneration);
+            return StageQuietMove(queuedGeneration);
         }
         var queuedMove = RunQueuedMove();
         channelConfig.PinChannel = 44;
         channelConfig.PeerChannel = 0;
         moveGeneration++;
         launchGate.Release();
-        Check(!queuedMove.GetAwaiter().GetResult() && channelConfig.PeerChannel == 0,
+        Check(queuedMove.GetAwaiter().GetResult() is null && channelConfig.PeerChannel == 0,
               "an automatic move queued before fixing 44 neither restarts the radio nor learns 149");
         channelConfig.PinChannel = 0;
-        Check(!Supervisor.TryRememberAutomaticChannel(channelConfig, 149, queuedGeneration, moveGeneration) &&
+        Check(StageQuietMove(queuedGeneration) is null &&
               channelConfig.PeerChannel == 0, "canceling a pin does not revive an older automatic move");
-        Check(Supervisor.TryRememberAutomaticChannel(channelConfig, 149, moveGeneration, moveGeneration) &&
-              channelConfig.PeerChannel == 149, "a current automatic move to 149 updates the learned channel");
+
+        channelConfig.PeerChannel = 44;
+        var abandonedMove = StageQuietMove(moveGeneration);
+        Check(abandonedMove is not null && channelConfig.PeerChannel == 44 && automaticMoveLogs == 0,
+              "an accepted automatic move interrupted before the radio starts leaves learning and logs untouched");
+        var launchedMove = StageQuietMove(moveGeneration);
+        launchedMove?.Invoke();
+        Check(launchedMove is not null && channelConfig.PeerChannel == 149 && automaticMoveLogs == 1,
+              "a launched automatic move learns its channel and logs it once");
 
         var off = Supervisor.RadioState.Off;
         Check(Supervisor.CanSkipModeStop(false, false, true, off, true), "idle native Off/OnDemand is immediate");
