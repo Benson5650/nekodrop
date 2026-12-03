@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> · English · <a href="../../releases/latest">Download</a> · <a href="docs/ARCHITECTURE.md">Architecture</a> · <a href="docs/COMPATIBILITY.md">Card compatibility</a> · <a href="CHANGELOG.md">Changelog</a>
+  <a href="README.md">简体中文</a> · English · <a href="../../releases/latest">Download</a> · <a href="docs/ARCHITECTURE.md">Architecture</a> · <a href="docs/COMPATIBILITY.md">Card compatibility</a> · <a href="#adapt-your-wi-fi-card">Adapt your Wi-Fi card</a> · <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
@@ -95,6 +95,24 @@ Uses your laptop or desktop's built-in PCIe / CNVi Wi-Fi card — no external US
 
 > **Promotion & demotion:** Any card advances tiers (Bronze → Silver → Gold → Platinum → Diamond) once verified with real-hardware diagnostic reports and throughput measurements meeting that tier's criteria; cards with serious unmaintained regressions may be demoted.
 > Unlisted cards are not supported for AWDL. Full PCI IDs, firmware, and porting guide: **[Card compatibility](docs/COMPATIBILITY.md)** · **[Card status & porting a new card](docs/CARDS.md)**.
+
+## Adapt your Wi-Fi card
+
+If your adapter is missing from the compatibility list, use the repository's [**`add-wifi-card` skill**](.agents/skills/add-wifi-card/SKILL.md) to identify the chip and board revision, determine whether an existing backend can drive it, and build and test both directions of AirDrop and Windows Wi-Fi recovery.
+
+1. Clone the source and open the `nekodrop` repository root in your coding assistant. The skill comes with the checkout and needs no separate installation.
+
+   ```powershell
+   git clone https://github.com/zheznanohana/nekodrop.git
+   cd nekodrop
+   ```
+
+2. Copy the first full hardware ID from **Device Manager → Network adapters → card properties → Details → Hardware Ids** and note your Windows version. You can also collect this information with the [diagnostic report](docs/SUPPORT.md#reporting-a-problem-the-diagnostic-report).
+3. Run `$add-wifi-card` in Codex or `/add-wifi-card` in Claude Code. For other assistants, point them to [`.agents/skills/add-wifi-card/SKILL.md`](.agents/skills/add-wifi-card/SKILL.md). You can also follow the guide manually.
+
+> Use `add-wifi-card` to assess and adapt my Wi-Fi card. Its hardware ID is `<full hardware ID>` and my Windows version and build are `<version and build>`. First check whether an existing backend applies, with two-way AirDrop in On-Demand mode as the initial goal.
+
+Support depends on testing the target card on Windows. A different chip, bus or firmware interface may need a separate port.
 
 ## Install & Restore
 
