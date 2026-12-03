@@ -12,7 +12,7 @@
       <RowDefinition Height="56"/>
     </Grid.RowDefinitions>
 
-    <Border Grid.Row="0" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="16,0,8,0">
+    <Border Grid.Row="0" BorderBrush="{DynamicResource Frame}" BorderThickness="0,0,0,1" Padding="16,0,8,0">
       <DockPanel>
         <Button DockPanel.Dock="Right" Style="{StaticResource TitleButton}" Click="Cancel_Click" VerticalAlignment="Center"
                 AutomationProperties.Name="Close">
@@ -24,6 +24,8 @@
         </StackPanel>
       </DockPanel>
     </Border>
+    <Border Grid.Row="0" Height="3" VerticalAlignment="Bottom" Background="{DynamicResource Stripe}" IsHitTestVisible="False"
+            Visibility="{DynamicResource SkinOnly}"/>
 
     <StackPanel Grid.Row="1" Margin="18,16,18,16">
       <TextBlock Text="{local:T aid.signInHint}" Style="{StaticResource Sub12}" TextWrapping="Wrap" Margin="0,0,0,12"/>
@@ -39,10 +41,11 @@
       </StackPanel>
       <TextBlock x:Name="StatusText" Style="{StaticResource Sub12}" TextWrapping="Wrap" Margin="0,12,0,0"/>
       <ProgressBar x:Name="DownloadBar" Height="4" Margin="0,8,0,0" Minimum="0" Maximum="100" Visibility="Collapsed"
-                   Foreground="{DynamicResource Accent}" Background="{DynamicResource Border}" BorderThickness="0"/>
+                   Foreground="{DynamicResource Accent}" Background="{DynamicResource Border}"
+                   BorderBrush="{DynamicResource Frame}" BorderThickness="{DynamicResource SkinOutline}"/>
     </StackPanel>
 
-    <Border Grid.Row="2" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="16,0">
+    <Border Grid.Row="2" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Frame}" BorderThickness="0,1,0,0" Padding="16,0">
       <DockPanel VerticalAlignment="Center">
         <Button x:Name="ExportLogButton" DockPanel.Dock="Left" Style="{StaticResource QuietButton}" Content="{local:T aid.exportLog}"
                 Click="ExportLog_Click" Padding="10,8" Visibility="Collapsed"/>

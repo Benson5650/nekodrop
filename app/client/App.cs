@@ -901,7 +901,19 @@ public sealed class App : Application
         Resources.MergedDictionaries.Insert(0, fresh);
         _theme = fresh;
         EnsureStyles();
-        foreach (Window w in Current.Windows) Native.SyncBackdrop(w);
+        foreach (Window w in Current.Windows)
+        {
+            Native.SyncBackdrop(w);
+            switch (w)
+            {
+                case MainWindow mw: mw.RefreshThemeVisuals(); break;
+                case SendWindow sw: sw.RefreshThemeVisuals(); break;
+                case SettingsWindow set: set.RefreshThemeVisuals(); break;
+                case WifiWindow wifi: wifi.RefreshThemeVisuals(); break;
+                case TrayMenu tm: tm.RefreshThemeVisuals(); break;
+                case WarningWindow ww: ww.RefreshThemeVisuals(); break;
+            }
+        }
     }
 
     /// <summary>After the language setting changes: menus, Explorer verb and open windows follow.</summary>

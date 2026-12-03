@@ -50,6 +50,15 @@ public partial class MainWindow : Window
         OnFiles(null, null);
         OnHistory(null, null);
         ShowState();
+        RefreshThemeVisuals();
+    }
+
+    public void RefreshThemeVisuals()
+    {
+        var shadow = Theme.Manga ? 0 : 0.18;
+        ReceiveShadow.Opacity = shadow;
+        StatusShadow.Opacity = shadow;
+        Radar.RefreshThemeVisuals();
     }
 
     public void FolderChanged() => FolderText.Text = L.T("main.saveTo") + " " + A.Settings.SaveFolder;

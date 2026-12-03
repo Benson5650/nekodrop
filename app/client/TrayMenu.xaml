@@ -15,7 +15,8 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="b" CornerRadius="6" Padding="10,7" Background="{TemplateBinding Background}">
+            <Border x:Name="b" CornerRadius="6" Padding="10,7" Background="{TemplateBinding Background}"
+                    BorderBrush="Transparent" BorderThickness="{DynamicResource SkinOutline}">
               <DockPanel>
                 <TextBlock DockPanel.Dock="Left" Width="16" Margin="0,0,10,0" FontFamily="{DynamicResource IconFont}" FontSize="13"
                            Text="{TemplateBinding Tag}" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
@@ -23,67 +24,83 @@
               </DockPanel>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Card}"/></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Card}"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="b" Property="Background" Value="{DynamicResource CardHover}"/>
+                <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Frame}"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="b" Property="Background" Value="{DynamicResource CardHover}"/>
+                <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Frame}"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
-    <Style x:Key="Panel" TargetType="Border">
-      <Setter Property="Background" Value="{DynamicResource MicaSolid}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource BorderStrong}"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="10"/>
-      <Setter Property="Padding" Value="6"/>
-      <Setter Property="Margin" Value="10"/>
-      <Setter Property="Effect"><Setter.Value><DropShadowEffect BlurRadius="20" ShadowDepth="5" Opacity="0.2"/></Setter.Value></Setter>
-    </Style>
   </Window.Resources>
 
   <StackPanel Orientation="Horizontal">
     <!-- Network mode, opened from its item, beside the menu -->
-    <Border x:Name="ModePanel" Style="{StaticResource Panel}" Width="204" VerticalAlignment="Center" Visibility="Collapsed" Margin="10,10,-4,10">
-      <StackPanel x:Name="ModeList"/>
-    </Border>
+    <Grid x:Name="ModeHost" Width="236" VerticalAlignment="Center" Visibility="Collapsed" Margin="10,10,-4,13">
+      <Border CornerRadius="10" Background="{DynamicResource Frame}" Visibility="{DynamicResource SkinOnly}" IsHitTestVisible="False">
+        <Border.RenderTransform><TranslateTransform Y="3"/></Border.RenderTransform>
+      </Border>
+      <Border x:Name="ModePanel" Background="{DynamicResource MicaSolid}" BorderBrush="{DynamicResource BorderStrong}"
+              BorderThickness="{DynamicResource SkinLine}" CornerRadius="10" Padding="6">
+        <Border.Effect><DropShadowEffect x:Name="ModeShadow" BlurRadius="20" ShadowDepth="5" Opacity="0.2"/></Border.Effect>
+        <StackPanel x:Name="ModeList"/>
+      </Border>
+    </Grid>
 
-    <Border Style="{StaticResource Panel}" Width="216">
-      <StackPanel>
-        <Button Style="{StaticResource Item}" Background="{DynamicResource Card}" Click="Open_Click">
-          <DockPanel>
-            <local:AirDropMark Width="15" Height="15" Brush="{DynamicResource Accent}" Margin="-26,0,11,0"/>
-            <TextBlock Text="{local:T tray.open}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-          </DockPanel>
-        </Button>
-        <Border Style="{StaticResource Rule}" Margin="4,5"/>
-        <Button x:Name="AllowItem" Style="{StaticResource Item}" Background="Transparent" Click="Allow_Click">
-          <TextBlock Text="{local:T tray.receive}"/>
-        </Button>
-        <Button x:Name="AutoAcceptItem" Style="{StaticResource Item}" Background="Transparent" Click="AutoAccept_Click">
-          <TextBlock Text="{local:T tray.autoAccept}"/>
-        </Button>
-        <Button x:Name="ModeItem" Style="{StaticResource Item}" Background="Transparent" Tag="&#xEB44;" Click="Mode_Click">
-          <DockPanel>
-            <TextBlock DockPanel.Dock="Right" FontFamily="{DynamicResource IconFont}" Text="&#xE76B;" FontSize="9"
-                       Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
-            <TextBlock Text="{local:T tray.mode}"/>
-          </DockPanel>
-        </Button>
-        <Button Style="{StaticResource Item}" Background="Transparent" Tag="&#xE701;" Click="Wifi_Click">
-          <TextBlock Text="{local:T wifi.tray}"/>
-        </Button>
-        <Border Style="{StaticResource Rule}" Margin="4,5"/>
-        <Button Style="{StaticResource Item}" Background="Transparent" Tag="&#xE713;" Click="Settings_Click">
-          <TextBlock Text="{local:T tray.settings}"/>
-        </Button>
-        <Button Style="{StaticResource Item}" Background="Transparent" Tag="&#xE9D9;" Click="Report_Click">
-          <TextBlock Text="{local:T tray.report}"/>
-        </Button>
-        <Border Style="{StaticResource Rule}" Margin="4,5"/>
-        <Button Style="{StaticResource Item}" Background="Transparent" Tag="&#xE7E8;" Click="Quit_Click">
-          <TextBlock Text="{local:T tray.quit}"/>
-        </Button>
-      </StackPanel>
-    </Border>
+    <Grid Width="216" Margin="10,10,10,13">
+      <Border CornerRadius="10" Background="{DynamicResource Frame}" Visibility="{DynamicResource SkinOnly}" IsHitTestVisible="False">
+        <Border.RenderTransform><TranslateTransform Y="3"/></Border.RenderTransform>
+      </Border>
+      <Border Background="{DynamicResource MicaSolid}" BorderBrush="{DynamicResource BorderStrong}"
+              BorderThickness="{DynamicResource SkinLine}" CornerRadius="10" Padding="6">
+        <Border.Effect><DropShadowEffect x:Name="MenuShadow" BlurRadius="20" ShadowDepth="5" Opacity="0.2"/></Border.Effect>
+        <StackPanel>
+          <Border Height="3" CornerRadius="1.5" Background="{DynamicResource Stripe}" Margin="2,0,2,6"
+                  Visibility="{DynamicResource SkinOnly}" IsHitTestVisible="False"/>
+          <Button x:Name="OpenItem" Style="{StaticResource Item}" Background="{DynamicResource Card}" Click="Open_Click">
+            <DockPanel>
+              <Grid Width="17" Height="17" Margin="-26,0,10,0" VerticalAlignment="Center">
+                <local:AirDropMark x:Name="OpenAirMark" Width="15" Height="15" Brush="{DynamicResource Accent}"/>
+                <local:CatMark Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{DynamicResource SkinOnly}"/>
+              </Grid>
+              <TextBlock Text="{local:T tray.open}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+          </Button>
+          <Border Style="{StaticResource Rule}" Margin="4,5"/>
+          <Button x:Name="AllowItem" Style="{StaticResource Item}" Background="Transparent" Click="Allow_Click">
+            <TextBlock Text="{local:T tray.receive}"/>
+          </Button>
+          <Button x:Name="AutoAcceptItem" Style="{StaticResource Item}" Background="Transparent" Click="AutoAccept_Click">
+            <TextBlock Text="{local:T tray.autoAccept}"/>
+          </Button>
+          <Button x:Name="ModeItem" Style="{StaticResource Item}" Background="Transparent" Tag="&#xEB44;" Click="Mode_Click">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Right" FontFamily="{DynamicResource IconFont}" Text="&#xE76B;" FontSize="9"
+                         Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
+              <TextBlock Text="{local:T tray.mode}"/>
+            </DockPanel>
+          </Button>
+          <Button Style="{StaticResource Item}" Background="Transparent" Tag="&#xE701;" Click="Wifi_Click">
+            <TextBlock Text="{local:T wifi.tray}"/>
+          </Button>
+          <Border Style="{StaticResource Rule}" Margin="4,5"/>
+          <Button Style="{StaticResource Item}" Background="Transparent" Tag="&#xE713;" Click="Settings_Click">
+            <TextBlock Text="{local:T tray.settings}"/>
+          </Button>
+          <Button Style="{StaticResource Item}" Background="Transparent" Tag="&#xE9D9;" Click="Report_Click">
+            <TextBlock Text="{local:T tray.report}"/>
+          </Button>
+          <Border Style="{StaticResource Rule}" Margin="4,5"/>
+          <Button Style="{StaticResource Item}" Background="Transparent" Tag="&#xE7E8;" Click="Quit_Click">
+            <TextBlock Text="{local:T tray.quit}"/>
+          </Button>
+        </StackPanel>
+      </Border>
+    </Grid>
   </StackPanel>
 </Window>

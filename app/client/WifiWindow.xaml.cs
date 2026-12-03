@@ -171,6 +171,11 @@ public partial class WifiWindow : Window
         return ("", "", false);
     }
 
+    internal void RefreshThemeVisuals()
+    {
+        if (A.Service.CurrentState is { } state) Render(state);
+    }
+
     internal void Render(JsonObject o)
     {
         if (_closed) return;
@@ -212,9 +217,9 @@ public partial class WifiWindow : Window
         }
         StateDetail.SetResourceReference(TextBlock.ForegroundProperty, stateBrush);
         StateGlyph.SetResourceReference(TextBlock.ForegroundProperty, connected ? "Accent" : "Text3");
-        // Connected: the whole card is highlighted (accent tint and outline).
+        // Connected: the whole card is highlighted (accent tint; Manga keeps crisp Frame ink outline).
         CurrentCard.SetResourceReference(Border.BackgroundProperty, connected ? "AccentSubtle" : "Card");
-        CurrentCard.SetResourceReference(Border.BorderBrushProperty, connected ? "Accent" : "Border");
+        CurrentCard.SetResourceReference(Border.BorderBrushProperty, Theme.Manga ? "Frame" : (connected ? "Accent" : "Border"));
         AddressRow.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
         DisconnectButton.Visibility = !retained && ssid != "" ? Visibility.Visible : Visibility.Collapsed;
         RefreshButton.IsEnabled = radio == "on" && !scanning;
@@ -229,7 +234,7 @@ public partial class WifiWindow : Window
         var networks = (o["networks"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
         EmptyCard.Visibility = networks.Count == 0 && !scanning ? Visibility.Visible : Visibility.Collapsed;
         NetworkCard.Visibility = networks.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        for (var i = 0; i < networks.Count; i++) NetworkList.Children.Add(Row(networks[i], i > 0));
+        for (var i = 0; i < networks.Count; i++) NetworkList.Children.Add(Row(networks[i], i == 0, i == networks.Count - 1));
 
         SavedList.Children.Clear();
         var known = (o["known"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
@@ -239,19 +244,24 @@ public partial class WifiWindow : Window
             var k = known[i];
             var kSsid = (string?)k["ssid"] ?? "";
             SavedList.Children.Add(SavedRow(kSsid, (bool?)k["auto"] ?? true, (bool?)k["hidden"] ?? false,
-                                            kSsid == ssid && connected, i > 0));
+                                            kSsid == ssid && connected, i == 0, i == known.Count - 1));
         }
     }
 
-    /// <summary>A rule above a row of a card list, after the first.</summary>
-    Border RowBox(bool ruled, Thickness padding) => new()
+    /// <summary>A row inside a rounded card list: ruled after the first, rounded at outer card corners.</summary>
+    Border RowBox(bool isFirst, bool isLast, Thickness padding)
     {
-        BorderThickness = new Thickness(0, ruled ? 1 : 0, 0, 0),
-        BorderBrush = (Brush)FindResource("Border"),
-        Padding = padding,
-    };
+        var r = Theme.Manga ? 8.5 : 7.0;
+        return new()
+        {
+            BorderThickness = new Thickness(0, isFirst ? 0 : 1, 0, 0),
+            BorderBrush = (Brush)FindResource("Border"),
+            CornerRadius = new CornerRadius(isFirst ? r : 0, isFirst ? r : 0, isLast ? r : 0, isLast ? r : 0),
+            Padding = padding,
+        };
+    }
 
-    UIElement Row(JsonObject n, bool ruled)
+    UIElement Row(JsonObject n, bool isFirst, bool isLast)
     {
         var ssid = (string?)n["ssid"] ?? "";
         var dbm = (int?)n["dbm"] ?? -90;
@@ -259,7 +269,7 @@ public partial class WifiWindow : Window
         var saved = (bool?)n["saved"] ?? false;
         var isConnected = (bool?)n["connected"] ?? false;
         var open = sec is "open" or "owe";
-        var box = RowBox(ruled, new Thickness(12));
+        var box = RowBox(isFirst, isLast, new Thickness(12));
         // The network in use: the row highlighted, "connected" in the accent instead of a button.
         if (isConnected) box.SetResourceReference(Border.BackgroundProperty, "AccentSubtle");
         var stack = new StackPanel();
@@ -295,7 +305,9 @@ public partial class WifiWindow : Window
         if (saved)
         {
             var tag = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 0, 6, 1), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            tag.SetResourceReference(Border.BackgroundProperty, "AccentSubtle");
+            tag.SetResourceReference(Border.BackgroundProperty, isConnected ? "DialogSurface" : "AccentSubtle");
+            tag.SetResourceReference(Border.BorderBrushProperty, "Frame");
+            tag.SetResourceReference(Border.BorderThicknessProperty, "SkinOutline");
             var tagText = new TextBlock { Text = L.T("wifi.savedTag"), FontSize = 10 };
             tagText.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
             tag.Child = tagText;
@@ -341,9 +353,9 @@ public partial class WifiWindow : Window
         return box;
     }
 
-    UIElement SavedRow(string ssid, bool auto, bool hidden, bool isConnected, bool ruled)
+    UIElement SavedRow(string ssid, bool auto, bool hidden, bool isConnected, bool isFirst, bool isLast)
     {
-        var box = RowBox(ruled, new Thickness(12, 10, 12, 10));
+        var box = RowBox(isFirst, isLast, new Thickness(12, 10, 12, 10));
         if (isConnected) box.SetResourceReference(Border.BackgroundProperty, "AccentSubtle");
         var row = new DockPanel();
         var forget = new Button { Content = L.T("wifi.forget"), Style = (Style)FindResource("LinkButton"), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };

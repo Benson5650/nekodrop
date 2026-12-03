@@ -134,6 +134,10 @@ public static class Theme
             ["Stripe"] = Brushes.Transparent,
             ["SkinOnly"] = Visibility.Collapsed,
             ["SkinLine"] = new Thickness(1),
+            ["SkinCardBorder"] = new Thickness(1),
+            ["SkinStroke"] = 1.0,
+            ["SkinOutline"] = new Thickness(0),
+            ["SkinOutlineStroke"] = 0.0,
             ["UiFont"] = UiFont(),
             ["IconFont"] = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
         };
@@ -232,6 +236,10 @@ public static class Theme
             ["Stripe"] = stripe,
             ["SkinOnly"] = Visibility.Visible,
             ["SkinLine"] = new Thickness(comic ? 1.25 : 1.5),
+            ["SkinCardBorder"] = comic ? new Thickness(1.25, 1.25, 1.25, 3.25) : new Thickness(1.5, 1.5, 1.5, 3.5),
+            ["SkinStroke"] = comic ? 1.25 : 1.5,
+            ["SkinOutline"] = new Thickness(1),
+            ["SkinOutlineStroke"] = 1.2,
             ["UiFont"] = UiFont(),
             ["IconFont"] = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
         };
