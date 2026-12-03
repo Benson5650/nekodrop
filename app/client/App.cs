@@ -18,6 +18,7 @@ public sealed class App : Application
     public static int Main(string[] args)
     {
         if (args.Contains("--localization-selftest")) return L.SelfTest();
+        if (args.Length == 2 && args[0] == "--export-locale-source") return L.ExportSource(args[1]);
         if (args.Contains("--wifi-portal-selftest")) return WifiPortalSelfTest.Run();
         if (args.Contains("--quick-mode-selftest")) return QuickModeSelectionSelfTest.Run();
         if (args.Contains("--device-roster-selftest")) return DeviceRosterSelfTest.Run();

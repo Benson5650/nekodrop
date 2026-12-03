@@ -81,8 +81,30 @@ public static class L
             foreach (var key in translated.Keys)
                 if (!Strings.ContainsKey(key)) Fail($"{code}: unknown key {key}");
         }
+        // Locales/en.json is the source Crowdin translates (crowdin.yml); it must match Strings.
+        using (var en = typeof(L).Assembly.GetManifestResourceStream("NekoDrop.Locales.en.json"))
+        {
+            var exported = en is null ? null : JsonSerializer.Deserialize<Dictionary<string, string>>(en);
+            if (exported is null || exported.Count != Strings.Count ||
+                Strings.Any(pair => !exported.TryGetValue(pair.Key, out var text) || text != pair.Value.En))
+                Fail("Locales/en.json is out of date: run nekodrop.exe --export-locale-source app/client/Locales/en.json");
+        }
         if (failures == 0) Console.WriteLine($"Localization self-test passed ({Cultures.Count} languages, {Strings.Count} UI strings).");
         return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>Writes the English strings as the Crowdin source file (Locales/en.json).</summary>
+    internal static int ExportSource(string path)
+    {
+        var options = new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        };
+        var english = Strings.ToDictionary(pair => pair.Key, pair => pair.Value.En);
+        System.IO.File.WriteAllText(path, JsonSerializer.Serialize(english, options) + "\n", new UTF8Encoding(false));
+        Console.WriteLine($"Wrote {english.Count} strings to {path}");
+        return 0;
     }
 
     static readonly Dictionary<string, (string Zh, string En)> Strings = new()
