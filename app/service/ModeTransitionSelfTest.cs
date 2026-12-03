@@ -42,6 +42,46 @@ static class ModeTransitionSelfTest
         Check(!Supervisor.QuietChannelFallback(44, true, S(400), S(400), S(30)), "no fallback while data flows");
         Check(!Supervisor.QuietChannelFallback(149, true, S(400), S(400), S(400)) &&
               !Supervisor.QuietChannelFallback(6, true, S(400), S(400), S(400)), "149 and 6 never fall back");
+        Check(!Supervisor.QuietChannelFallback(44, true, S(91), S(91), S(91), heardSinceStart: false, pinChannel: 44),
+              "fixed 44 stays after 90 s without hearing AWDL");
+        Check(!Supervisor.QuietChannelFallback(44, true, S(301), S(400), S(120), pinChannel: 44),
+              "fixed 44 stays after five quiet minutes following an AWDL frame");
+
+        var channelConfig = new ServiceConfig { PeerChannel = 44 };
+        int moveGeneration = 1;
+        int queuedGeneration = moveGeneration;
+        int radioGeneration = 3;
+        var automaticMoveLogs = 0;
+        Action? StageQuietMove(int generation, int radio) => Supervisor.StageAutomaticChannelLearning(channelConfig, 149,
+            (generation, radio), (moveGeneration, radioGeneration), () => automaticMoveLogs++);
+        using var launchGate = new SemaphoreSlim(0, 1);
+        async Task<Action?> RunQueuedMove()
+        {
+            await launchGate.WaitAsync();
+            return StageQuietMove(queuedGeneration, radioGeneration);
+        }
+        var queuedMove = RunQueuedMove();
+        channelConfig.PinChannel = 44;
+        channelConfig.PeerChannel = 0;
+        moveGeneration++;
+        launchGate.Release();
+        Check(queuedMove.GetAwaiter().GetResult() is null && channelConfig.PeerChannel == 0,
+              "an automatic move queued before fixing 44 neither restarts the radio nor learns 149");
+        channelConfig.PinChannel = 0;
+        Check(StageQuietMove(queuedGeneration, radioGeneration) is null &&
+              channelConfig.PeerChannel == 0, "canceling a pin does not revive an older automatic move");
+
+        channelConfig.PeerChannel = 44;
+        var previousRadio = radioGeneration++;
+        Check(StageQuietMove(moveGeneration, previousRadio) is null && channelConfig.PeerChannel == 44,
+              "a peer request from the previous radio cannot move or teach a replacement radio");
+        var abandonedMove = StageQuietMove(moveGeneration, radioGeneration);
+        Check(abandonedMove is not null && channelConfig.PeerChannel == 44 && automaticMoveLogs == 0,
+              "an accepted automatic move interrupted before the radio starts leaves learning and logs untouched");
+        var launchedMove = StageQuietMove(moveGeneration, radioGeneration);
+        launchedMove?.Invoke();
+        Check(launchedMove is not null && channelConfig.PeerChannel == 149 && automaticMoveLogs == 1,
+              "a launched automatic move learns its channel and logs it once");
 
         var off = Supervisor.RadioState.Off;
         Check(Supervisor.CanSkipModeStop(false, false, true, off, true), "idle native Off/OnDemand is immediate");
