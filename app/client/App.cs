@@ -21,6 +21,7 @@ public sealed class App : Application
         if (args.Contains("--wifi-portal-selftest")) return WifiPortalSelfTest.Run();
         if (args.Contains("--quick-mode-selftest")) return QuickModeSelectionSelfTest.Run();
         if (args.Contains("--device-roster-selftest")) return DeviceRosterSelfTest.Run();
+        if (args.Contains("--drag-float-selftest")) return DragFloatSelfTest.Run();
         if (args.Contains("--adi-reset-selftest")) return AppleId.AdiSelfTest();
         if (args.Length > 0 && args[0] == "--tray-glyph-selftest") return TrayGlyph.SelfTest(args.Length > 1 ? args[1] : null);
         if (args.Contains("--mta-receive-selftest")) return MtaReceiveSelfTest.RunAsync().GetAwaiter().GetResult();
@@ -120,6 +121,84 @@ public sealed class App : Application
     /// <summary>The rules that work now, or none while the relay is off.</summary>
     public List<RelayRule> WorkingRelayRules => Settings.RelayOn ? Relay.Working(RelayRules, Settings) : [];
 
+    List<DefaultTarget> _defaultTargets = [];
+    /// <summary>User-pinned default send devices across all protocols.</summary>
+    public IReadOnlyList<DefaultTarget> DefaultTargets => _defaultTargets;
+    public event Action? DefaultTargetsChanged;
+
+    public bool IsDefaultDevice(Device d) => DefaultDevices.Contains(_defaultTargets, d);
+
+    public bool ToggleDefaultDevice(Device d)
+    {
+        var list = DefaultDevices.Load(Settings.DefaultDevices);
+        var added = DefaultDevices.Toggle(list, d);
+        Settings.DefaultDevices = DefaultDevices.Save(list);
+        Settings.Save();
+        ReloadDefaultTargets();
+        return added;
+    }
+
+    public void SetDefaultTargets(IEnumerable<DefaultTarget> targets)
+    {
+        Settings.DefaultDevices = DefaultDevices.Save(targets);
+        Settings.Save();
+        ReloadDefaultTargets();
+    }
+
+    public void ReloadDefaultTargets()
+    {
+        _defaultTargets = DefaultDevices.Load(Settings.DefaultDevices);
+        foreach (var d in Model.Devices) d.IsDefault = IsDefaultDevice(d);
+        DefaultTargetsChanged?.Invoke();
+    }
+
+    void AttachDefaultDeviceSync()
+    {
+        ReloadDefaultTargets();
+        Model.Devices.CollectionChanged += (_, e) =>
+        {
+            if (e.OldItems is not null)
+                foreach (Device d in e.OldItems) d.PropertyChanged -= OnDeviceIdentityChanged;
+            if (e.NewItems is not null)
+                foreach (Device d in e.NewItems)
+                {
+                    d.IsDefault = IsDefaultDevice(d);
+                    d.PropertyChanged += OnDeviceIdentityChanged;
+                }
+        };
+    }
+
+    void OnDeviceIdentityChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (sender is Device d && e.PropertyName is nameof(Device.Name) or nameof(Device.Protocol))
+            d.IsDefault = IsDefaultDevice(d);
+    }
+
+    /// <summary>Builds a theme-aware right-click context menu for toggling a device's default-send status.</summary>
+    public System.Windows.Controls.ContextMenu CreateDeviceContextMenu(Device d)
+    {
+        var isDefault = IsDefaultDevice(d);
+        var item = new System.Windows.Controls.MenuItem
+        {
+            Header = L.T(isDefault ? "def.unsetMenu" : "def.setMenu"),
+            Icon = new System.Windows.Controls.TextBlock
+            {
+                Text = isDefault ? "\uE734" : "\uE735",
+                FontFamily = (System.Windows.Media.FontFamily)Resources["IconFont"],
+                FontSize = 12,
+                Foreground = (System.Windows.Media.Brush)Resources[isDefault ? "Text2" : "Accent"],
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            },
+        };
+        if (Resources["WinMenuItem"] is Style itemStyle) item.Style = itemStyle;
+        item.Click += (_, _) => ToggleDefaultDevice(d);
+        var menu = new System.Windows.Controls.ContextMenu();
+        if (Resources["WinContextMenu"] is Style menuStyle) menu.Style = menuStyle;
+        menu.Items.Add(item);
+        return menu;
+    }
+
     /// <summary>Look for devices of one protocol (wakes Apple devices for AirDrop).</summary>
     public void LookOn(string protocol)
     {
@@ -194,6 +273,7 @@ public sealed class App : Application
         ApplyTheme();
         CreateTray();
         ApplyHotkey();
+        ApplyDragFloat();
         KeepAppleIdFresh();
         Service.State += o => Dispatcher.BeginInvoke(() => OnServiceState(o));
         Service.Connected += up => Dispatcher.BeginInvoke(() =>
@@ -275,6 +355,7 @@ public sealed class App : Application
         var updates = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         updates.Tick += (_, _) => { updates.Interval = TimeSpan.FromHours(6); _ = CheckForUpdate(false); };
         updates.Start();
+        AttachDefaultDeviceSync();
         _ = Task.Run(ListenForArgs);
         HandleArgs(_startArgs, fromStart: true);
     }
@@ -581,11 +662,37 @@ public sealed class App : Application
         var windows = new (string Name, Func<Window> Make, double Height)[]
         {
             ("send", () => new SendWindow(), 0),
+            ("drag-float-pill", () => DragFloatWindow.ForSnapshot("pill"), 0),
+            ("drag-float-pill-default", () =>
+            {
+                Settings.DefaultDevices = [new DefaultTarget(DefaultTarget.AirDrop, "iPhone 15 Pro", "iPhone 15 Pro").Serialize()];
+                ReloadDefaultTargets();
+                return DragFloatWindow.ForSnapshot("pill");
+            }, 0),
+            ("drag-float-expand", () =>
+            {
+                Settings.DefaultDevices = [];
+                ReloadDefaultTargets();
+                return DragFloatWindow.ForSnapshot("expand");
+            }, 0),
+            ("drag-float-staged", () => DragFloatWindow.ForSnapshot("staged"), 0),
+            ("drag-float-pinned", () => DragFloatWindow.ForSnapshot("staged-pinned"), 0),
             ("warning", () => new WarningWindow(L.T("send.folderTitle"), L.F("send.folderLead", "规则"), L.T("send.unsupportedType")), 0),
             ("main", () => Main("ready"), 1000),
             ("main-list", () => { Settings.DeviceView = "list"; return Main("ready"); }, 1000),
             ("settings-general", () => new SettingsWindow("general"), 0),
-            ("settings-network", () => new SettingsWindow("network"), 0),
+            ("settings-general-drag", () =>
+            {
+                Settings.DefaultDevices = [new DefaultTarget(DefaultTarget.AirDrop, "iPhone 15 Pro", "iPhone 15 Pro").Serialize()];
+                ReloadDefaultTargets();
+                return new SettingsWindow("general");
+            }, 1300),
+            ("settings-network", () =>
+            {
+                Settings.DefaultDevices = [];
+                ReloadDefaultTargets();
+                return new SettingsWindow("network");
+            }, 0),
             ("settings-appleid", () => new SettingsWindow("appleid"), 0),
             ("settings-mta", () =>
             {
@@ -652,7 +759,7 @@ public sealed class App : Application
             // The background, then the content as laid out (a VisualBrush would stretch
             // it to the picture when the layout is taller than the window).
             var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)width, (int)height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
-            if (w is not TrayMenu)
+            if (w is not TrayMenu && w is not DragFloatWindow)
             {
                 var back = new System.Windows.Media.DrawingVisual();
                 using (var dc = back.RenderOpen())
@@ -766,6 +873,29 @@ public sealed class App : Application
 
     SendWindow? _send;
     DateTime _lastSend = DateTime.MinValue;
+    System.Windows.Threading.DispatcherTimer? _sendArgsAutoTimer;
+
+    void ScheduleSendWindowDefaultAutoSend()
+    {
+        if (_defaultTargets.Count == 0 || Model.Files.Count == 0) return;
+        _sendArgsAutoTimer ??= CreateSendArgsAutoTimer();
+        _sendArgsAutoTimer.Stop();
+        _sendArgsAutoTimer.Start();
+    }
+
+    System.Windows.Threading.DispatcherTimer CreateSendArgsAutoTimer()
+    {
+        // Classic Explorer multi-select verbs launch one process per file within ~50-150ms;
+        // debounce briefly so all selected files merge into one batch before auto-sending.
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
+        t.Tick += (_, _) =>
+        {
+            t.Stop();
+            if (_defaultTargets.Count > 0 && Model.Files.Count > 0 && _send is { IsVisible: true })
+                _send.BeginDefaultAutoSend();
+        };
+        return t;
+    }
 
     /// <summary>The share sheet: what is being sent, and who to send it to.</summary>
     public void ShowSendWindow()
@@ -774,7 +904,7 @@ public sealed class App : Application
         if (_send is null)
         {
             var w = new SendWindow();
-            w.Closed += (_, _) => { if (_send == w) _send = null; if (_window is not { IsVisible: true }) StopLookingLater(); };
+            w.Closed += (_, _) => { if (_send == w) _send = null; if (!HasLookingPanel) StopLookingLater(); };
             _send = w;
             TrackPanelVisibility(w);
         }
@@ -870,6 +1000,64 @@ public sealed class App : Application
     }
 
     Hotkey? _hotkey;
+    DragWatcher? _dragWatcher;
+    DragFloatWindow? _dragFloat;
+
+    bool HasLookingPanel => _send is not null || _window is { IsVisible: true } || _dragFloat is { IsLooking: true };
+
+    /// <summary>Starts or stops global file-drag watching according to Settings.DragFloatWindow.</summary>
+    public void ApplyDragFloat()
+    {
+        _dragWatcher?.Dispose();
+        _dragWatcher = null;
+        if (!Settings.DragFloatWindow)
+        {
+            _dragFloat?.ShutImmediate();
+            return;
+        }
+        _dragWatcher = new DragWatcher(
+            shouldSuppress: () => _quitting
+                || _window is { IsVisible: true }
+                || _send is { IsVisible: true }
+                || _dragFloat is { IsStagedVisible: true },
+            log: EngineLog);
+        _dragWatcher.DragStarted += () => EnsureDragFloat().ShowPeek();
+        _dragWatcher.DragEnded += () => _dragFloat?.OnGlobalDragEnded();
+    }
+
+    /// <summary>Re-docks an open drag float window after changing its dock edge in Settings.</summary>
+    public void RepositionDragFloat() => _dragFloat?.ApplyDockFromSettings();
+
+    DragFloatWindow EnsureDragFloat()
+    {
+        if (_dragFloat is null)
+        {
+            var w = new DragFloatWindow();
+            w.Closed += (_, _) => { if (_dragFloat == w) _dragFloat = null; ReportPanelVisibility(); };
+            _dragFloat = w;
+        }
+        return _dragFloat;
+    }
+
+    /// <summary>Wakes the radio and starts multi-protocol discovery when the drag float expands or stages files.</summary>
+    public void StartLookingForFloat()
+    {
+        Service.Wake();
+        _lookTimer?.Stop();
+        LookForAirDrop(true);
+        Mta.Look(true);
+        LocalSend.Look(true);
+        QuickShare.Look(true);
+        Huawei.Look(true);
+        ReportPanelVisibility();
+    }
+
+    /// <summary>Called when the drag float collapses back to hidden/pill so discovery can wind down if idle.</summary>
+    public void NotifyFloatClosed()
+    {
+        ReportPanelVisibility();
+        if (!HasLookingPanel) StopLookingLater();
+    }
 
     /// <summary>The global shortcut on or off, with its keys, after the settings. False when Windows would not register it (taken).</summary>
     public bool ApplyHotkey()
@@ -884,6 +1072,7 @@ public sealed class App : Application
             Model.Files.Clear();
             foreach (var f in selected) Model.Files.Add(f);
             ShowSendWindow();
+            if (_defaultTargets.Count > 0) _send?.BeginDefaultAutoSend();
         });
         return _hotkey is not null;
     }
@@ -898,6 +1087,7 @@ public sealed class App : Application
         Resources.MergedDictionaries.Insert(0, fresh);
         _theme = fresh;
         EnsureStyles();
+        _dragFloat?.RefreshThemeVisuals();
     }
 
     /// <summary>After the language setting changes: menus, Explorer verb and open windows follow.</summary>
@@ -907,6 +1097,7 @@ public sealed class App : Application
         ApplyTheme();
 
         try { Shell.Register(Settings.StartWithWindows); } catch (Exception) { }
+        if (_dragFloat is not null) { var df = _dragFloat; _dragFloat = null; df.Close(); }
         if (_window is not null) { var w = _window; var shown = w.IsVisible; _window = null; w.Close(); if (shown) ShowWindow(); }
     }
 
@@ -969,14 +1160,14 @@ public sealed class App : Application
         Model.MtaOn = Settings.MtaOn;
         Model.RelayOn = Settings.RelayOn;
         Mta.Apply(Settings);
-        if (Settings.MtaOn && (_send is not null || _window is { IsVisible: true })) Mta.Look(true);
+        if (Settings.MtaOn && HasLookingPanel) Mta.Look(true);
         Model.LocalSendOn = Settings.LocalSendOn;
         LocalSend.Apply(Settings);
-        if (Settings.LocalSendOn && (_send is not null || _window is { IsVisible: true })) LocalSend.Look(true);
+        if (Settings.LocalSendOn && HasLookingPanel) LocalSend.Look(true);
         QuickShare.Apply(Settings);
-        if (Settings.QuickShareOn && (_send is not null || _window is { IsVisible: true })) QuickShare.Look(true);
+        if (Settings.QuickShareOn && HasLookingPanel) QuickShare.Look(true);
         Huawei.Apply(Settings);
-        if (Settings.HuaweiShareOn && (_send is not null || _window is { IsVisible: true })) Huawei.Look(true);
+        if (Settings.HuaweiShareOn && HasLookingPanel) Huawei.Look(true);
     }
 
     void OnQuickShareNetworkChanged(object? sender, EventArgs e)
@@ -1038,10 +1229,10 @@ public sealed class App : Application
     void ReportPanelVisibility()
     {
         static bool Shown(Window? panel) => panel is { IsVisible: true, WindowState: not WindowState.Minimized };
-        Service.SetPanelVisible(Shown(_window) || Shown(_send));
+        Service.SetPanelVisible(Shown(_window) || Shown(_send) || _dragFloat is { IsLooking: true });
     }
 
-    public void WindowClosed() { if (_send is null) StopLookingLater(); }
+    public void WindowClosed() { if (!HasLookingPanel) StopLookingLater(); }
 
     System.Windows.Threading.DispatcherTimer? _lookTimer;
 
@@ -1074,7 +1265,7 @@ public sealed class App : Application
         _lookTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(90) };
         _lookTimer.Tick += (_, _) =>
         {
-            if (_send is not null || _window is { IsVisible: true }) { _lookTimer.Stop(); return; }
+            if (HasLookingPanel) { _lookTimer.Stop(); return; }
             if (HasActiveTransfer()) return; // check again in 90 s
             _lookTimer.Stop();
             LookForAirDrop(false);
@@ -1096,6 +1287,9 @@ public sealed class App : Application
         var handback = Service.QuitAsync();
         try
         {
+            _hotkey?.Dispose();
+            _dragWatcher?.Dispose();
+            _dragFloat?.Close();
             _wake.Dispose();
             Mta.Dispose();
             LocalSend.Dispose();
@@ -1161,6 +1355,7 @@ public sealed class App : Application
             _lastSend = DateTime.UtcNow;
             foreach (var f in files) if (!Model.Files.Contains(f)) Model.Files.Add(f);
             ShowSendWindow();
+            ScheduleSendWindowDefaultAutoSend();
         }
         else if (args.Contains("--send")) ShowSendWindow();
         else if (!(fromStart && args.Contains("--background"))) ShowWindow();
@@ -1345,13 +1540,27 @@ public sealed class App : Application
     public void SendTo(Device d)
     {
         if (Model.Files.Count == 0) return;
-        var files = Model.Files.ToList();
-        if (SendRules.Check(files) is { } problem)
+        SendFilesTo([d], Model.Files.ToList());
+    }
+
+    /// <summary>Validates <paramref name="files"/> once and dispatches concurrent transfers to all idle <paramref name="targets"/>.</summary>
+    public bool SendFilesTo(IReadOnlyList<Device> targets, IReadOnlyList<string> files)
+    {
+        if (targets.Count == 0 || files.Count == 0) return false;
+        var list = files.ToList();
+        if (SendRules.Check(list) is { } problem)
         {
             ShowSendError(problem);
-            return;
+            return false;
         }
-        SendFilesToDevice(d, files);
+        var sent = false;
+        foreach (var d in targets)
+        {
+            if (d.Busy) continue;
+            SendFilesToDevice(d, list);
+            sent = true;
+        }
+        return sent;
     }
 
     void SendFilesToDevice(Device d, List<string> files, (string FromName, List<string> TempPaths)? relayMeta = null)
@@ -1402,7 +1611,7 @@ public sealed class App : Application
     /// reason and the accepted object type, instead of a Win32 message box or
     /// a bare "发送失败 · not_a_file" status.
     /// </summary>
-    static void ShowSendError(SendProblem problem)
+    internal static void ShowSendError(SendProblem problem)
     {
         var owner = Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive)
                  ?? Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsVisible);
@@ -1529,7 +1738,7 @@ public sealed class App : Application
                 foreach (var stale in Model.Devices.Where(x => !x.Busy && x.Protocol == "airdrop").ToList()) Model.Devices.Remove(stale);
                 Model.DiscoveryBeaconUnavailable = false;
                 Model.ContactsOnly = 0;
-                if (_send is not null || _window is { IsVisible: true }) Engine.Look(true);
+                if (HasLookingPanel) Engine.Look(true);
                 break;
             case "unwilling":
                 // Found, but it keeps its name to itself or refuses this PC's
@@ -2017,7 +2226,7 @@ public sealed class App : Application
                 target = await Dispatcher.InvokeAsync(FindTarget);
                 if (target is not null) break;
             }
-            if (_send is null && _window is not { IsVisible: true })
+            if (!HasLookingPanel)
                 await Dispatcher.InvokeAsync(StopLookingLater);
         }
 

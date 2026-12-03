@@ -484,4 +484,44 @@
       </Trigger>
     </Style.Triggers>
   </Style>
+  <!-- Theme-aware context menu for device actions -->
+  <Style x:Key="WinContextMenu" TargetType="ContextMenu">
+    <Setter Property="HasDropShadow" Value="True"/>
+    <Setter Property="SnapsToDevicePixels" Value="True"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ContextMenu">
+          <Border CornerRadius="8" Background="{DynamicResource DialogSurface}"
+                  BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" Padding="4">
+            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="WinMenuItem" TargetType="MenuItem">
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Padding" Value="10,6"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="MenuItem">
+          <Border x:Name="bg" CornerRadius="5" Background="Transparent" Padding="{TemplateBinding Padding}">
+            <DockPanel>
+              <ContentPresenter ContentSource="Icon" Width="16" Height="16" Margin="0,0,8,0"
+                                VerticalAlignment="Center" HorizontalAlignment="Center"/>
+              <ContentPresenter ContentSource="Header" VerticalAlignment="Center"
+                                TextElement.Foreground="{TemplateBinding Foreground}"/>
+            </DockPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsHighlighted" Value="True">
+              <Setter TargetName="bg" Property="Background" Value="{DynamicResource AccentSubtle}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
 </ResourceDictionary>

@@ -55,6 +55,9 @@ public sealed class Device : Observable
     bool _confirmCancel;
     /// <summary>Armed to cancel the active transfer on the next click (Option A: auto-disarms on timeout / outside click / Esc).</summary>
     public bool ConfirmCancel { get => _confirmCancel; set => Set(ref _confirmCancel, value); }
+    bool _isDefault;
+    /// <summary>True when this nearby device matches one of Settings.DefaultDevices.</summary>
+    public bool IsDefault { get => _isDefault; set => Set(ref _isDefault, value); }
     /// <summary>True while an active send or receive is running on this device and can be cancelled.</summary>
     public bool CanCancel => (Busy && State is "asking" or "sending" or "finishing") || Ask is { Receiving: true };
     string _state = "";

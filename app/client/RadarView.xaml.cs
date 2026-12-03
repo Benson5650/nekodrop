@@ -489,6 +489,15 @@ public partial class RadarView : UserControl
         e.Handled = true;
     }
 
+    void Node_RightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.Tag is not Device d || d.ForAsk) return;
+        var menu = A.CreateDeviceContextMenu(d);
+        menu.PlacementTarget = fe;
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
+
     void Node_DragEnter(object sender, DragEventArgs e) => Highlight(sender, Accepts(sender, e));
     void Node_DragLeave(object sender, DragEventArgs e) => Highlight(sender, false);
 

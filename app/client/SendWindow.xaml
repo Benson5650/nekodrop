@@ -41,6 +41,19 @@
           <TextBlock x:Name="SummaryText" FontSize="13" FontWeight="Medium" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
         </DockPanel>
       </Border>
+      <!-- Default auto-send status banner -->
+      <Border x:Name="DefaultAutoBanner" DockPanel.Dock="Top" CornerRadius="8" Padding="10,7" Margin="0,0,0,10"
+              Background="{DynamicResource AccentSubtle}" BorderBrush="{DynamicResource Accent}" BorderThickness="1"
+              Visibility="Collapsed">
+        <DockPanel>
+          <Button x:Name="DefaultAutoAction" DockPanel.Dock="Right" Style="{StaticResource QuietButton}"
+                  Click="DefaultAutoAction_Click" Padding="8,3" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="DefaultAutoIcon" DockPanel.Dock="Left" Style="{StaticResource Icon}" Text="&#xE735;" FontSize="12"
+                     Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+          <TextBlock x:Name="DefaultAutoText" FontSize="11" Foreground="{DynamicResource Text}"
+                     TextWrapping="Wrap" VerticalAlignment="Center"/>
+        </DockPanel>
+      </Border>
       <!-- Who to send to -->
       <local:RadarView x:Name="Radar"/>
     </DockPanel>

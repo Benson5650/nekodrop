@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
+using System.Collections.Specialized;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
@@ -18,7 +19,9 @@ public partial class SettingsWindow : Window
     static App A => App.Instance;
     string _folder;
     readonly List<string> _trusted;
+    List<DefaultTarget> _defaultTargets = [];
     bool _modeEdited;
+    bool _dockEdited;
     string _releasesUrl = Updater.ReleasesPage;
 
     public SettingsWindow(string tab = "general")
@@ -40,6 +43,19 @@ public partial class SettingsWindow : Window
         StartupBox.IsChecked = s.StartWithWindows;
         HotkeyBox.IsChecked = s.Hotkey;
         ShowSpeedBox.IsChecked = s.ShowTransferSpeed;
+        DragFloatBox.IsChecked = s.DragFloatWindow;
+        if (s.DragFloatDock != "custom")
+        {
+            (s.DragFloatDock switch
+            {
+                "left" => DockLeft,
+                "top" => DockTop,
+                "bottom" => DockBottom,
+                _ => DockRight,
+            }).IsChecked = true;
+        }
+        _dockEdited = false;
+        DragFloat_Changed(DragFloatBox, new RoutedEventArgs());
         AppleIdOnBox.IsChecked = s.AppleIdOn;
         AppleIdOn_Changed(AppleIdOnBox, new RoutedEventArgs());
         AppleIdClientInfoBox.Text = s.AppleIdClientInfo;
@@ -54,6 +70,9 @@ public partial class SettingsWindow : Window
         _relayRules = Relay.Load(s.RelayRules);
         FillRelayChoices();
         ShowRelayRules();
+        _defaultTargets = DefaultDevices.Load(s.DefaultDevices);
+        FillDefaultChoices();
+        ShowDefaultDevices();
         MtaOn_Changed(MtaOnBox, new RoutedEventArgs());
         ShowReceive();
         ShowIdentity();
@@ -107,12 +126,28 @@ public partial class SettingsWindow : Window
         Title = L.T("set.title") + " · nekodrop " + Updater.Current;
         ShowCard(A.Service.Last);
         A.Service.Reply += OnCardsReply;
-        Closed += (_, _) => A.Service.Reply -= OnCardsReply;
+        A.Model.Devices.CollectionChanged += OnDevicesListChanged;
+        A.DefaultTargetsChanged += OnExternalDefaultTargetsChanged;
+        Closed += (_, _) =>
+        {
+            A.Service.Reply -= OnCardsReply;
+            A.Model.Devices.CollectionChanged -= OnDevicesListChanged;
+            A.DefaultTargetsChanged -= OnExternalDefaultTargetsChanged;
+        };
         A.Service.RequestCards();
         (tab switch { "network" => TabNetwork, "appleid" => TabAppleId, "mta" => TabMta, "hardware" => TabHardware, "updates" => TabUpdates, _ => TabGeneral }).IsChecked = true;
     }
 
     void ModeEdited(object sender, RoutedEventArgs e) => _modeEdited = true;
+    void DockEdited(object sender, RoutedEventArgs e) => _dockEdited = true;
+
+    void DragFloat_Changed(object sender, RoutedEventArgs e)
+    {
+        if (DragFloatDockRow is null) return;
+        var on = DragFloatBox.IsChecked == true;
+        DragFloatDockRow.IsEnabled = on;
+        DragFloatDockRow.Opacity = on ? 1.0 : 0.45;
+    }
 
     void Tab_Checked(object sender, RoutedEventArgs e)
     {
@@ -401,6 +436,26 @@ public partial class SettingsWindow : Window
         s.Hotkey = HotkeyBox.IsChecked == true;
         s.HotkeyKeys = _hotkeyKeys;
         s.ShowTransferSpeed = ShowSpeedBox.IsChecked == true;
+        var dragFloatChanged = (DragFloatBox.IsChecked == true) != s.DragFloatWindow;
+        s.DragFloatWindow = DragFloatBox.IsChecked == true;
+        var dragDockChanged = false;
+        if (_dockEdited)
+        {
+            var dragDock = DockLeft.IsChecked == true ? "left"
+                : DockTop.IsChecked == true ? "top"
+                : DockBottom.IsChecked == true ? "bottom"
+                : "right";
+            dragDockChanged = !string.Equals(dragDock, s.DragFloatDock, StringComparison.Ordinal)
+                || s.DragFloatX >= 0 || s.DragFloatY >= 0 || s.DragFloatAnchor >= 0;
+            if (dragDockChanged)
+            {
+                s.DragFloatDock = dragDock;
+                s.DragFloatAnchor = -1;
+                s.DragFloatX = -1;
+                s.DragFloatY = -1;
+            }
+            _dockEdited = false;
+        }
         s.CheckUpdates = CheckUpdatesBox.IsChecked == true;
         s.PreviewUpdates = PreviewUpdatesBox.IsChecked == true;
         s.DeleteInstallerAfterInstall = DeleteInstallerBox.IsChecked == true;
@@ -408,6 +463,7 @@ public partial class SettingsWindow : Window
         var language = (LanguageBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "auto";
         var languageChanged = language != s.Language;
         s.Language = language;
+        s.DefaultDevices = DefaultDevices.Save(_defaultTargets);
         s.AlwaysAccept = [.. _trusted];
         s.HubIcon = HubDesktop.IsChecked == true ? "desktop" : HubLaptop.IsChecked == true ? "laptop" : "auto";
         // "auto" stays until the choice differs from what it gives on this Windows.
@@ -449,6 +505,9 @@ public partial class SettingsWindow : Window
         if (stationWifi6 != ((bool?)A.Service.Last?["stationWifi6"] ?? false)) A.Service.SetStationWifi6(stationWifi6);
         A.Window?.FolderChanged();
         var hotkeyTaken = hotkeyChanged && !A.ApplyHotkey();
+        A.ReloadDefaultTargets();
+        if (dragFloatChanged) A.ApplyDragFloat();
+        else if (dragDockChanged) A.RepositionDragFloat();
         if (receiveChanged || mediaChanged) A.RestartEngine();
         A.Window?.ShowMark();
         if (accentChanged) A.ApplyTheme();
@@ -592,8 +651,162 @@ public partial class SettingsWindow : Window
         ShowRelayRules();
     }
 
+    sealed class DefaultChoice(DefaultTarget target)
+    {
+        public DefaultTarget Target { get; } = target;
+        public override string ToString() => Target.Label;
+    }
+
+    void OnDevicesListChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        FillRelayChoices();
+        FillDefaultChoices();
+    }
+
+    void OnExternalDefaultTargetsChanged()
+    {
+        _defaultTargets = DefaultDevices.Load(A.Settings.DefaultDevices);
+        FillDefaultChoices();
+        ShowDefaultDevices();
+    }
+
+    Settings PreviewDefaultSettings() => new()
+    {
+        MtaOn = MtaOnBox.IsChecked == true,
+        LocalSendOn = LocalSendOnBox.IsChecked == true,
+        QuickShareOn = QuickShareOnBox.IsChecked == true,
+        HuaweiShareOn = HuaweiShareOnBox.IsChecked == true,
+        Discoverable = A.Settings.Discoverable,
+    };
+
+    void FillDefaultChoices()
+    {
+        if (DefaultAddBox is null || DefaultAddBtn is null) return;
+        var keep = (DefaultAddBox.SelectedItem as DefaultChoice)?.Target;
+        var candidates = new List<DefaultChoice>();
+        foreach (var d in A.Model.Devices.Where(d => !d.ForAsk).ToList())
+        {
+            var t = DefaultTarget.FromDevice(d);
+            if (t.Key.Length == 0 || _defaultTargets.Any(x => x.Same(t)) || candidates.Any(c => c.Target.Same(t)))
+                continue;
+            candidates.Add(new DefaultChoice(t));
+        }
+        DefaultAddBox.ItemsSource = candidates;
+        if (candidates.Count > 0)
+        {
+            DefaultAddBox.IsEnabled = true;
+            DefaultAddBtn.IsEnabled = true;
+            DefaultAddBox.SelectedItem = keep is null ? candidates[0] : (candidates.FirstOrDefault(c => c.Target.Same(keep)) ?? candidates[0]);
+        }
+        else
+        {
+            DefaultAddBox.ItemsSource = new[] { L.T("def.noNearby") };
+            DefaultAddBox.SelectedIndex = 0;
+            DefaultAddBox.IsEnabled = false;
+            DefaultAddBtn.IsEnabled = false;
+        }
+    }
+
+    void ShowDefaultDevices()
+    {
+        if (DefaultDevicesPanel is null || DefaultClearBtn is null) return;
+        DefaultDevicesPanel.Children.Clear();
+        DefaultClearBtn.Visibility = _defaultTargets.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var preview = PreviewDefaultSettings();
+        foreach (var target in _defaultTargets.ToList())
+        {
+            var card = new Border
+            {
+                Style = (Style)FindResource("WinCard"),
+                Padding = new Thickness(10, 8, 8, 8),
+                Margin = new Thickness(0, 0, 0, 6),
+            };
+            var row = new DockPanel();
+            var remove = new Button
+            {
+                Content = L.T("def.remove"),
+                Style = (Style)FindResource("QuietButton"),
+                Padding = new Thickness(8, 3, 8, 3),
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            remove.Click += (_, _) =>
+            {
+                DefaultDevices.Remove(_defaultTargets, target);
+                FillDefaultChoices();
+                ShowDefaultDevices();
+            };
+            DockPanel.SetDock(remove, Dock.Right);
+            row.Children.Add(remove);
+
+            var star = new TextBlock
+            {
+                Text = "\uE735",
+                FontFamily = (FontFamily)FindResource("IconFont"),
+                FontSize = 12,
+                Foreground = (Brush)FindResource("Accent"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0),
+            };
+            DockPanel.SetDock(star, Dock.Left);
+            row.Children.Add(star);
+
+            var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            info.Children.Add(new TextBlock
+            {
+                Text = target.Label,
+                FontSize = 12.5,
+                FontWeight = FontWeights.Medium,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            var blocked = DefaultDevices.ProtocolBlockedReason(target, preview);
+            if (blocked.Length > 0)
+            {
+                info.Children.Add(new TextBlock
+                {
+                    Text = blocked,
+                    Style = (Style)FindResource("Dim11"),
+                    Foreground = (Brush)FindResource("Warn"),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 2, 0, 0),
+                });
+            }
+            row.Children.Add(info);
+            card.Child = row;
+            DefaultDevicesPanel.Children.Add(card);
+        }
+        if (_defaultTargets.Count == 0)
+        {
+            DefaultDevicesPanel.Children.Add(new TextBlock
+            {
+                Text = L.T("def.empty"),
+                Style = (Style)FindResource("Dim11"),
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+    }
+
+    void DefaultAdd_Click(object sender, RoutedEventArgs e)
+    {
+        if (DefaultAddBox.SelectedItem is not DefaultChoice choice) return;
+        DefaultDevices.Add(_defaultTargets, choice.Target);
+        FillDefaultChoices();
+        ShowDefaultDevices();
+    }
+
+    void DefaultClear_Click(object sender, RoutedEventArgs e)
+    {
+        _defaultTargets.Clear();
+        FillDefaultChoices();
+        ShowDefaultDevices();
+    }
+
     /* A protocol switch changed: rules may start or stop working. */
-    void RelayInputs_Changed(object sender, RoutedEventArgs e) => ShowRelayRules();
+    void RelayInputs_Changed(object sender, RoutedEventArgs e)
+    {
+        ShowRelayRules();
+        ShowDefaultDevices();
+    }
 
     List<RelayRule> _relayRules = [];
 
