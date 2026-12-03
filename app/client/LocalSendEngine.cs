@@ -805,6 +805,7 @@ public sealed class LocalSendEngine : IDisposable
         Emit(new JsonObject { ["event"] = "send", ["id"] = id, ["state"] = "asking" });
         Say($"asking {peer.Alias} ({peer.Address}) to take {items.Count} link(s)");
 
+        string receiverUrl;
         string sessionId;
         JsonObject tokens;
         using (var askCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
@@ -825,6 +826,7 @@ public sealed class LocalSendEngine : IDisposable
                 case 409: throw new InvalidOperationException(L.T("ls.err.busy"));
                 default: throw new InvalidOperationException($"HTTP {(int)resp.StatusCode}");
             }
+            receiverUrl = GetReceiverBaseUrl(resp.RequestMessage!.RequestUri!);
             var answer = JsonNode.Parse(await resp.Content.ReadAsStringAsync(askCts.Token)) as JsonObject;
             sessionId = (string?)answer?["sessionId"] ?? throw new InvalidDataException("no sessionId");
             tokens = answer?["files"] as JsonObject ?? new JsonObject();
@@ -832,14 +834,23 @@ public sealed class LocalSendEngine : IDisposable
 
         // Some receivers (or older clients) ask for /upload even when preview was provided.
         var total = items.Sum(x => (long)x.Bytes.Length);
-        for (int i = 0; i < items.Count; i++)
+        try
         {
-            if ((string?)tokens[ids[i]] is not { } token) continue;
-            var url = $"{peer.BaseUrl}/api/localsend/v2/upload?sessionId={Uri.EscapeDataString(sessionId)}" +
-                      $"&fileId={Uri.EscapeDataString(ids[i])}&token={Uri.EscapeDataString(token)}";
-            using var content = new ByteArrayContent(items[i].Bytes);
-            using var resp = await http.PostAsync(url, content, ct);
-            if (!resp.IsSuccessStatusCode) throw new InvalidOperationException($"upload link: HTTP {(int)resp.StatusCode}");
+            ct.ThrowIfCancellationRequested();
+            for (int i = 0; i < items.Count; i++)
+            {
+                if ((string?)tokens[ids[i]] is not { } token) continue;
+                var url = $"{receiverUrl}/api/localsend/v2/upload?sessionId={Uri.EscapeDataString(sessionId)}" +
+                          $"&fileId={Uri.EscapeDataString(ids[i])}&token={Uri.EscapeDataString(token)}";
+                using var content = new ByteArrayContent(items[i].Bytes);
+                using var resp = await http.PostAsync(url, content, ct);
+                if (!resp.IsSuccessStatusCode) throw new InvalidOperationException($"upload link: HTTP {(int)resp.StatusCode}");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            await NotifyCancelAsync(http, receiverUrl, sessionId);
+            throw;
         }
         Say($"sent {items.Count} link(s) to {peer.Alias}");
         Emit(new JsonObject { ["event"] = "send", ["id"] = id, ["state"] = "sent", ["done"] = (double)total, ["total"] = (double)total });
@@ -900,6 +911,7 @@ public sealed class LocalSendEngine : IDisposable
         Emit(new JsonObject { ["event"] = "send", ["id"] = id, ["state"] = "asking" });
         Say($"asking {peer.Alias} ({peer.Address}) to take {infos.Count} file(s)");
 
+        string receiverUrl;
         string sessionId;
         JsonObject tokens;
         using (var askCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
@@ -919,6 +931,7 @@ public sealed class LocalSendEngine : IDisposable
                 case 409: throw new InvalidOperationException(L.T("ls.err.busy"));
                 default: throw new InvalidOperationException($"HTTP {(int)resp.StatusCode}");
             }
+            receiverUrl = GetReceiverBaseUrl(resp.RequestMessage!.RequestUri!);
             var answer = JsonNode.Parse(await resp.Content.ReadAsStringAsync(askCts.Token)) as JsonObject;
             sessionId = (string?)answer?["sessionId"] ?? throw new InvalidDataException("no sessionId");
             tokens = answer?["files"] as JsonObject ?? new JsonObject();
@@ -933,7 +946,7 @@ public sealed class LocalSendEngine : IDisposable
             {
                 /* The receiver may take only some of the files: those without a token. */
                 if ((string?)tokens[ids[i]] is not { } token) { before += infos[i].Length; continue; }
-                var url = $"{peer.BaseUrl}/api/localsend/v2/upload?sessionId={Uri.EscapeDataString(sessionId)}" +
+                var url = $"{receiverUrl}/api/localsend/v2/upload?sessionId={Uri.EscapeDataString(sessionId)}" +
                           $"&fileId={Uri.EscapeDataString(ids[i])}&token={Uri.EscapeDataString(token)}";
                 var start = before;
                 await using var fs = new FileStream(infos[i].FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.Asynchronous | FileOptions.SequentialScan);
@@ -951,17 +964,31 @@ public sealed class LocalSendEngine : IDisposable
         }
         catch (OperationCanceledException)
         {
-            try
-            {
-                using var c = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-                using var r = await http.PostAsync($"{peer.BaseUrl}/api/localsend/v2/cancel?sessionId={Uri.EscapeDataString(sessionId)}", null, c.Token);
-            }
-            catch (Exception) { }
+            await NotifyCancelAsync(http, receiverUrl, sessionId);
             throw;
         }
         Say($"sent {infos.Count} file(s), {total} bytes to {peer.Alias}");
         Emit(new JsonObject { ["event"] = "send", ["id"] = id, ["state"] = "sent", ["done"] = (double)total, ["total"] = (double)total });
     }
+
+    // IdnHost retains the interface identifier on scoped IPv6 addresses.
+    internal static string GetReceiverBaseUrl(Uri uri) =>
+        new UriBuilder(uri.Scheme, uri.IdnHost, uri.Port).ToString().TrimEnd('/');
+
+    static async Task NotifyCancelAsync(HttpClient http, string receiverUrl, string sessionId)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId)) return;
+
+        try
+        {
+            // The transfer token has already been cancelled.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            var url = $"{receiverUrl}/api/localsend/v2/cancel?sessionId={Uri.EscapeDataString(sessionId)}";
+            using var response = await http.PostAsync(url, null, timeout.Token);
+        }
+        catch (Exception) { /* Keep the original transfer cancellation if the peer cannot be notified. */ }
+    }
+
 
     /// <summary>
     /// prepare-upload, trying the other scheme once if the first got no answer at
