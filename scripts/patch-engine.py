@@ -774,6 +774,60 @@ if '_own_address' not in text:
     mdns.write_text(text, encoding='utf-8')
     print('mdns.py: ignore local awdl0 multicast loopback between sockets')
 
+# mdns.py: reopen the announcer's socket when sends keep failing.  After Windows
+# wakes from sleep the service restarts the radio; awdl0 keeps its interface
+# index, so the client does not restart the engine, but the old socket's
+# multicast route is gone and every announcement fails with WinError 10065 until
+# the engine is restarted by hand: iPhones stop seeing the PC while sending to
+# them still works (#263, 4000+ "send failed" lines from 14:42 on).  Only the
+# announcer thread reopens (it is the one reading the socket); stop() sends its
+# goodbye after that thread has ended.
+text = mdns.read_text(encoding='utf-8')
+if 'REOPEN_AFTER_SEND_FAILURES' not in text:
+    reopen_pairs = [
+        (
+            'class Announcer:\n',
+            '# Consecutive failed sends after which the announcer opens a new socket.\n'
+            'REOPEN_AFTER_SEND_FAILURES = 3\n\n\n'
+            'class Announcer:\n',
+        ),
+        (
+            "    def _send_to(self, packet, target):\n"
+            "        try:\n"
+            "            self.sock.sendto(packet, target)\n"
+            "        except OSError as error:\n"
+            "            logging.warning('mdns: send failed: %s', error)",
+            "    def _send_to(self, packet, target):\n"
+            "        try:\n"
+            "            self.sock.sendto(packet, target)\n"
+            "            self._send_failures = 0\n"
+            "        except OSError as error:\n"
+            "            self._send_failures = getattr(self, '_send_failures', 0) + 1\n"
+            "            if self._send_failures <= REOPEN_AFTER_SEND_FAILURES or self._send_failures % 30 == 0:\n"
+            "                logging.warning('mdns: send failed: %s', error)\n"
+            "            if (self._send_failures >= REOPEN_AFTER_SEND_FAILURES and not self.stopping.is_set()\n"
+            "                    and threading.current_thread() is self.thread):\n"
+            "                self._reopen()\n\n"
+            "    def _reopen(self):\n"
+            "        try:\n"
+            "            fresh = open_socket(self.interface_index)\n"
+            "        except OSError as error:\n"
+            "            logging.warning('mdns: could not reopen the socket: %s', error)\n"
+            "            return\n"
+            "        old, self.sock = self.sock, fresh\n"
+            "        old.close()\n"
+            "        self._last_qu_sender = None\n"
+            "        logging.info('mdns: reopened the socket after %d failed sends', self._send_failures)\n"
+            "        self._send_failures = 0",
+        ),
+    ]
+    for old, new in reopen_pairs:
+        if text.count(old) != 1:
+            sys.exit(f'mdns.py reopen: {old[:60]!r} moved; update patch-engine.py')
+        text = text.replace(old, new, 1)
+    mdns.write_text(text, encoding='utf-8')
+    print('mdns.py: reopen the announcer socket when sends keep failing')
+
 # Link sharing & media format support:
 # - Extract http(s) URLs from AirDrop Ask Items even when an app (e.g. Bilibili,
 #   Xiaohongshu, WeChat) wraps the link with title text or omits TransferType.links
