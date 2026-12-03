@@ -54,6 +54,6 @@ nekodrop supports the cards in the table above and nothing else. **Requests to s
 
 If you have the card and want to port it, pull requests are welcome:
 
-- **The process, step by step:** [`.claude/skills/add-wifi-card/SKILL.md`](../.claude/skills/add-wifi-card/SKILL.md). It is written as a skill for AI coding agents (Claude Code picks it up from this repository on its own), and reads fine as a guide for people. It covers identifying the card, the radio daemon, the service, the register proxy, installer and firmware pinning, Concurrent mode, verification and what a PR needs. It was distilled from the AX210-family, RTL8852CE, MT7902, MT7922/MT7921 and BE200 ports.
+- Use the [add-wifi-card skill](../.agents/skills/add-wifi-card/SKILL.md) for the adaptation and verification steps. [Get started in Codex, Claude Code, or another assistant](../README.en.md#adapt-your-wi-fi-card).
 - **The architecture:** [docs/ADDING-A-CARD.md](ADDING-A-CARD.md).
 - **A PR needs a diagnostic report from a real run:** AirDrop both ways, with speeds. Code that only compiles ships as experimental.

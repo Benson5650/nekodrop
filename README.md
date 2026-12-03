@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  简体中文 · <a href="README.en.md">English</a> · <a href="../../releases/latest">下载</a> · <a href="docs/ARCHITECTURE.zh-CN.md">全景架构</a> · <a href="docs/COMPATIBILITY.zh-CN.md">网卡兼容性</a> · <a href="CHANGELOG.md">更新日志</a>
+  简体中文 · <a href="README.en.md">English</a> · <a href="../../releases/latest">下载</a> · <a href="docs/ARCHITECTURE.zh-CN.md">全景架构</a> · <a href="docs/COMPATIBILITY.zh-CN.md">网卡兼容性</a> · <a href="#自助适配网卡">自助适配网卡</a> · <a href="CHANGELOG.md">更新日志</a>
 </p>
 
 <p align="center">
@@ -95,6 +95,24 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 
 > **晋级与降级**：任一型号在提交对应标准的真机诊断报告与测速记录后即可晋级（Bronze → Silver → Gold → Platinum → Diamond）；若出现严重回归且长期无人维护，将降回对应等级。
 > 未列出的无线网卡暂不支持 AWDL。完整 PCI ID、固件版本与适配新网卡指南见 **[网卡兼容性](docs/COMPATIBILITY.zh-CN.md)** · **[网卡状态与适配新网卡](docs/CARDS.zh-CN.md)**。
+
+## 自助适配网卡
+
+如果你的网卡不在兼容列表里，可以用仓库自带的 [**`add-wifi-card` 技能**](.agents/skills/add-wifi-card/SKILL.md)。它会带你识别芯片和板卡版本，判断能否复用现有后端，或需要移植哪些部分，再指导你构建、验证双向 AirDrop 和恢复 Windows Wi-Fi。
+
+1. 克隆源码，在编程助手中打开 `nekodrop` 仓库根目录。技能随源码提供，无需单独安装。
+
+   ```powershell
+   git clone https://github.com/zheznanohana/nekodrop.git
+   cd nekodrop
+   ```
+
+2. 在 **设备管理器 → 网络适配器 → 网卡属性 → 详细信息 → 硬件 ID** 复制第一条完整 ID，并准备 Windows 版本。也可以用[诊断报告](docs/SUPPORT.zh-CN.md#反馈问题诊断报告)获取信息。
+3. 在 Codex 中调用 `$add-wifi-card`，在 Claude Code 中调用 `/add-wifi-card`。其他助手可以直接读取 [`.agents/skills/add-wifi-card/SKILL.md`](.agents/skills/add-wifi-card/SKILL.md)，也可以手动按文档操作。
+
+> 请用 `add-wifi-card` 评估并适配我的网卡。硬件 ID 是 `<完整硬件 ID>`，系统是 `<Windows 版本和内部版本号>`。请先判断能否复用现有后端，并以按需模式验证双向 AirDrop 为目标。
+
+实际可用范围以目标网卡的 Windows 实机结果为准。新的芯片、总线或固件接口可能需要单独移植。
 
 ## 安装与回退
 
