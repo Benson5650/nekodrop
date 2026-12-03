@@ -1576,7 +1576,7 @@ public sealed class Supervisor : IDisposable
                             break;
                         }
                     }
-                    _ = Task.Run(() => MoveWhenIdle(ch, moveGen));
+                    _ = Task.Run(() => MoveWhenIdle(ch, (moveGen, generation)));
                 }
                 break;
             case "channel":
@@ -1607,7 +1607,7 @@ public sealed class Supervisor : IDisposable
                         Relaunch(backTo, prepareChannelMove: () =>
                         {
                             if (!PassiveChannelFallback(generation, passiveCh)) return null;
-                            return StageAutomaticChannelLearning(_cfg, 0, moveGen, _moveGen, () =>
+                            return StageAutomaticChannelLearning(_cfg, 0, (moveGen, generation), (_moveGen, _launchGen), () =>
                             {
                                 _peerChannel = 0;
                                 ++_moveGen;
@@ -1802,8 +1802,8 @@ public sealed class Supervisor : IDisposable
                sinceData >= TimeSpan.FromSeconds(60);
     }
 
-    internal static Action? StageAutomaticChannelLearning(ServiceConfig config, int learnedChannel, int queuedGeneration,
-        int currentGeneration, Action onLaunched)
+    internal static Action? StageAutomaticChannelLearning(ServiceConfig config, int learnedChannel,
+        (int Move, int Radio) queuedGeneration, (int Move, int Radio) currentGeneration, Action onLaunched)
     {
         if (config.PinChannel != 0 || queuedGeneration != currentGeneration) return null;
         return () =>
@@ -1831,7 +1831,7 @@ public sealed class Supervisor : IDisposable
         (!hop || (peerSteady >= PeerChannelSteady && sinceStart >= MoveAfterStart &&
                   (sinceAwdlHeard >= PeerHeardRecently || peerSteady >= PeerChannelLong)));
 
-    async Task MoveWhenIdle(int channel, int generation)
+    async Task MoveWhenIdle(int channel, (int Move, int Radio) generation)
     {
         // Upstream waits 10 s without data before a move (kChannelMoveIdleUS).
         // No time limit: it gave up waiting after 120 s and moved anyway, which
@@ -1843,7 +1843,7 @@ public sealed class Supervisor : IDisposable
         {
             lock (_lock)
             {
-                if (!_wanted || _cfg.PinChannel != 0 || _channel == channel || generation != _moveGen) return;
+                if (!_wanted || _cfg.PinChannel != 0 || _channel == channel || generation != (_moveGen, _launchGen)) return;
                 if (PeerMoveReady(DateTime.UtcNow)) break;
             }
             await Task.Delay(1000);
@@ -1851,7 +1851,7 @@ public sealed class Supervisor : IDisposable
         Relaunch(channel, prepareChannelMove: () =>
         {
             if (_channel == channel || !PeerMoveReady(DateTime.UtcNow)) return null;
-            return StageAutomaticChannelLearning(_cfg, channel, generation, _moveGen, () =>
+            return StageAutomaticChannelLearning(_cfg, channel, generation, (_moveGen, _launchGen), () =>
             {
                 SaveLearnedRadioSettings("peer-channel", _cfg.Save, Say);
                 Say($"peer uses channel {channel}: moved there (country {_cfg.Country})");
@@ -2066,10 +2066,10 @@ public sealed class Supervisor : IDisposable
                 }
             }
             bool quietFallback;
-            int moveGen;
+            (int Move, int Radio) generation;
             lock (_lock)
             {
-                moveGen = _moveGen;
+                generation = (_moveGen, _launchGen);
                 quietFallback = _launchGate.CurrentCount > 0 && QuietChannelFallback(DateTime.UtcNow, out _);
             }
             if (quietFallback)
@@ -2078,7 +2078,7 @@ public sealed class Supervisor : IDisposable
                 {
                     var now = DateTime.UtcNow;
                     if (!QuietChannelFallback(now, out var silence)) return null;
-                    return StageAutomaticChannelLearning(_cfg, 149, moveGen, _moveGen, () =>
+                    return StageAutomaticChannelLearning(_cfg, 149, generation, (_moveGen, _launchGen), () =>
                     {
                         _peerChannel = 149;
                         _peerChannelSince = DateTime.UtcNow;
