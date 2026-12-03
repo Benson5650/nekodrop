@@ -22,6 +22,7 @@ public sealed class App : Application
         if (args.Contains("--quick-mode-selftest")) return QuickModeSelectionSelfTest.Run();
         if (args.Contains("--device-roster-selftest")) return DeviceRosterSelfTest.Run();
         if (args.Contains("--drag-float-selftest")) return DragFloatSelfTest.Run();
+        if (args.Contains("--clipboard-selftest")) return ClipboardData.SelfTest();
         if (args.Contains("--shell-selftest")) return ShellSelfTest.Run();
         if (args.Contains("--adi-reset-selftest")) return AppleId.AdiSelfTest();
         if (args.Length > 0 && args[0] == "--tray-glyph-selftest") return TrayGlyph.SelfTest(args.Length > 1 ? args[1] : null);

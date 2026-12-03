@@ -109,6 +109,7 @@
   "radar.noCardHint": "未偵測到支援的 Intel、Realtek 或 MediaTek 網路介面卡。你可以在設定中手動選取。",
   "radar.chooseCard": "前往設定選取",
   "main.add": "+ 新增檔案",
+  "main.paste": "貼上",
   "main.dropHint": "拖放檔案到這裡，或直接拖到上方裝置上",
   "main.count": "共 {0} 項",
   "main.received": "最近收到",

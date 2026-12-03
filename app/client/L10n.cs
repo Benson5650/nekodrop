@@ -209,6 +209,7 @@ public static class L
         ["radar.noCardHint"] = ("未检测到受支持的 Intel / Realtek / MediaTek 网卡，可以在设置里手动指定。", "No supported Intel, Realtek or MediaTek card was found. You can choose it in Settings."),
         ["radar.chooseCard"] = ("前往设置选择", "Choose in Settings"),
         ["main.add"] = ("+ 添加文件", "+ Add files"),
+        ["main.paste"] = ("粘贴", "Paste"),
         ["main.dropHint"] = ("拖放文件到这里，或直接拖到上方设备上", "Drop files here, or onto a device above"),
         ["main.count"] = ("共 {0} 项", "{0} items"),
         ["main.received"] = ("最近收到", "Received"),

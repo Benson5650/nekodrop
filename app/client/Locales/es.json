@@ -109,6 +109,7 @@
   "radar.noCardHint": "No se encontraron tarjetas de Intel, Realtek o MediaTek apoyadas.",
   "radar.chooseCard": "Elegir en Settings",
   "main.add": "+ Añadir archivos",
+  "main.paste": "Pegar",
   "main.dropHint": "Descargar los archivos aquí, o en un dispositivo de arriba",
   "main.count": "{0} artículos",
   "main.received": "Recibidos",

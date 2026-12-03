@@ -37,6 +37,8 @@ public partial class MainWindow : Window
         Drop += OnDrop;
         DragEnter += (_, _) => _dragAt = DateTime.UtcNow;
         DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
+        Activated += (_, _) => RefreshPaste();
+        PreviewKeyDown += OnPreviewKeyDown;
         Closed += (_, _) =>
         {
             A.Model.Files.CollectionChanged -= OnFiles;
@@ -51,6 +53,7 @@ public partial class MainWindow : Window
         OnHistory(null, null);
         ShowState();
         RefreshThemeVisuals();
+        RefreshPaste();
     }
 
     public void RefreshThemeVisuals()
@@ -254,6 +257,26 @@ public partial class MainWindow : Window
         var dlg = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = L.T("pick.files") };
         if (Modal(() => Native.ShowDialog(this, dlg, dlg.Title)) == true)
             foreach (var f in dlg.FileNames) if (!A.Model.Files.Contains(f)) A.Model.Files.Add(f);
+    }
+
+    void RefreshPaste() => PasteButton.IsEnabled = ClipboardData.CanPaste();
+
+    void Paste_Click(object sender, RoutedEventArgs e) => PasteFromClipboard();
+
+    void OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.V || System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.Control) return;
+        if (System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase) return;
+        if (PasteFromClipboard()) e.Handled = true;
+    }
+
+    bool PasteFromClipboard()
+    {
+        var items = ClipboardData.ExtractClipboard();
+        if (items.Length == 0) { RefreshPaste(); return false; }
+        foreach (var p in items) if (!A.Model.Files.Contains(p)) A.Model.Files.Add(p);
+        RefreshPaste();
+        return true;
     }
 
     void Clear_Click(object sender, RoutedEventArgs e) => A.Model.Files.Clear();
