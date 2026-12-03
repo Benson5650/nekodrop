@@ -269,6 +269,113 @@ void test_dual_channel_slot_following() {
   const uint8_t dfs_seq[16] = {149, 149, 149, 149, 100, 100, 100, 100, 6, 149, 149, 149, 100, 100, 100, 100};
   std::memcpy(w.channels, dfs_seq, 16);
   assert(w.secondary_5g_channel(149, away) == 0);
+
+  // Typical iPhone Infra-Priority receiving sequence: 2/16 slots on 149, 13/16 slots on 161, 1 on ch 6
+  const uint8_t iphone_rx_seq[16] = {161, 161, 149, 161, 161, 161, 161, 161, 6, 161, 149, 161, 161, 161, 161, 161};
+  std::memcpy(w.channels, iphone_rx_seq, 16);
+  assert(w.secondary_5g_channel(149, away) == 161);
+  assert(away[0] == 1 && away[1] == 1 && away[2] == 0 && away[3] == 1 && away[8] == 0 && away[10] == 0 && away[15] == 1);
+  // Lead-time boundary (default 3 ms): 4 ms before slot 2 stays on 161; 2 ms before slot 2 switches to 149
+  assert(w.desired_channel_at(t0 + 2 * period - std::chrono::milliseconds(4), 149, 161) == 161);
+  assert(w.desired_channel_at(t0 + 2 * period - std::chrono::milliseconds(2), 149, 161) == 149);
+  // Leaving slot 2 (149) back to slot 3 (161): 4 ms before slot 3 stays on 149; 2 ms before switches to 161
+  assert(w.desired_channel_at(t0 + 3 * period - std::chrono::milliseconds(4), 149, 161) == 149);
+  assert(w.desired_channel_at(t0 + 3 * period - std::chrono::milliseconds(2), 149, 161) == 161);
+}
+
+void test_concurrent_shared_channel_policy() {
+  using Clock = awdl::PeerTxWindow::Clock;
+  constexpr auto period = std::chrono::microseconds(64 * 1024);
+  const Clock::time_point t0 = Clock::now();
+
+  // station_ch == chosen_alt (non-DFS 5 GHz, width <= 80 MHz) -> enable shared mode
+  assert(awdl::can_share_concurrent_channel(149, 48, 80, 48));
+  assert(awdl::can_share_concurrent_channel(149, 161, 40, 161));
+  assert(awdl::can_share_concurrent_channel(149, 165, 20, 165));
+  // station_ch != chosen_alt -> disable shared mode, fall back to timeshare
+  assert(!awdl::can_share_concurrent_channel(149, 48, 80, 161));
+  assert(!awdl::can_share_concurrent_channel(149, 48, 80, 0));
+  // station_ch == primary_ch (149) -> no hopping needed
+  assert(!awdl::can_share_concurrent_channel(149, 149, 80, 149));
+  // station_width == 160 (unsupported by MT7925 sniffer/TX) -> safely fall back to timeshare
+  assert(!awdl::can_share_concurrent_channel(149, 48, 160, 48));
+  assert(!awdl::can_share_concurrent_channel(149, 48, 0, 48));
+  // DFS channels (52, 100) and 2.4 GHz -> never enable shared mode
+  assert(!awdl::can_share_concurrent_channel(149, 52, 80, 52));
+  assert(!awdl::can_share_concurrent_channel(149, 100, 80, 100));
+  assert(!awdl::can_share_concurrent_channel(149, 6, 20, 6));
+
+  // FollowPeerSelector picks last-active peer over older peer with different secondary channel
+  awdl::SyncAnchor sync{};
+  sync.sampled = t0;
+  sync.remaining = period;
+  sync.slot = 0;
+
+  awdl::PeerTxWindow w_ch161;
+  w_ch161.has_seq = true;
+  const uint8_t seq161[16] = {149, 149, 161, 161, 161, 161, 161, 161, 6, 149, 149, 161, 161, 161, 161, 161};
+  std::memcpy(w_ch161.channels, seq161, 16);
+
+  awdl::PeerTxWindow w_ch48;
+  w_ch48.has_seq = true;
+  const uint8_t seq48[16] = {149, 149, 149, 149, 48, 48, 48, 48, 6, 149, 149, 149, 48, 48, 48, 48};
+  std::memcpy(w_ch48.channels, seq48, 16);
+
+  awdl::FollowPeerSelector sel;
+  sel.consider(w_ch161, sync, 149, t0 + std::chrono::milliseconds(5), false, true, 9000);
+  sel.consider(w_ch48, sync, 149, t0 + std::chrono::milliseconds(5), true, true, 5000);
+  assert(sel.best.alt_channel == 48);
+  assert(sel.best.away[4] == 1 && sel.best.away[0] == 0);
+
+  // build_concurrent_shared_away keeps peer's exact mask when router slots already meet floor
+  uint8_t shared[16] = {};
+  const uint8_t kStreamFallback[16] = {0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1};
+  awdl::build_concurrent_shared_away(sel.best.window, 149, sel.best.away, 7, kStreamFallback, shared);
+  assert(std::memcmp(shared, sel.best.away, 16) == 0);
+
+  // When peer only leaves 3 slots on router ch 48 but Wi-Fi is streaming (floor 7),
+  // borrow non-primary slot (ch 6) first and fallback slots while preserving >= 2 primary slots
+  awdl::PeerTxWindow w_sparse = sel.best.window;
+  const uint8_t sparse_seq[16] = {149, 149, 149, 149, 149, 149, 149, 149, 6, 149, 149, 149, 149, 48, 48, 48};
+  std::memcpy(w_sparse.channels, sparse_seq, 16);
+  uint8_t sparse_away[16] = {};
+  assert(w_sparse.secondary_5g_channel(149, sparse_away) == 48);
+  awdl::build_concurrent_shared_away(w_sparse, 149, sparse_away, 7, kStreamFallback, shared);
+  unsigned router_cnt = 0, primary_cnt = 0;
+  for (unsigned k = 0; k < 16; ++k) {
+    if (shared[k]) ++router_cnt;
+    else if (w_sparse.channels[k] == 149) ++primary_cnt;
+  }
+  assert(router_cnt == 7 && primary_cnt >= 2);
+  assert(shared[8] == 1); // ch 6 slot used first (zero AWDL loss)
+  assert(w_sparse.desired_channel_for_mask(t0 + 8 * period + std::chrono::milliseconds(10), 149, 48, shared) == 48);
+}
+
+void test_slot_follow_switch_due() {
+  using Clock = awdl::PeerTxWindow::Clock;
+  constexpr auto period = std::chrono::microseconds(64 * 1024);
+  const Clock::time_point t0 = Clock::now();
+
+  awdl::PeerTxWindow w;
+  w.sampled = t0;
+  w.remaining = period;
+  w.slot = 0;
+  w.has_seq = true;
+  const uint8_t seq[16] = {149, 149, 149, 149, 48, 48, 48, 48, 6, 149, 149, 149, 48, 48, 48, 48};
+  std::memcpy(w.channels, seq, 16);
+  uint8_t away[16] = {};
+  assert(w.secondary_5g_channel(149, away) == 48);
+
+  // Mid-slot (far from boundary): switch_due is false
+  assert(!w.switch_due_within(t0 + std::chrono::milliseconds(10), 149, 48));
+  assert(!w.switch_due_within(t0 + std::chrono::milliseconds(10), 149, 48, away));
+  // 4 ms before slot 4 (lead=3ms -> now wants 149, now+2ms wants 48): switch_due MUST be true!
+  assert(w.switch_due_within(t0 + 4 * period - std::chrono::milliseconds(4), 149, 48));
+  assert(w.switch_due_within(t0 + 4 * period - std::chrono::milliseconds(4), 149, 48, away));
+  // 2 ms before slot 4 (both now and now+2ms want 48): switch_due is false
+  assert(!w.switch_due_within(t0 + 4 * period - std::chrono::milliseconds(2), 149, 48));
+  // Leaving slot 7 (48) -> slot 8 (6 -> primary 149): 4 ms before slot 8 -> switch_due MUST be true!
+  assert(w.switch_due_within(t0 + 8 * period - std::chrono::milliseconds(4), 149, 48, away));
 }
 
 void test_rfc1042_wrapped_awdl_tcp() {
@@ -337,6 +444,8 @@ int main() {
   test_zombie_tcp_ack_purge();
   test_window_inflight_tapering();
   test_dual_channel_slot_following();
+  test_concurrent_shared_channel_policy();
+  test_slot_follow_switch_due();
   test_rfc1042_wrapped_awdl_tcp();
   test_wcid_stall_flush_threshold();
   std::printf("PASS: all AWDL schedule, Doze-gate, inflight-tapering, slot-following, TCP zombie-purge & WCID stall tests succeeded\n");

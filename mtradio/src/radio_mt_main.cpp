@@ -514,6 +514,7 @@ public:
           data.clear();
           std::erase_if(local, from_client);
           clear_retry_frames();
+          clear_follow_state();
           if (mt7925 && _sta) {
             _unicast_stall_since_us = 0;
             _unicast_ba_reset_done = false;
@@ -646,10 +647,12 @@ public:
         if (!did) {
           const uint64_t t = now_us();
           const bool recent_data = _last_awdl_data_us && t - _last_awdl_data_us < 80000;
-          // schedule() looks 2 ms ahead. Stay runnable if a 1 ms sleep
-          // could cross its next router/AWDL switch.
-          const bool switch_due = _timeshare &&
-              _away[_aw.entry(t + 2000)] != _away[_aw.entry(t + 4000)];
+          // schedule() looks 2–3 ms ahead. Stay runnable if a 1 ms sleep
+          // could cross its next router/AWDL or slot-follow switch.
+          const bool switch_due =
+              _follow_ch != 0
+                  ? _follow_window.switch_due_within(Clock::now(), channel, _follow_ch, _follow_away)
+                  : (_timeshare && _away[_aw.entry(t + 2000)] != _away[_aw.entry(t + 4000)]);
           if (g_panel_open.load(std::memory_order_relaxed) || _mt7925_unicast_inflight || recent_data || _ps_asked || switch_due)
             YieldProcessor();
           else
@@ -693,9 +696,11 @@ public:
         _rx_to_us_pm);
     if (_dev.is_mt7925())
       say("unicast data TX completions: %llu ACKed, %llu failed; peer-window retries %llu sent, %llu ACKed, "
-          "%llu ack-purged, %llu expired; off-window holds %llu; slot-follow ch %u moves %llu (%llu us avg)",
+          "%llu ack-purged, %llu expired; off-window holds %llu; slot-follow ch %u%s moves %llu (%llu us avg)",
           _unicast_acked, _unicast_failed, _window_retries, _window_retry_acked,
-          _zombie_purged, _retry_expired, _window_holds, _follow_ch, _moves, _moves ? _move_us / _moves : 0ull);
+          _zombie_purged, _retry_expired, _window_holds, _follow_ch,
+          _follow_ch ? (_follow_concurrent ? " (concurrent-shared)" : " (on-demand)") : "",
+          _moves, _moves ? _move_us / _moves : 0ull);
     if (_sta) {
       const MtStation::Stats &s = _sta_dev->stats();
       unsigned router = 0;
@@ -704,6 +709,8 @@ public:
       } else if (station_only() && station_on_air() && !_scan.active) {
         router = 16;
       }
+      const char *router_note = _follow_concurrent ? " (shared with AWDL)"
+                                                   : (_aw.valid ? "" : " (no AWDL clock yet)");
       say("wifi: %s, %llu packets in, %llu out; frames to the AP %llu sent, %llu acked, %llu failed, %llu held, "
           "%llu dropped, rate %s (%llu at it); from the AP %llu (and %llu to others), %llu opened, %llu bad MIC, "
           "%llu without key, %llu replayed, %llu repeats, %llu sent again by the AP, A-MPDU sessions %u (%llu "
@@ -715,7 +722,7 @@ public:
           s.rx_no_key, s.rx_replay, s.rx_repeat, s.rx_retry, s.rx_ba, s.rx_reordered, s.rx_late, s.sleep_sent,
           s.wake_sent, s.sleep_acked, s.wake_acked, _moves,
           _moves ? _move_us / _moves : 0ull, _move_us_max, router,
-          _aw.valid ? "" : " (no AWDL clock yet)", _here_total_us ? _here_us * 100 / _here_total_us : 0ull, _tx_stale);
+          router_note, _here_total_us ? _here_us * 100 / _here_total_us : 0ull, _tx_stale);
     }
   }
 
@@ -755,81 +762,132 @@ private:
   bool station_only() const { return _sta && _dev.is_mt7925() && !_pipe.connected(); }
 
   bool on_awdl_air() const {
-    if (_scan.active || station_only()) return false;
+    if (_scan.active || station_only() || _ps_asked) return false;
     const uint8_t at = _dev.channel();
     return at == channel || (_follow_ch != 0 && at == _follow_ch);
   }
 
+  void clear_follow_state() {
+    if (_follow_concurrent) say("slot-follow: concurrent shared-channel stopped");
+    _follow_ch = 0;
+    _follow_concurrent = false;
+    std::memset(_follow_away, 0, sizeof(_follow_away));
+    _follow_window = {};
+    _follow_drain_since = {};
+  }
+
+  awdl::FollowPeerChoice select_follow_peer(Clock::time_point now) const {
+    awdl::FollowPeerSelector sel;
+    if (!_dev.is_mt7925() || channel <= 14 || !_last_awdl_data_us ||
+        now_us() - _last_awdl_data_us >= 3000000ull || _peer_windows.empty())
+      return sel.best;
+    for (const auto &kv : _peer_windows) {
+      const Peer *peer = find_peer_const(kv.first.data());
+      if (!_peers.empty() && peer == nullptr) continue;
+      sel.consider(kv.second, _master_sync, channel, now,
+                   kv.first == _last_active_peer, peer != nullptr,
+                   peer ? peer->last_active_us : 0ull);
+    }
+    return sel.best;
+  }
+
   /* The channel the card should be on now, and moves it there. */
   unsigned schedule() {
-    if (_scan.active) return scan_step();
+    if (_scan.active) {
+      clear_follow_state();
+      return scan_step();
+    }
     uint8_t want = channel, want_w = width;
     _timeshare = false;
     if (station_only()) {
-      _follow_ch = 0;
+      clear_follow_state();
       return station_on_air() ? move_to(_sta_dev->channel(), _sta_dev->width()) : 0;
     }
     if (station_on_air()) {
-      _follow_ch = 0;
       const uint8_t s = _sta_dev->channel();
+      const uint8_t sw = _sta_dev->width();
       const WifiStation::State st = _sta->state();
       const bool joining = st == WifiStation::State::Listening || st == WifiStation::State::Authenticating ||
                            st == WifiStation::State::Associating || st == WifiStation::State::Handshake;
       if (s == channel) {
+        clear_follow_state();
         want_w = width;
       } else if (joining) {
+        clear_follow_state();
         /* A join takes the card for the second or so it needs, at AWDL's
          * width (the sniffer's): the moves stay the RF switch alone. */
         want = s;
         want_w = width;
       } else if (st == WifiStation::State::Running && Clock::now() - _running_since < std::chrono::seconds(3)) {
+        clear_follow_state();
         /* The first seconds after joining (DHCP, ARP, the router's own
          * checks) stay with the router: leaving at once got us
          * disconnected, reason 1, twice in a row. */
         want = s;
-        want_w = _sta_dev->width();
+        want_w = sw;
       } else if (st == WifiStation::State::Running) {
         _timeshare = true;
         const uint64_t t = now_us();
-        plan(t, s);
-        /* A little early, so the card is there when the entry begins. */
-        if (_away[_aw.entry(t + 2000)]) {
-          want = s;
-          want_w = _sta_dev->width();
+        const auto now = Clock::now();
+        _meter.note(t, _sta->rx_packets() + _sta->tx_packets(), _sta->rx_bytes() + _sta->tx_bytes());
+        const awdl::FollowPeerChoice choice = select_follow_peer(now);
+        if (awdl::can_share_concurrent_channel(channel, s, sw, choice.alt_channel)) {
+          uint8_t shared_away[16] = {};
+          const unsigned min_router = _meter.cls == awdl_plan::InfraClass::Streaming ? 7u
+                                    : _meter.cls == awdl_plan::InfraClass::Data      ? 6u
+                                                                                     : 1u;
+          const uint8_t *fallback_mask = _meter.cls == awdl_plan::InfraClass::Streaming ? awdl_plan::kDataInfraStream
+                                       : _meter.cls == awdl_plan::InfraClass::Data      ? awdl_plan::kDataInfraData
+                                                                                        : nullptr;
+          awdl::build_concurrent_shared_away(choice.window, channel, choice.away,
+                                             min_router, fallback_mask, shared_away);
+          if (!_follow_concurrent || _follow_ch != s) {
+            if (_follow_concurrent) say("slot-follow: concurrent shared-channel stopped");
+            _follow_ch = s;
+            _follow_concurrent = true;
+            say("slot-follow: concurrent shared-channel active on router channel %u (primary %u, %u MHz)",
+                s, channel, sw);
+          }
+          std::memcpy(_away, shared_away, 16);
+          std::memcpy(_follow_away, shared_away, 16);
+          _follow_window = choice.window;
+          want = choice.window.desired_channel_for_mask(now, channel, s, shared_away);
+          want_w = want == s ? (s == 165 ? 20 : sw) : (channel == 165 ? 20 : width);
+          if (!_ps_asked && want != _dev.channel() && _mt7925_unicast_inflight > 0) {
+            if (_follow_drain_since == Clock::time_point{}) {
+              _follow_drain_since = now;
+              return 0;
+            }
+            if (now - _follow_drain_since < std::chrono::milliseconds(8)) return 0;
+          }
+          _follow_drain_since = {};
+        } else {
+          clear_follow_state();
+          plan(t, s);
+          /* A little early, so the card is there when the entry begins. */
+          if (_away[_aw.entry(t + 2000)]) {
+            want = s;
+            want_w = sw;
+          }
         }
+      } else {
+        clear_follow_state();
       }
-    } else if (_dev.is_mt7925() && channel > 14 && _last_awdl_data_us &&
-               now_us() - _last_awdl_data_us < 3000000ull && !_peer_windows.empty()) {
+    } else {
       const auto now = Clock::now();
-      uint8_t chosen_alt = 0;
-      uint8_t away[16] = {};
-      awdl::PeerTxWindow active_w{};
-      uint64_t best_score = 0;
-      for (const auto &kv : _peer_windows) {
-        const Peer *peer = find_peer_const(kv.first.data());
-        if (!_peers.empty() && peer == nullptr) continue;
-        awdl::PeerTxWindow w = kv.second;
-        if (w.sampled == Clock::time_point{}) w.inherit_sync(_master_sync);
-        if (!w.valid(now)) continue;
-        uint8_t cand_away[16] = {};
-        const uint8_t alt = w.secondary_5g_channel(channel, cand_away);
-        if (alt == 0) continue;
-        const uint64_t score = (kv.first == _last_active_peer ? (1ull << 62) : 0ull) +
-                               (peer ? peer->last_active_us : 1ull);
-        if (chosen_alt == 0 || score > best_score) {
-          chosen_alt = alt;
-          active_w = w;
-          best_score = score;
-          std::memcpy(away, cand_away, 16);
+      const awdl::FollowPeerChoice choice = select_follow_peer(now);
+      if (choice.alt_channel != 0) {
+        if (_follow_concurrent) {
+          say("slot-follow: concurrent shared-channel stopped");
+          _follow_concurrent = false;
         }
-      }
-      if (chosen_alt != 0) {
-        if (_follow_ch != chosen_alt) {
-          _follow_ch = chosen_alt;
+        if (_follow_ch != choice.alt_channel) {
+          _follow_ch = choice.alt_channel;
           say("slot-follow: dual-channel AWDL active across channels %u and %u (%u MHz)", channel, _follow_ch, width);
         }
-        std::memcpy(_follow_away, away, 16);
-        want = active_w.desired_channel_at(now, channel, _follow_ch);
+        std::memcpy(_follow_away, choice.away, 16);
+        _follow_window = choice.window;
+        want = choice.window.desired_channel_at(now, channel, _follow_ch);
         want_w = want == 165 ? 20 : width;
         if (want != _dev.channel() && _mt7925_unicast_inflight > 0) {
           if (_follow_drain_since == Clock::time_point{}) {
@@ -840,12 +898,8 @@ private:
         }
         _follow_drain_since = {};
       } else {
-        _follow_ch = 0;
-        _follow_drain_since = {};
+        clear_follow_state();
       }
-    } else {
-      _follow_ch = 0;
-      _follow_drain_since = {};
     }
     return move_to(want, want > 14 ? want_w : 20);
   }
@@ -936,6 +990,7 @@ private:
 
   void start_scan(const std::vector<uint8_t> &ssid) {
     if (_scan.active) return;
+    clear_follow_state();
     _scan = Scan{};
     _scan.active = true;
     _scan.ssid = ssid;
@@ -1078,6 +1133,7 @@ private:
     } else if (m.type == RADIO_LINK_SET_CHANNEL && m.payload.size() == 1 && m.payload[0] != channel) {
       /* AWDL's channel: the scheduler takes the card there. */
       clear_retry_frames();
+      clear_follow_state();
       say("channel %u -> %u", channel, m.payload[0]);
       channel = m.payload[0];
     }
@@ -1162,6 +1218,7 @@ private:
 
   bool can_send_client_data(const ClientMsg &m, Clock::time_point now) {
     if (!_dev.is_mt7925()) return true;
+    if (_follow_drain_since != Clock::time_point{}) return false;
     const uint8_t *f = nullptr;
     size_t len = 0;
     if (!extract_client_frame(m, f, len)) return true;
@@ -1173,7 +1230,12 @@ private:
     awdl::PeerTxWindow w = it->second;
     if (w.sampled == Clock::time_point{}) w.inherit_sync(_master_sync);
     const uint8_t cur_ch = _dev.channel();
-    if (!w.valid(now) || !w.has_channel(cur_ch)) {
+    if (!w.valid(now)) {
+      _hold_since = {};
+      return true;
+    }
+    if (!w.has_channel(cur_ch)) {
+      if (_follow_ch != 0 && cur_ch == _follow_ch && cur_ch != channel) return false;
       _hold_since = {};
       return true;
     }
@@ -1392,7 +1454,7 @@ private:
   }
 
   unsigned retry_awake_frames() {
-    if (_window_retry_queue.empty()) return 0;
+    if (_window_retry_queue.empty() || _follow_drain_since != Clock::time_point{}) return 0;
     const auto now = Clock::now();
     _retry_expired += std::erase_if(_window_retry_queue, [now](const RetryFrame &r) { return now >= r.expires; });
     _zombie_purged += std::erase_if(_window_retry_queue, [this](const RetryFrame &r) {
@@ -1443,7 +1505,8 @@ private:
     --ready->attempts_left;
     awdl::PeerTxWindow check = ready->schedule;
     check.inherit_sync(_master_sync);
-    const auto spacing = (check.valid(now) && check.has_channel(channel))
+    const bool known_channel = check.has_channel(channel) || (_follow_ch != 0 && check.has_channel(_follow_ch));
+    const auto spacing = (check.valid(now) && known_channel)
                              ? kPeerRetrySpacing
                              : std::chrono::milliseconds(15);
     ready->retry_after = now + spacing;
@@ -2134,6 +2197,8 @@ private:
   uint8_t _away[16] = {};
   uint8_t _follow_away[16] = {};
   uint8_t _follow_ch = 0;
+  bool _follow_concurrent = false;
+  awdl::PeerTxWindow _follow_window{};
   Clock::time_point _follow_drain_since{};
   bool _timeshare = false, _ps_asked = false;
   Clock::time_point _ps_at{}, _running_since{};

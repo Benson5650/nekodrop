@@ -284,16 +284,119 @@ struct PeerTxWindow {
     return best_ch;
   }
 
-  uint8_t desired_channel_at(Clock::time_point now, uint8_t primary_ch, uint8_t alt_ch,
-                             std::chrono::microseconds lead = std::chrono::milliseconds(3)) const {
-    if (!alt_ch || !valid(now)) return primary_ch;
+  unsigned slot_at(Clock::time_point now,
+                   std::chrono::microseconds lead = std::chrono::milliseconds(3)) const {
     const auto period = eaw_period.count() > 0 ? eaw_period : std::chrono::microseconds(64 * 1024);
     const auto probe = now + lead;
     const auto elapsed = probe - sampled + (period - remaining);
-    const auto index = static_cast<unsigned>((slot + elapsed / period) % 16);
-    return channels[index] == alt_ch ? alt_ch : primary_ch;
+    return static_cast<unsigned>((slot + elapsed / period) % 16);
+  }
+
+  uint8_t desired_channel_at(Clock::time_point now, uint8_t primary_ch, uint8_t alt_ch,
+                             std::chrono::microseconds lead = std::chrono::milliseconds(3)) const {
+    if (!alt_ch || !valid(now)) return primary_ch;
+    return channels[slot_at(now, lead)] == alt_ch ? alt_ch : primary_ch;
+  }
+
+  uint8_t desired_channel_for_mask(Clock::time_point now, uint8_t primary_ch, uint8_t alt_ch,
+                                   const uint8_t away_mask[16],
+                                   std::chrono::microseconds lead = std::chrono::milliseconds(3)) const {
+    if (!alt_ch || !away_mask || !valid(now)) return primary_ch;
+    return away_mask[slot_at(now, lead)] ? alt_ch : primary_ch;
+  }
+
+  bool switch_due_within(Clock::time_point now, uint8_t primary_ch, uint8_t alt_ch,
+                         const uint8_t away_mask[16] = nullptr,
+                         std::chrono::microseconds horizon = std::chrono::milliseconds(2),
+                         std::chrono::microseconds lead = std::chrono::milliseconds(3)) const {
+    if (!alt_ch || !valid(now)) return false;
+    if (away_mask) {
+      return desired_channel_for_mask(now, primary_ch, alt_ch, away_mask, lead) !=
+             desired_channel_for_mask(now + horizon, primary_ch, alt_ch, away_mask, lead);
+    }
+    return desired_channel_at(now, primary_ch, alt_ch, lead) !=
+           desired_channel_at(now + horizon, primary_ch, alt_ch, lead);
   }
 };
+
+struct FollowPeerChoice {
+  uint8_t alt_channel = 0;
+  uint8_t away[16] = {};
+  PeerTxWindow window{};
+};
+
+/* Ranks valid active peers to select a non-DFS 5 GHz secondary channel for
+ * MT7925 dual-channel slot-following (shared by On-Demand and Concurrent). */
+struct FollowPeerSelector {
+  FollowPeerChoice best{};
+  uint64_t best_score = 0;
+
+  void consider(const PeerTxWindow &raw_window, const SyncAnchor &master_sync,
+                uint8_t primary_ch, PeerTxWindow::Clock::time_point now,
+                bool is_last_active, bool has_peer_entry, uint64_t peer_last_active_us) {
+    PeerTxWindow w = raw_window;
+    if (w.sampled == PeerTxWindow::Clock::time_point{}) w.inherit_sync(master_sync);
+    if (!w.valid(now)) return;
+    uint8_t cand_away[16] = {};
+    const uint8_t alt = w.secondary_5g_channel(primary_ch, cand_away);
+    if (alt == 0) return;
+    const uint64_t score = (is_last_active ? (1ull << 62) : 0ull) +
+                           (has_peer_entry ? peer_last_active_us : 1ull);
+    if (best.alt_channel == 0 || score > best_score) {
+      best.alt_channel = alt;
+      best.window = w;
+      best_score = score;
+      std::memcpy(best.away, cand_away, 16);
+    }
+  }
+};
+
+/* Whether MT7925 Concurrent mode may share the router channel with AWDL
+ * slot-following: non-DFS 5 GHz router channel distinct from AWDL's primary
+ * channel, matching the peer's active secondary channel, and width <= 80 MHz
+ * (MT7925 sniffer/TX does not support 160 MHz). */
+inline bool can_share_concurrent_channel(uint8_t primary_ch, uint8_t station_ch,
+                                         uint8_t station_width, uint8_t peer_alt_ch) {
+  if (primary_ch <= 14 || station_ch <= 14) return false;
+  if (station_ch == primary_ch) return false;
+  if (peer_alt_ch == 0 || station_ch != peer_alt_ch) return false;
+  if (!PeerTxWindow::is_non_dfs_5g(station_ch)) return false;
+  if (station_width == 0 || station_width > 80) return false;
+  return true;
+}
+
+/* Builds the 16-slot shared-channel away mask from the peer's secondary slots,
+ * guaranteeing at least `min_router_slots` on the router channel when Wi-Fi
+ * traffic is active (Data/Streaming) without dropping below 2 primary slots. */
+inline void build_concurrent_shared_away(const PeerTxWindow &w, uint8_t primary_ch,
+                                         const uint8_t peer_away[16],
+                                         unsigned min_router_slots,
+                                         const uint8_t fallback_router_mask[16],
+                                         uint8_t out_away[16]) {
+  std::memcpy(out_away, peer_away, 16);
+  unsigned router_n = 0;
+  unsigned primary_n = 0;
+  for (unsigned k = 0; k < 16; ++k) {
+    if (out_away[k]) ++router_n;
+    else if (w.channels[k] == primary_ch) ++primary_n;
+  }
+  if (router_n >= min_router_slots) return;
+  for (unsigned k = 0; k < 16 && router_n < min_router_slots; ++k) {
+    if (!out_away[k] && w.channels[k] != primary_ch) {
+      out_away[k] = 1;
+      ++router_n;
+    }
+  }
+  if (fallback_router_mask) {
+    for (unsigned k = 0; k < 16 && router_n < min_router_slots && primary_n > 2; ++k) {
+      if (!out_away[k] && fallback_router_mask[k]) {
+        out_away[k] = 1;
+        ++router_n;
+        if (w.channels[k] == primary_ch) --primary_n;
+      }
+    }
+  }
+}
 
 inline bool peer_tx_window(const uint8_t *frame, size_t length,
                            PeerTxWindow::Clock::time_point now, PeerTxWindow &out) {
