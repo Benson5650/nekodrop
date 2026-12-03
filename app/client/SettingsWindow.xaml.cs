@@ -120,6 +120,14 @@ public partial class SettingsWindow : Window
         (idleSec <= 15 ? Idle15 : idleSec <= 30 ? Idle30 : idleSec <= 60 ? Idle60 : Idle90).IsChecked = true;
         CheckUpdatesBox.IsChecked = s.CheckUpdates;
         PreviewUpdatesBox.IsChecked = s.PreviewUpdates;
+        UpdateSourceBox.Items.Clear();
+        UpdateSourceBox.Items.Add(new ComboBoxItem { Tag = "auto", Content = L.T("set.updateSource.auto") });
+        UpdateSourceBox.Items.Add(new ComboBoxItem { Tag = "github", Content = L.T("set.updateSource.github") });
+        for (var i = 0; i < Updater.Mirrors.Length; i++)
+            UpdateSourceBox.Items.Add(new ComboBoxItem { Tag = Updater.Mirrors[i], Content = L.F("set.updateSource.mirror", i + 1) });
+        UpdateSourceBox.SelectedItem = UpdateSourceBox.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => string.Equals(item.Tag as string, s.UpdateSource, StringComparison.Ordinal))
+            ?? UpdateSourceBox.Items[0];
         DeleteInstallerBox.IsChecked = s.DeleteInstallerAfterInstall;
         (s.UpdateLaunch == "background" ? UpdateTray : UpdateWindow).IsChecked = true;
         VersionText.Text = "nekodrop " + Updater.Current;
@@ -466,6 +474,7 @@ public partial class SettingsWindow : Window
         }
         s.CheckUpdates = CheckUpdatesBox.IsChecked == true;
         s.PreviewUpdates = PreviewUpdatesBox.IsChecked == true;
+        s.UpdateSource = (UpdateSourceBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "auto";
         s.DeleteInstallerAfterInstall = DeleteInstallerBox.IsChecked == true;
         s.UpdateLaunch = UpdateTray.IsChecked == true ? "background" : "window";
         var language = (LanguageBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "auto";

@@ -34,7 +34,7 @@ public sealed class App : Application
         if (args.Length == 0 && Shell.SharedFiles() is { Length: > 0 } shared) args = ["--send", .. shared];
         var pipeName = "nekodrop-ui-" + WindowsIdentity.GetCurrent().User?.Value;
         using var single = new Mutex(true, @"Local\nekodrop-ui", out var first);
-        if (!first && !args.Contains("--snapshot"))
+        if (!first && !args.Contains("--snapshot") && !args.Contains("--update-selftest"))
         {
             // Hand the arguments (files to send, a notification's answer) to the running copy.
             // Explorer or the notification gave this short-lived process the right to
@@ -267,6 +267,7 @@ public sealed class App : Application
         L.Use(Settings.Language);
         var snap = Array.IndexOf(_startArgs, "--snapshot");
         if (snap >= 0 && snap + 1 < _startArgs.Length) { Snapshot(_startArgs[snap + 1]); return; }
+        if (_startArgs.Contains("--update-selftest")) { Shutdown(UpdateSourceSelfTest.Run()); return; }
         foreach (var rec in TransferHistory.Load()) Model.History.Add(rec);
         Shell.SetIdentity();
         Shell.Log = EngineLog;
@@ -1481,7 +1482,8 @@ public sealed class App : Application
         if (r is null) return L.T("update.none");
         try
         {
-            var why = await Updater.Install(r, progress, Settings.DeleteInstallerAfterInstall, Settings.UpdateLaunch == "window");
+            var why = await Updater.Install(r, progress, Settings.DeleteInstallerAfterInstall, Settings.UpdateLaunch == "window",
+                Settings.UpdateSource);
             if (why != "") Shell.DoneToast("update", L.T("update.failed"), why, null);
             return why;
         }

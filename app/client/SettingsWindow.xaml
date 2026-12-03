@@ -621,6 +621,13 @@
                   <TextBlock Text="{local:T set.updates.hint}" Style="{StaticResource Sub12}" Margin="0,2,0,0"/>
                 </StackPanel>
               </DockPanel>
+              <DockPanel Margin="0,12,0,0">
+                <ComboBox x:Name="UpdateSourceBox" DockPanel.Dock="Right" Style="{StaticResource WinCombo}" VerticalAlignment="Center"/>
+                <StackPanel>
+                  <TextBlock Text="{local:T set.updateSource}" FontSize="13"/>
+                  <TextBlock Text="{local:T set.updateSourceHint}" Style="{StaticResource Sub12}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DockPanel>
               <Border Style="{StaticResource Rule}" Margin="0,12"/>
               <DockPanel>
                 <CheckBox x:Name="DeleteInstallerBox" DockPanel.Dock="Right" Style="{StaticResource WinToggle}" Margin="12,0,0,0"/>
