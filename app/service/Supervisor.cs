@@ -1812,6 +1812,19 @@ public sealed class Supervisor : IDisposable
                 lock (_lock)
                 {
                     if (!_wanted || !ReferenceEquals(requested, _net)) return;
+                    // The same network asked for again while the radio already joining or
+                    // joined to it is up (a second click, the client asking twice): a restart
+                    // only WFSYS-resets the card once more. #239 saw four resets in a minute,
+                    // one 44 ms after "ready", before Windows lost its scan results.
+                    if (_runningStation is { } same && same == requested && _wifi != "failed" &&
+                        State is RadioState.Starting or RadioState.On)
+                    {
+                        _net = same;
+                        if (ReferenceEquals(_pendingManualSuccess, requested)) _pendingManualSuccess = same;
+                        _wifiJoinQueued = false;
+                        Say($"Wi-Fi: already joining \"{same.Ssid}\"; not restarting the radio");
+                        return;
+                    }
                     // The old station can reconnect on its own while this
                     // background choice is waiting for the launch gate.
                     if (_joinOrigin == JoinOrigin.Automatic && _runningStationConnected &&
@@ -1892,7 +1905,10 @@ public sealed class Supervisor : IDisposable
                              DateTime.UtcNow - _startedAt > TimeSpan.FromSeconds(60);
             if (_scanBusy && DateTime.UtcNow - _scanStartedAt > TimeSpan.FromSeconds(30))
                 lock (_lock) { _scanBusy = false; _scanPending = []; }
-            if ((radioDown || awdldDown || startStuck) && (State != RadioState.Starting || startStuck) &&
+            // A radio that gave up after the 10 s launch wait (MT7922 #239: 24 s locking
+            // DMA pages, then "bring-up failed") left Starting held until the 60 s limit.
+            var startFailed = State == RadioState.Starting && radio is not null && radio.HasExited;
+            if ((radioDown || awdldDown || startStuck) && (State != RadioState.Starting || startStuck || startFailed) &&
                 _launchGate.CurrentCount > 0)
             {
                 bool firmwareFault;
@@ -1919,7 +1935,9 @@ public sealed class Supervisor : IDisposable
                 // The MT7902 reports the same transient condition using a different
                 // diagnostic (#52): it needs lockable pages below 4 GiB.
                 var dmaShortage = _detail.Contains("out of DMA memory", StringComparison.OrdinalIgnoreCase) ||
-                                  _detail.Contains("DMA memory below 4 GiB: only", StringComparison.OrdinalIgnoreCase);
+                                  _detail.Contains("DMA memory below 4 GiB: only", StringComparison.OrdinalIgnoreCase) ||
+                                  // MT7921/MT7922 (#239): 391 pages at one start, 43874 four seconds later.
+                                  _detail.Contains("lockable 4 KiB pages below 4 GiB", StringComparison.OrdinalIgnoreCase);
                 if (dmaShortage && _restarts < 5)
                 {
                     if (_retryAt == DateTime.MinValue)
