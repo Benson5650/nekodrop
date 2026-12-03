@@ -100,6 +100,10 @@ public static class Native
         return (GetAsyncKeyState(key) & 0x8000) != 0;
     }
 
+    /// <summary>Either mouse button used for drag-and-drop (left or right) is currently held.</summary>
+    public static bool AnyDragButtonDown() =>
+        (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0;
+
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
     static extern int GetWindowLong(IntPtr hwnd, int index);
 
@@ -330,6 +334,154 @@ public static class Native
     [DllImport("user32.dll")]
     static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
+    public const int WM_MOVING = 0x0216;
+
+    /// <summary>
+    /// Places a transparent size-to-content floating window at either a saved free position
+    /// (<paramref name="dock"/> == "custom" with <paramref name="freeX"/>/<paramref name="freeY"/> in 0..1)
+    /// or a preset screen edge ("right", "left", "top", "bottom"), always clamped inside the monitor's work area.
+    /// </summary>
+    public static void DockFloat(
+        Window w, System.Drawing.Point anchorPoint, string dock, double anchor,
+        double freeX = -1, double freeY = -1, double gap = 14)
+    {
+        var hwnd = new WindowInteropHelper(w).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        var screen = System.Windows.Forms.Screen.FromPoint(anchorPoint);
+        var scale = DpiScaleAt(anchorPoint, w);
+        var widthPx = (int)Math.Round(w.ActualWidth * scale);
+        var heightPx = (int)Math.Round(w.ActualHeight * scale);
+        if (widthPx <= 0 || heightPx <= 0) return;
+        var work = DockArea(screen);
+        var gapPx = (int)Math.Round(gap * scale);
+        var edge = TaskbarEdge(screen);
+        var (left, top) = ComputeFloatPosition(dock, anchor, freeX, freeY, edge, widthPx, heightPx,
+            work.Left, work.Top, work.Right, work.Bottom, gapPx);
+        SetWindowPos(hwnd, IntPtr.Zero, left, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    internal static (int Left, int Top) ClampFloatOrigin(
+        int left, int top, int widthPx, int heightPx,
+        int workLeft, int workTop, int workRight, int workBottom)
+    {
+        var maxLeft = Math.Max(workLeft, workRight - widthPx);
+        var maxTop = Math.Max(workTop, workBottom - heightPx);
+        return (Math.Clamp(left, workLeft, maxLeft), Math.Clamp(top, workTop, maxTop));
+    }
+
+    internal static (int Left, int Top) ComputeFloatPosition(
+        string? dock, double anchor, double freeX, double freeY, int taskbarEdge,
+        int widthPx, int heightPx,
+        int workLeft, int workTop, int workRight, int workBottom, int gapPx)
+    {
+        if (string.Equals(dock, "custom", StringComparison.Ordinal) && freeX is >= 0 and <= 1 && freeY is >= 0 and <= 1)
+        {
+            var freeUsableW = Math.Max(0, (workRight - workLeft) - widthPx);
+            var freeUsableH = Math.Max(0, (workBottom - workTop) - heightPx);
+            var rawLeft = workLeft + (int)Math.Round(freeUsableW * freeX);
+            var rawTop = workTop + (int)Math.Round(freeUsableH * freeY);
+            return ClampFloatOrigin(rawLeft, rawTop, widthPx, heightPx, workLeft, workTop, workRight, workBottom);
+        }
+
+        var usableW = Math.Max(0, (workRight - workLeft) - 2 * gapPx - widthPx);
+        var usableH = Math.Max(0, (workBottom - workTop) - 2 * gapPx - heightPx);
+        var hasAnchor = anchor is >= 0 and <= 1;
+        int presetLeft, presetTop;
+        switch (dock)
+        {
+            case "left":
+                presetLeft = workLeft + gapPx;
+                presetTop = workTop + gapPx + (int)Math.Round(usableH * (hasAnchor ? anchor : (taskbarEdge == 1 ? 0.0 : 1.0)));
+                break;
+            case "top":
+                presetLeft = workLeft + gapPx + (int)Math.Round(usableW * (hasAnchor ? anchor : 0.5));
+                presetTop = workTop + gapPx;
+                break;
+            case "bottom":
+                presetLeft = workLeft + gapPx + (int)Math.Round(usableW * (hasAnchor ? anchor : 1.0));
+                presetTop = workBottom - heightPx - gapPx;
+                break;
+            default: // "right"
+                presetLeft = workRight - widthPx - gapPx;
+                presetTop = workTop + gapPx + (int)Math.Round(usableH * (hasAnchor ? anchor : (taskbarEdge == 1 ? 0.0 : 1.0)));
+                break;
+        }
+        return ClampFloatOrigin(presetLeft, presetTop, widthPx, heightPx, workLeft, workTop, workRight, workBottom);
+    }
+
+    /// <summary>Clamps a WM_MOVING rectangle in place so the floating window stays inside the cursor monitor's work area while dragging.</summary>
+    public static void ClampMovingRect(IntPtr lParam)
+    {
+        if (lParam == IntPtr.Zero) return;
+        var rect = Marshal.PtrToStructure<RECT>(lParam);
+        var width = Math.Max(1, rect.Right - rect.Left);
+        var height = Math.Max(1, rect.Bottom - rect.Top);
+        var work = DockArea(System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position));
+        var (left, top) = ClampFloatOrigin(rect.Left, rect.Top, width, height,
+            work.Left, work.Top, work.Right, work.Bottom);
+        if (left == rect.Left && top == rect.Top) return;
+        rect.Left = left;
+        rect.Top = top;
+        rect.Right = left + width;
+        rect.Bottom = top + height;
+        Marshal.StructureToPtr(rect, lParam, false);
+    }
+
+    /// <summary>Returns the current screen-pixel top-left of <paramref name="w"/>, or null if unavailable.</summary>
+    public static (int Left, int Top)? GetWindowOrigin(Window w)
+    {
+        var hwnd = new WindowInteropHelper(w).Handle;
+        return hwnd != IntPtr.Zero && GetWindowRect(hwnd, out var rect) ? (rect.Left, rect.Top) : null;
+    }
+
+    /// <summary>
+    /// Clamps the floating window inside its monitor's work area without snapping to any edge,
+    /// returning its usable-space normalized (X, Y) ratios in 0..1 so small capsules and taller
+    /// expanded cards remain anchored to the same screen region.
+    /// </summary>
+    public static (double X, double Y, System.Drawing.Point Center) CaptureFreeFloatPosition(Window w)
+    {
+        var hwnd = new WindowInteropHelper(w).Handle;
+        if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var rect))
+            return (-1, -1, System.Windows.Forms.Cursor.Position);
+        var widthPx = Math.Max(1, rect.Right - rect.Left);
+        var heightPx = Math.Max(1, rect.Bottom - rect.Top);
+        var center = new System.Drawing.Point((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2);
+        var work = DockArea(System.Windows.Forms.Screen.FromPoint(center));
+        var (left, top) = ClampFloatOrigin(rect.Left, rect.Top, widthPx, heightPx,
+            work.Left, work.Top, work.Right, work.Bottom);
+        if (left != rect.Left || top != rect.Top)
+            SetWindowPos(hwnd, IntPtr.Zero, left, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        var (x, y) = ComputeFreeRatioFromOrigin(left, top, widthPx, heightPx, work.Left, work.Top, work.Right, work.Bottom);
+        return (x, y, new System.Drawing.Point(left + widthPx / 2, top + heightPx / 2));
+    }
+
+    internal static (double X, double Y) ComputeFreeRatioFromOrigin(
+        int left, int top, int widthPx, int heightPx,
+        int workLeft, int workTop, int workRight, int workBottom)
+    {
+        var usableW = Math.Max(0, (workRight - workLeft) - widthPx);
+        var usableH = Math.Max(0, (workBottom - workTop) - heightPx);
+        var x = usableW > 0 ? Math.Clamp((left - workLeft) / (double)usableW, 0.0, 1.0) : 0.0;
+        var y = usableH > 0 ? Math.Clamp((top - workTop) / (double)usableH, 0.0, 1.0) : 0.0;
+        return (x, y);
+    }
+
+    const int GWL_EXSTYLE = -20;
+    const int WS_EX_TOOLWINDOW = 0x00000080;
+    const int WS_EX_NOACTIVATE = 0x08000000;
+
+    /// <summary>Keeps a floating window out of Alt+Tab and optionally prevents focus stealing while peeking.</summary>
+    public static void SetFloatingExStyle(Window w, bool noActivate)
+    {
+        var hwnd = new WindowInteropHelper(w).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        var ex = GetWindowLong(hwnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW;
+        ex = noActivate ? (ex | WS_EX_NOACTIVATE) : (ex & ~WS_EX_NOACTIVATE);
+        SetWindowLong(hwnd, GWL_EXSTYLE, ex);
+    }
+
+    const uint SWP_NOSIZE = 0x0001;
     const uint SWP_NOZORDER = 0x0004;
     const uint SWP_NOACTIVATE = 0x0010;
     const uint SWP_NOOWNERZORDER = 0x0200;

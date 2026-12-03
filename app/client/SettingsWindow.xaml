@@ -153,6 +153,29 @@
                   <TextBlock Text="{local:T set.showSpeedHint}" Style="{StaticResource Sub12}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
               </DockPanel>
+              <Border Style="{StaticResource Rule}" Margin="0,12"/>
+              <DockPanel>
+                <CheckBox x:Name="DragFloatBox" DockPanel.Dock="Right" Style="{StaticResource WinToggle}" Margin="12,0,0,0"
+                          Checked="DragFloat_Changed" Unchecked="DragFloat_Changed"/>
+                <StackPanel>
+                  <TextBlock Text="{local:T set.dragFloat}" FontSize="13" FontWeight="Medium"/>
+                  <TextBlock Text="{local:T set.dragFloatHint}" Style="{StaticResource Sub12}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DockPanel>
+              <DockPanel x:Name="DragFloatDockRow" Margin="0,10,0,0">
+                <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}" VerticalAlignment="Center" Margin="12,0,0,0">
+                  <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="DockRight" Style="{StaticResource Segment}" Content="{local:T set.dragFloatDock.right}" GroupName="dragdock" Checked="DockEdited"/>
+                    <RadioButton x:Name="DockLeft" Style="{StaticResource Segment}" Content="{local:T set.dragFloatDock.left}" GroupName="dragdock" Checked="DockEdited"/>
+                    <RadioButton x:Name="DockTop" Style="{StaticResource Segment}" Content="{local:T set.dragFloatDock.top}" GroupName="dragdock" Checked="DockEdited"/>
+                    <RadioButton x:Name="DockBottom" Style="{StaticResource Segment}" Content="{local:T set.dragFloatDock.bottom}" GroupName="dragdock" Checked="DockEdited"/>
+                  </StackPanel>
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Text="{local:T set.dragFloatDock}" FontSize="12" FontWeight="Medium"/>
+                  <TextBlock Text="{local:T set.dragFloatDockHint}" Style="{StaticResource Dim11}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DockPanel>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardPad}">

@@ -21,6 +21,7 @@ public partial class SettingsWindow : Window
     readonly List<string> _trusted;
     List<DefaultTarget> _defaultTargets = [];
     bool _modeEdited;
+    bool _dockEdited;
     string _releasesUrl = Updater.ReleasesPage;
 
     public SettingsWindow(string tab = "general")
@@ -42,6 +43,19 @@ public partial class SettingsWindow : Window
         StartupBox.IsChecked = s.StartWithWindows;
         HotkeyBox.IsChecked = s.Hotkey;
         ShowSpeedBox.IsChecked = s.ShowTransferSpeed;
+        DragFloatBox.IsChecked = s.DragFloatWindow;
+        if (s.DragFloatDock != "custom")
+        {
+            (s.DragFloatDock switch
+            {
+                "left" => DockLeft,
+                "top" => DockTop,
+                "bottom" => DockBottom,
+                _ => DockRight,
+            }).IsChecked = true;
+        }
+        _dockEdited = false;
+        DragFloat_Changed(DragFloatBox, new RoutedEventArgs());
         AppleIdOnBox.IsChecked = s.AppleIdOn;
         AppleIdOn_Changed(AppleIdOnBox, new RoutedEventArgs());
         AppleIdClientInfoBox.Text = s.AppleIdClientInfo;
@@ -125,6 +139,15 @@ public partial class SettingsWindow : Window
     }
 
     void ModeEdited(object sender, RoutedEventArgs e) => _modeEdited = true;
+    void DockEdited(object sender, RoutedEventArgs e) => _dockEdited = true;
+
+    void DragFloat_Changed(object sender, RoutedEventArgs e)
+    {
+        if (DragFloatDockRow is null) return;
+        var on = DragFloatBox.IsChecked == true;
+        DragFloatDockRow.IsEnabled = on;
+        DragFloatDockRow.Opacity = on ? 1.0 : 0.45;
+    }
 
     void Tab_Checked(object sender, RoutedEventArgs e)
     {
@@ -413,6 +436,26 @@ public partial class SettingsWindow : Window
         s.Hotkey = HotkeyBox.IsChecked == true;
         s.HotkeyKeys = _hotkeyKeys;
         s.ShowTransferSpeed = ShowSpeedBox.IsChecked == true;
+        var dragFloatChanged = (DragFloatBox.IsChecked == true) != s.DragFloatWindow;
+        s.DragFloatWindow = DragFloatBox.IsChecked == true;
+        var dragDockChanged = false;
+        if (_dockEdited)
+        {
+            var dragDock = DockLeft.IsChecked == true ? "left"
+                : DockTop.IsChecked == true ? "top"
+                : DockBottom.IsChecked == true ? "bottom"
+                : "right";
+            dragDockChanged = !string.Equals(dragDock, s.DragFloatDock, StringComparison.Ordinal)
+                || s.DragFloatX >= 0 || s.DragFloatY >= 0 || s.DragFloatAnchor >= 0;
+            if (dragDockChanged)
+            {
+                s.DragFloatDock = dragDock;
+                s.DragFloatAnchor = -1;
+                s.DragFloatX = -1;
+                s.DragFloatY = -1;
+            }
+            _dockEdited = false;
+        }
         s.CheckUpdates = CheckUpdatesBox.IsChecked == true;
         s.PreviewUpdates = PreviewUpdatesBox.IsChecked == true;
         s.DeleteInstallerAfterInstall = DeleteInstallerBox.IsChecked == true;
@@ -463,6 +506,8 @@ public partial class SettingsWindow : Window
         A.Window?.FolderChanged();
         var hotkeyTaken = hotkeyChanged && !A.ApplyHotkey();
         A.ReloadDefaultTargets();
+        if (dragFloatChanged) A.ApplyDragFloat();
+        else if (dragDockChanged) A.RepositionDragFloat();
         if (receiveChanged || mediaChanged) A.RestartEngine();
         A.Window?.ShowMark();
         if (accentChanged) A.ApplyTheme();

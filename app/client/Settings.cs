@@ -50,6 +50,18 @@ public sealed class Settings
     public string HotkeyKeys { get; set; } = NekoDrop.Hotkey.Default;
     /// <summary>Show live transfer speed (MB/s or KB/s) next to send and receive progress.</summary>
     public bool ShowTransferSpeed { get; set; } = true;
+    /// <summary>Show a floating drop window at the screen edge while dragging files or web links, for sending to one or more devices.</summary>
+    public bool DragFloatWindow { get; set; } = true;
+    /// <summary>Default dock edge ("right", "left", "top", "bottom") or "custom" when dragged to a free position.</summary>
+    public string DragFloatDock { get; set; } = "right";
+    /// <summary>Saved position ratio (0..1) along a preset dock edge; negative uses that edge's default anchor.</summary>
+    public double DragFloatAnchor { get; set; } = -1;
+    /// <summary>Saved free X position ratio (0..1 of usable horizontal travel) when DragFloatDock == "custom"; negative uses the preset edge.</summary>
+    public double DragFloatX { get; set; } = -1;
+    /// <summary>Saved free Y position ratio (0..1 of usable vertical travel) when DragFloatDock == "custom"; negative uses the preset edge.</summary>
+    public double DragFloatY { get; set; } = -1;
+    /// <summary>Remember whether the drag floating window is pinned on top across sessions.</summary>
+    public bool DragFloatPinned { get; set; }
     /// <summary>Fixed default send targets (serialized DefaultTarget entries); empty disables auto-send.</summary>
     public List<string> DefaultDevices { get; set; } = [];
     /// <summary>Experimental: use the Apple ID identity (AppleId) at all. Off, the engine stays anonymous (Everyone).</summary>
