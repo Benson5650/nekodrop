@@ -23,9 +23,10 @@ public static class Shell
 
     /// <summary>
     /// Per-user registrations, safe to repeat at every start:
-    /// "用 nekodrop 发送" on files and folders (classic menu; Windows 11 shows it
-    /// under "Show more options"), the nekodrop: protocol that notification
-    /// buttons use, Send To, and starting with Windows.
+    /// the nekodrop: protocol that notification buttons use, the localized
+    /// context-menu label, starting with Windows, Send To, and the Explorer
+    /// "用 nekodrop 发送" entry (sparse package primary, classic registry keys
+    /// only as fallback so classic menus never show duplicate entries).
     /// </summary>
     public static void Register(bool startWithWindows)
     {
@@ -34,19 +35,6 @@ public static class Shell
         // the context menu) must not leave notifications without their
         // protocol (#17). The protocol goes first.
         Try(RegisterProtocol);
-        Try(() =>
-        {
-            using var classes = Registry.CurrentUser.CreateSubKey(@"Software\Classes");
-            foreach (var target in new[] { @"*\shell\nekodrop", @"Directory\shell\nekodrop" })
-            {
-                using var key = classes.CreateSubKey(target);
-                key.SetValue("", L.T("verb"));
-                key.SetValue("Icon", $"\"{exe}\",0");
-                key.SetValue("MultiSelectModel", "Player");
-                using var cmd = key.CreateSubKey("command");
-                cmd.SetValue("", $"\"{exe}\" --send \"%1\"");
-            }
-        });
         Try(() =>
         {
             using var app = Registry.CurrentUser.CreateSubKey(@"Software\nekodrop");
@@ -59,7 +47,7 @@ public static class Shell
             var sendTo = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), "nekodrop.lnk");
             if (!File.Exists(sendTo)) CreateShortcut(sendTo, exe, "--send");
         });
-        _ = RegisterMenuPackage();
+        _ = RegisterContextMenuAsync(exe);
     }
 
     /// <summary>Where Register's failures go (the client sets it to engine.log).</summary>
@@ -122,34 +110,240 @@ public static class Shell
     }
 
     const string MenuPackage = "nekodrop.shell";
+    // 0.1: Win11 context menu; 0.2: Share sheet; 0.3: links, text, pictures; 0.4: 0000-prefixed verb ID for classic menu parity.
+    internal const int RequiredMenuPackageMinor = 4;
+    static readonly string[] ClassicMenuTargets = [@"*\shell\nekodrop", @"Directory\shell\nekodrop"];
+    static readonly SemaphoreSlim ContextMenuGate = new(1, 1);
+
+    internal readonly record struct RegisteredMenuPackage(string FullName, ushort Major, ushort Minor, string ExternalPath);
+
+    internal sealed record ContextMenuEnvironment(
+        string ExePath,
+        Func<string, bool> FileExists,
+        Func<IReadOnlyList<RegisteredMenuPackage>> ListPackages,
+        Func<string, string, Task> AddPackageAsync,
+        Func<string, Task> RemovePackageAsync,
+        Action WriteClassicMenu,
+        Action RemoveClassicMenu,
+        Action<string>? Log);
 
     static IEnumerable<Windows.ApplicationModel.Package> MenuPackages() =>
         new Windows.Management.Deployment.PackageManager().FindPackagesForUser(string.Empty)
             .Where(p => p.Id.Name == MenuPackage);
 
-    /// <summary>
-    /// Windows 11 puts "用 nekodrop 发送" on the first level of the context menu
-    /// only for a packaged app: registers, for this user, the sparse package
-    /// that install.ps1 signed (external location = the install folder). Without
-    /// it the classic verb above still works under "Show more options".
-    /// </summary>
-    static async Task RegisterMenuPackage()
+    static string ReadExternalPath(Windows.ApplicationModel.Package package)
+    {
+        try { return package.EffectiveExternalPath ?? ""; }
+        catch (Exception) { return ""; }
+    }
+
+    static IReadOnlyList<RegisteredMenuPackage> ListRegisteredMenuPackages() =>
+        MenuPackages()
+            .Select(p => new RegisteredMenuPackage(p.Id.FullName, p.Id.Version.Major, p.Id.Version.Minor, ReadExternalPath(p)))
+            .ToList();
+
+    static string NormalizeDir(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "";
+        try { return Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
+        catch (Exception) { return path.TrimEnd('\\', '/'); }
+    }
+
+    static bool PathsEqual(string? a, string? b)
+    {
+        var na = NormalizeDir(a);
+        var nb = NormalizeDir(b);
+        return na.Length > 0 && string.Equals(na, nb, StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool HasShellFiles(string? dir, Func<string, bool> fileExists) =>
+        !string.IsNullOrWhiteSpace(dir)
+        && fileExists(Path.Combine(dir, "nekodrop-shell.dll"))
+        && fileExists(Path.Combine(dir, "nekodrop.exe"));
+
+    static bool IsUpToDatePackage(RegisteredMenuPackage p) =>
+        p.Major > 0 || p.Minor >= RequiredMenuPackageMinor;
+
+    static bool IsWorkingPackage(RegisteredMenuPackage p, Func<string, bool> fileExists) =>
+        HasShellFiles(p.ExternalPath, fileExists);
+
+    static void WriteClassicContextMenu(string exe)
     {
         try
         {
-            var dir = Path.GetDirectoryName(Exe)!;
-            var msix = Path.Combine(dir, "shell", "nekodrop-shell.msix");
-            if (!File.Exists(msix) || !File.Exists(Path.Combine(dir, "nekodrop-shell.dll"))) return;
-            // Registered already, unless with an older manifest (0.2: the Share sheet; 0.3: links, text, pictures).
-            if (MenuPackages().Any(p => p.Id.Version.Major > 0 || p.Id.Version.Minor >= 3)) return;
-            var options = new Windows.Management.Deployment.AddPackageOptions
+            using var classes = Registry.CurrentUser.CreateSubKey(@"Software\Classes");
+            foreach (var target in ClassicMenuTargets)
             {
-                ExternalLocationUri = new Uri(dir + Path.DirectorySeparatorChar),
-                ForceAppShutdown = true,
-            };
-            await new Windows.Management.Deployment.PackageManager().AddPackageByUriAsync(new Uri(msix), options);
+                using var key = classes.CreateSubKey(target);
+                key.SetValue("", L.T("verb"));
+                key.SetValue("Icon", $"\"{exe}\",0");
+                key.SetValue("MultiSelectModel", "Player");
+                using var cmd = key.CreateSubKey("command");
+                cmd.SetValue("", $"\"{exe}\" --send \"%1\"");
+            }
         }
-        catch (Exception) { /* unsigned (a development run) or sideloading turned off */ }
+        catch (Exception e) { Log?.Invoke("shell: classic context menu not written: " + e.Message); }
+    }
+
+    static void RemoveClassicContextMenu()
+    {
+        try
+        {
+            var anyExists = false;
+            using (var ro = Registry.CurrentUser.OpenSubKey(@"Software\Classes", writable: false))
+            {
+                if (ro is null) return;
+                foreach (var target in ClassicMenuTargets)
+                {
+                    using var existing = ro.OpenSubKey(target);
+                    if (existing is not null) { anyExists = true; break; }
+                }
+            }
+            if (!anyExists) return;
+            using var classes = Registry.CurrentUser.OpenSubKey(@"Software\Classes", writable: true);
+            if (classes is null) return;
+            foreach (var target in ClassicMenuTargets)
+                classes.DeleteSubKeyTree(target, false);
+        }
+        catch (Exception e) { Log?.Invoke("shell: classic context menu not removed: " + e.Message); }
+    }
+
+    /// <summary>
+    /// Windows 10 (19041+) and Windows 11 classic menus enumerate both packaged
+    /// IExplorerCommand verbs and static HKCU\Software\Classes\*\shell verbs without
+    /// deduplicating them. Keep the sparse package as the single owner whenever it
+    /// is available, removing any stale classic registry verbs, and write the classic
+    /// verbs only when sparse-package registration is unavailable or fails.
+    /// </summary>
+    static async Task RegisterContextMenuAsync(string exe)
+    {
+        await ContextMenuGate.WaitAsync();
+        try
+        {
+            var env = new ContextMenuEnvironment(
+                ExePath: exe,
+                FileExists: File.Exists,
+                ListPackages: ListRegisteredMenuPackages,
+                AddPackageAsync: async (msix, dir) =>
+                {
+                    var options = new Windows.Management.Deployment.AddPackageOptions
+                    {
+                        ExternalLocationUri = new Uri(dir + Path.DirectorySeparatorChar),
+                        ForceAppShutdown = true,
+                        ForceUpdateFromAnyVersion = true,
+                    };
+                    await new Windows.Management.Deployment.PackageManager().AddPackageByUriAsync(new Uri(msix), options);
+                },
+                RemovePackageAsync: async fullName =>
+                {
+                    await new Windows.Management.Deployment.PackageManager().RemovePackageAsync(fullName);
+                },
+                WriteClassicMenu: () => WriteClassicContextMenu(exe),
+                RemoveClassicMenu: RemoveClassicContextMenu,
+                Log: Log);
+            await ReconcileContextMenuAsync(env);
+        }
+        catch (Exception e)
+        {
+            Log?.Invoke("shell: context menu reconciliation failed: " + e.Message);
+        }
+        finally
+        {
+            ContextMenuGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Decides whether the sparse package or the classic registry fallback owns the
+    /// Explorer context menu. Returns true when the sparse package owns the menu.
+    /// </summary>
+    internal static async Task<bool> ReconcileContextMenuAsync(ContextMenuEnvironment env)
+    {
+        var dir = Path.GetDirectoryName(env.ExePath) ?? "";
+        var msix = Path.Combine(dir, "shell", "nekodrop-shell.msix");
+        var hasLocalPackage = !string.IsNullOrEmpty(dir)
+            && env.FileExists(msix)
+            && HasShellFiles(dir, env.FileExists);
+
+        IReadOnlyList<RegisteredMenuPackage> packages;
+        try { packages = env.ListPackages(); }
+        catch (Exception e)
+        {
+            env.Log?.Invoke("shell: could not query sparse menu packages: " + e.Message);
+            packages = [];
+        }
+
+        if (hasLocalPackage)
+        {
+            if (packages.Any(p => IsUpToDatePackage(p) && PathsEqual(p.ExternalPath, dir)))
+            {
+                env.RemoveClassicMenu();
+                return true;
+            }
+
+            Exception? addError = null;
+            try
+            {
+                await env.AddPackageAsync(msix, dir);
+            }
+            catch (Exception firstError)
+            {
+                // A broken stale package (whose external folder no longer has nekodrop-shell.dll)
+                // can block re-registration when the signing certificate changed: drop it and retry once.
+                var brokenPackages = packages.Where(p => !IsWorkingPackage(p, env.FileExists)).ToList();
+                if (brokenPackages.Count > 0)
+                {
+                    foreach (var broken in brokenPackages)
+                    {
+                        try { await env.RemovePackageAsync(broken.FullName); }
+                        catch (Exception re)
+                        {
+                            env.Log?.Invoke($"shell: could not remove stale sparse menu package {broken.FullName}: {re.Message}");
+                        }
+                    }
+                    try { await env.AddPackageAsync(msix, dir); }
+                    catch (Exception retryError) { addError = retryError; }
+                }
+                else
+                {
+                    addError = firstError;
+                }
+            }
+
+            if (addError is null)
+            {
+                env.RemoveClassicMenu();
+                return true;
+            }
+
+            env.Log?.Invoke($"shell: sparse menu package registration failed ({addError.Message})");
+
+            IReadOnlyList<RegisteredMenuPackage> after;
+            try { after = env.ListPackages(); }
+            catch (Exception) { after = packages; }
+
+            if (after.Any(p => IsWorkingPackage(p, env.FileExists)))
+            {
+                env.Log?.Invoke("shell: keeping existing working sparse menu package; skipping classic registry fallback");
+                env.RemoveClassicMenu();
+                return true;
+            }
+
+            env.Log?.Invoke("shell: falling back to classic registry context menu");
+            env.WriteClassicMenu();
+            return false;
+        }
+
+        // Local directory has no sparse package (e.g. unpackaged development run):
+        // reuse an already-installed working sparse package if present so we don't add a duplicate entry.
+        if (packages.Any(p => IsWorkingPackage(p, env.FileExists)))
+        {
+            env.RemoveClassicMenu();
+            return true;
+        }
+
+        env.WriteClassicMenu();
+        return false;
     }
 
     public static void Unregister()
