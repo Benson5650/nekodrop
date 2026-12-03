@@ -6,6 +6,10 @@
 
 ---
 
+## Unreleased
+
+- **界面翻译接入 Crowdin**（[#259](https://github.com/zheznanohana/nekodrop/issues/259)，感谢 @Benson5650 的建议）：繁体中文、日语、韩语、法语、西班牙语可以在 [crowdin.com/project/nekodrop](https://crowdin.com/project/nekodrop) 上直接校对和改译。新文案仍由 AI 先补齐，上传后标为待审核，社群审核通过的译法优先；每天同步一次回仓库。/ **UI translations are on Crowdin** (#259, thanks @Benson5650 for the idea): Traditional Chinese, Japanese, Korean, French and Spanish can be reviewed and improved at [crowdin.com/project/nekodrop](https://crowdin.com/project/nekodrop). New strings are still filled in by AI and uploaded unapproved, approved community wording wins, and changes come back to the repository daily.
+
 ## v2.6.7 (Preview / 预览版)
 
 - **点托盘图标再次打开主面板时不再崩溃**（[#272](https://github.com/zheznanohana/nekodrop/issues/272)，感谢 @cmhaoso 报告、@GGBond-cer 修复 [#273](https://github.com/zheznanohana/nekodrop/pull/273)）：关闭面板到托盘后再点图标，偶尔会弹出 .NET 异常「VisualTarget 的根 Visual 不能具有父级」，托盘图标也跟着没了。现在面板窗口失效时会自动重建，托盘点击里的异常只记日志、不再让程序崩溃。新增离线自测，原问题未能在本地完全复现，未在报告者机器上验证。/ **Opening the panel again from the tray no longer crashes** (#272, thanks @cmhaoso for the report and @GGBond-cer for the fix in #273): after closing the panel to the tray, a click could throw "the root Visual of a VisualTarget cannot have a parent" and take the tray app down. A panel window that lost its HwndSource is now rebuilt, and a failing tray click is logged instead of crashing. New offline self-test; the exact crash was not reproduced locally.

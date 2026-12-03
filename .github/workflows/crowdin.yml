@@ -1,5 +1,5 @@
 # Uploads the English UI strings to Crowdin when they change on main, and once
-# a day opens (or updates) a pull request with the translators' work.
+# a day pushes the translators' work to the l10n/crowdin branch.
 # Needs the repository secrets CROWDIN_PROJECT_ID and CROWDIN_PERSONAL_TOKEN;
 # without them every run stops at the first step and changes nothing.
 name: crowdin
@@ -47,11 +47,9 @@ jobs:
           auto_approve_imported: false
           download_translations: ${{ github.event_name != 'push' }}
           localization_branch_name: l10n/crowdin
-          create_pull_request: true
-          pull_request_title: 'Translations from Crowdin'
-          pull_request_body: 'Translations updated on Crowdin. The localization self-test in CI checks keys and placeholders.'
-          pull_request_base_branch_name: main
-          pull_request_labels: 'area: UI'
+          # Only the branch: this repository does not let Actions open pull
+          # requests; the maintenance task opens one from l10n/crowdin.
+          create_pull_request: false
           commit_message: 'Translations from Crowdin'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
