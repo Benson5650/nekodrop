@@ -26,7 +26,7 @@ nekodrop 通过模块化底层驱动后端（`CardCatalog` + `radio_backend.h`�
 | Intel Wi-Fi 6E AX211（CNVi，第 12 代及以后） | `8086:` `7AF0` `7A70` `51F0` `51F1` `54F0` `7F70` | `so-a0-gf-a0-68` + PNVM（`iwx`，同时连 Wi-Fi / 按需） | ✅ 用户反馈双向 AirDrop 可用（[#9](../../../issues/9)、[#29](../../../issues/29)）；0.1.31 起 iPhone 能看到电脑（[#24](../../../issues/24)） |
 | Intel Wi-Fi 6E AX411 / Killer AX1690（CNVi） | 与 AX211 相同 | `so-a0-gf4-a0-68` + PNVM（`iwx`，同时连 Wi-Fi / 按需） | ✅ 用户实测可用（[#37](../../../issues/37)） |
 | So 平台上的 Intel Wi-Fi 6 AX203 / 9560 | 与 AX211 相同 | `so-a0-hr/jf-b0-68`（`iwx`，同时连 Wi-Fi / 按需） | ⚠️ 未测试 |
-| Intel Wi-Fi 6 AX201（SoF/HR2） | `8086:7AF0`，`SUBSYS_00748086` | `so-a0-hr-b0-68`（`iwx`） | 🧪 社区实测双向可用（少见变体，与常见 AX201 不同）；需手动开启 [149 信道 20 MHz](AX201-SOF.md#channel-149-20-mhz) |
+| Intel Wi-Fi 6 AX201（SoF/HR2） | `8086:7AF0`，`SUBSYS_00748086` | `so-a0-hr-b0-68`（`iwx`） | 🧪 社区实测双向可用（少见变体，与常见 AX201 不同）；149 信道自动使用 [20 MHz](AX201-SOF.md#channel-149-20-mhz) |
 | **Realtek RTL8852CE** | `10EC:C852` | 内嵌固件（`devourer`，仅按需接管） | ✅ 已内置；用户实测双向可用，峰值约 **24.5 MB/s**（[#61](../../../issues/61)） |
 | **Realtek RTL8852BE** | `10EC:B852` `B85B` | 内嵌固件（`devourer`，仅按需接管） | 🧪 实验性，已内置；`10EC:B852` 真机拉起与信道 149 RXQ/RPQ DMA 收发闭环已验证，待苹果设备实测隔空投送 |
 | **Realtek RTL8922AE** | `10EC:8922` | linux-firmware（`rtw89radio`，仅按需接管） | 🧪 实验性，已与 iPhone 真机双向验证。见 [硬件与测速记录](RTL8922AE.md)。 |

@@ -1,10 +1,14 @@
 # Changelog / 更新日志
 
 > Release channels / 发布通道：
-> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v2.6.5`**（首个稳定基线为 `v0.1.22`）。
+> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v2.6.6`**（首个稳定基线为 `v0.1.22`）。
 > - **Hourly（每时预览版 / Pre-release）**：持续迭代的预览版（客户端默认也会收到；取消勾选「包括预览版」就只收稳定版）；GitHub Releases 仅滚动保留最新 4 个每时版 + 稳定版（最多 5 个 Release），历史 Git Tag 全部保留。
 
 ---
+
+## v2.6.6 (Stable / 稳定版)
+
+- **Intel AX201 SoF/HR2（`8086:7AF0`，子系统 `00748086`）自动使用 149 信道 20 MHz**（[#230](https://github.com/zheznanohana/nekodrop/pull/230) 的后续，感谢 @ZyphrZero）：以前要手动改 `service.json` 才能打开，不开时这款网卡在默认的 149 / 80 MHz 下发送会停住。现在识别到这款网卡就自动启用，只影响它在 149 信道时的带宽；想对照 80 MHz 可以在 `service.json` 里设 `"Ax201SofChannel149Test20MHz": false`（见 [AX201-SOF.md](docs/AX201-SOF.md#channel-149-20-mhz)）。其他网卡不受影响。只经过自测，这次改动本身未在真机上验证。/ **Intel AX201 SoF/HR2 (`8086:7AF0`, subsystem `00748086`) uses 20 MHz on channel 149 automatically** (follow-up to #230, thanks @ZyphrZero): this used to need a manual `service.json` edit, and without it sending stalled at the default 149 / 80 MHz. It is now on as soon as this card is recognized and only changes its bandwidth on channel 149; set `"Ax201SofChannel149Test20MHz": false` to compare with 80 MHz. No other card is affected. Self-tests only; this change itself is not verified on hardware.
 
 ## v2.6.5 (Stable / 稳定版)
 

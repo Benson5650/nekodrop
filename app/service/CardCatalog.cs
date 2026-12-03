@@ -431,10 +431,12 @@ public static class CardCatalog
                   "7AF0 with the same subsystem device but another subsystem vendor must keep its generic capabilities");
             var defaults = new ServiceConfig();
             var defaultLaunch = BuildRadioLaunch(sofHr, 149, false, "CN", null, true, false, highThroughput: defaults.HighThroughput,
-                                                 ax201SofChannel149Test20MHz: defaults.Ax201SofChannel149Test20MHz);
-            Check(!defaults.Ax201SofChannel149Test20MHz && defaultLaunch.AwdlHe80Override is null &&
-                  SameLaunch(defaultLaunch, "nekodrop-radio.exe", "149", "--width", "80", "--country", "CN", "--tx-window", "64", "--aggregate"),
-                  "SoF/HR2 clean configuration must keep 80 MHz on channel 149");
+                                                 ax201SofChannel149Test20MHz: defaults.Ax201SofChannel149Test20MHz ?? true);
+            Check(defaults.Ax201SofChannel149Test20MHz is null && defaultLaunch.AwdlHe80Override is false &&
+                  SameLaunch(defaultLaunch, "nekodrop-radio.exe", "149", "--width", "20", "--country", "CN", "--tx-window", "64", "--aggregate"),
+                  "SoF/HR2 clean configuration must use 20 MHz on channel 149");
+            var optOut = System.Text.Json.JsonSerializer.Deserialize<ServiceConfig>("{\"Ax201SofChannel149Test20MHz\":false}")!;
+            Check(optOut.Ax201SofChannel149Test20MHz is false, "SoF/HR2 20 MHz opt-out not read from service.json");
             var normal = Plan(sofHr, 149, false, false);
             Check(normal.AwdlHe80Override is null && normal.Args.SequenceEqual(Plan(generic, 149, false, false).Args) &&
                   SameLaunch(normal, "nekodrop-radio.exe", "149", "--width", "80", "--country", "CN", "--tx-window", "64", "--aggregate", "--he80"),

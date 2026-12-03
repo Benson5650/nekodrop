@@ -28,7 +28,7 @@ nekodrop 在用户态直接驱动无线网卡芯片，使 Windows 原生运行�
 | Intel Wireless-AC 9560 / 9462 / 9461（Qu/QuZ CNVi） | 同 AX201 | `Qu/QuZ-jf-b0-68` | 同时连 Wi-Fi / 按需 | ⚠️ 已内置，待实测 |
 | Intel Wi-Fi 6E AX411 / Killer AX1690（CNVi） | 同 AX211 | `so-a0-gf4-a0-68` + PNVM | 同时连 Wi-Fi / 按需 | ⚠️ 已内置，待实测（[#7](../../../issues/7)） |
 | Intel Wi-Fi 6 AX203 / 9560（So CNVi） | 同 AX211 | `so-a0-hr/jf-b0-68` | 同时连 Wi-Fi / 按需 | ⚠️ 已内置，待实测 |
-| Intel Wi-Fi 6 AX201（SoF/HR2） | `7AF0`，`SUBSYS_00748086` | `so-a0-hr-b0-68` | 同时连 Wi-Fi / 按需 | 🧪 社区实测双向可用（少见变体，与常见 AX201 不同）；需手动开启 149 信道 20 MHz，详见 [AX201-SOF.md](AX201-SOF.md) |
+| Intel Wi-Fi 6 AX201（SoF/HR2） | `7AF0`，`SUBSYS_00748086` | `so-a0-hr-b0-68` | 同时连 Wi-Fi / 按需 | 🧪 社区实测双向可用（少见变体，与常见 AX201 不同）；149 信道自动使用 20 MHz，详见 [AX201-SOF.md](AX201-SOF.md) |
 | **Intel Wi-Fi 6E AX211**（Ma，Meteor Lake CNVi） | `7E40` | linux-firmware `ma-b0-gf-a0-89` + PNVM，MLD | 同时连 Wi-Fi / 按需 | 🧪 **已内置，实验性；在一台真机上与 iPhone 双向 AirDrop 可用**。iPhone 连着非 149 信道的家庭 Wi-Fi 时电脑 → iPhone 约 0.3 MB/s（它在 149 只留 2/16 的 AWDL 时隙），断开 iPhone 的 Wi-Fi 约 4.3 MB/s |
 | Intel `Ma`（其他）/ `SnJ` | `2729` `2726` | — | — | 🚧 规划中 |
 | **Intel Wi-Fi 7 BE200**（`bz`/`gl` 族） | `272B` | API 100，MLD | 同时连 Wi-Fi / 按需 | 🧪 **已内置，实验性，还没在真机上跑过**（[BE200.md](BE200.md)）；Panther Lake CNVi（`E440`）需要 CNVi 硬件 |

@@ -1154,7 +1154,7 @@ public sealed class Supervisor : IDisposable
                 _rxAwdl = 0;
                 launch = CardCatalog.BuildRadioLaunch(_profile, channel, kernel, _cfg.Country, staConf, true, _cfg.FastUnlock,
                     _cfg.CoexPlan, btCoexBalanced: true, highThroughput: _cfg.HighThroughput,
-                    ax201SofChannel149Test20MHz: _cfg.Ax201SofChannel149Test20MHz);
+                    ax201SofChannel149Test20MHz: _cfg.Ax201SofChannel149Test20MHz ?? true);
                 _runningStation = stationNet;
                 if (stationTapId.HasValue && _cfg.StationTapId != stationTapId)
                 {

@@ -28,7 +28,7 @@ nekodrop drives the Wi-Fi chip directly from user mode so Windows can speak Appl
 | Intel Wireless-AC 9560 / 9462 / 9461 (Qu/QuZ CNVi) | same as AX201 | `Qu/QuZ-jf-b0-68` | Concurrent & On-Demand | ⚠️ Built-in, untested |
 | Intel Wi-Fi 6E AX411 / Killer AX1690 (CNVi) | same as AX211 | `so-a0-gf4-a0-68` + PNVM | Concurrent & On-Demand | ⚠️ Built-in, untested ([#7](../../../issues/7)) |
 | Intel Wi-Fi 6 AX203 / 9560 (So CNVi) | same as AX211 | `so-a0-hr/jf-b0-68` | Concurrent & On-Demand | ⚠️ Built-in, untested |
-| Intel Wi-Fi 6 AX201 (SoF/HR2) | `7AF0`, `SUBSYS_00748086` | `so-a0-hr-b0-68` | Concurrent & On-Demand | 🧪 Community-tested both ways (rare variant, not the common AX201); needs 20 MHz on channel 149 turned on by hand, see [AX201-SOF.md](AX201-SOF.md) |
+| Intel Wi-Fi 6 AX201 (SoF/HR2) | `7AF0`, `SUBSYS_00748086` | `so-a0-hr-b0-68` | Concurrent & On-Demand | 🧪 Community-tested both ways (rare variant, not the common AX201); uses 20 MHz on channel 149 automatically, see [AX201-SOF.md](AX201-SOF.md) |
 | **Intel Wi-Fi 6 AX203** (Bz, Arrow Lake CNVi) | `7740` | linux-firmware `bz-b0-hr-b0-100` + PNVM, MLD | Concurrent & On-Demand | ✅ **Tested on hardware**: two-way AirDrop with a Mac |
 | **Intel Wi-Fi 6E AX211** (Ma, Meteor Lake CNVi) | `7E40` | linux-firmware `ma-b0-gf-a0-89` + PNVM, MLD | Concurrent & On-Demand | 🧪 **Built-in, experimental; AirDrop works both ways with an iPhone on one tested PC.** PC → iPhone is about 0.3 MB/s while the iPhone is on a home Wi-Fi channel other than 149 (it keeps 2 of 16 AWDL slots there), about 4.3 MB/s with the iPhone's Wi-Fi off |
 | Intel `Ma` (other) / `SnJ` | `2729` `2726` | — | — | 🚧 Planned |

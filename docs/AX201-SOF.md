@@ -6,7 +6,7 @@
 
 **固件来源：** 沿用 [ForbiddenItlwm 的锁定版本](https://github.com/retropineaple/ForbiddenItlwm/blob/96ff71e0211789239f6fbf6b64ac8e7fd22b41aa/itlwm/firmware/iwlwifi-so-a0-hr-b0-68.ucode)，提交 `96ff71e0211789239f6fbf6b64ac8e7fd22b41aa`。`iwlwifi-so-a0-hr-b0-68.ucode` 的 SHA-256 为 `1550c08c54ae779ae3d3a6d5e99a4239af2ef99c8404463a0869cd242a806ba0`，与本机安装版和构建目录一致。该 HR 固件不需要单独加载 PNVM；通用诊断报告中的 PNVM `?` 不是启动失败，也不能算作该项实测通过。
 
-**已验证的范围：** [手动启用信道 149 的 20 MHz](#channel-149-20-mhz) 后，无 Wi-Fi 站点、有线联网时，与 iPhone 双向各传成一次大文件。[联网模式对照](#mode-tests)中，路由器在信道 13 时，电脑两次在 Wi-Fi 公网连通的同时向 iPhone 发完大文件；另有一次较早的上传停滞，原因未定。按需模式下电脑能发送并在空闲后归还网卡，桌面客户端的传完快速归还可复现失败。
+**已验证的范围：** [信道 149 使用 20 MHz](#channel-149-20-mhz) 时，无 Wi-Fi 站点、有线联网时，与 iPhone 双向各传成一次大文件。[联网模式对照](#mode-tests)中，路由器在信道 13 时，电脑两次在 Wi-Fi 公网连通的同时向 iPhone 发完大文件；另有一次较早的上传停滞，原因未定。按需模式下电脑能发送并在空闲后归还网卡，桌面客户端的传完快速归还可复现失败。
 
 ## 适配前的实机基线（Windows）
 
@@ -87,8 +87,10 @@
 
 ### Channel 149: 20 MHz
 
-此开关默认关闭，**不改变信道**，仅在该变体的用户态 radio 已选中信道 149 时把带宽降至 20 MHz，并让 radio 与 AWDL 都不启用 HE80。停止服务，在 `%ProgramData%\nekodrop\service.json` 设置 `"Ax201SofChannel149Test20MHz": true`，再启动服务；删除该项并重启即可恢复默认带宽。
+从 v2.6.6 起，识别到这个变体后**自动启用**，不用改任何设置。它**不改变信道**，仅在该变体的用户态 radio 已选中信道 149 时把带宽降至 20 MHz，并让 radio 与 AWDL 都不启用 HE80。如需恢复 80 MHz 做对照：停止服务，在 `%ProgramData%
+ekodrop\service.json` 设置 `"Ax201SofChannel149Test20MHz": false`，再启动服务；删除该项并重启即恢复自动启用。
 
-On this variant only, stop the service, set `"Ax201SofChannel149Test20MHz": true` in `%ProgramData%\nekodrop\service.json`, and restart the service. This selects 20 MHz **only when the radio is already on channel 149**. Remove the setting and restart to restore the default.
+Since v2.6.6 this is **on automatically** when this variant is recognized; nothing needs to be set. It selects 20 MHz **only when the radio is already on channel 149**. To compare with 80 MHz, stop the service, set `"Ax201SofChannel149Test20MHz": false` in `%ProgramData%
+ekodrop\service.json`, and restart the service; remove the setting and restart to go back to automatic.
 
 做带宽对照时，先关闭高吞吐模式，并保持国家码、信道和联网模式不变。在日志中核对 `listening on channel 149 at 20 MHz` 或默认的 `80 MHz`；每轮至少观察 30 秒，只比较同一轮内 `rx:`、`tx:` 和 `peers` 的变化。不要给普通账户授予锁页权限。
