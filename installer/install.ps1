@@ -782,7 +782,14 @@ Step 'sign the register-proxy driver with a certificate made and trusted on this
   }
 }
 Step 'add it to the driver store (binds nothing)' {
-  pnputil /add-driver (Join-Path $driver 'winawdl_regproxy.inf') | Out-Null
+  $pnputil = if (-not [Environment]::Is64BitProcess -and (Test-Path "$env:WINDIR\sysnative\pnputil.exe")) {
+    "$env:WINDIR\sysnative\pnputil.exe"
+  } elseif (Test-Path "$env:WINDIR\System32\pnputil.exe") {
+    "$env:WINDIR\System32\pnputil.exe"
+  } else {
+    'pnputil.exe'
+  }
+  & $pnputil /add-driver (Join-Path $driver 'winawdl_regproxy.inf') | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "pnputil could not add the driver ($LASTEXITCODE)" }
 }
 
