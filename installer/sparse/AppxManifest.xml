@@ -15,7 +15,7 @@
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap uap10 desktop4 desktop5 com rescap">
   <Identity Name="nekodrop.shell" ProcessorArchitecture="neutral"
-            Publisher="CN=nekodrop driver (signed on this PC)" Version="0.3.0.0" />
+            Publisher="CN=nekodrop driver (signed on this PC)" Version="0.4.0.0" />
   <Properties>
     <DisplayName>nekodrop</DisplayName>
     <PublisherDisplayName>nekodrop project</PublisherDisplayName>
@@ -40,10 +40,10 @@
         <desktop4:Extension Category="windows.fileExplorerContextMenus">
           <desktop4:FileExplorerContextMenus>
             <desktop5:ItemType Type="*">
-              <desktop5:Verb Id="nekodropSend" Clsid="79AAAA41-782F-4AF2-B937-4A587C77FABE" />
+              <desktop5:Verb Id="0000nekodropSend" Clsid="79AAAA41-782F-4AF2-B937-4A587C77FABE" />
             </desktop5:ItemType>
             <desktop5:ItemType Type="Directory">
-              <desktop5:Verb Id="nekodropSend" Clsid="79AAAA41-782F-4AF2-B937-4A587C77FABE" />
+              <desktop5:Verb Id="0000nekodropSend" Clsid="79AAAA41-782F-4AF2-B937-4A587C77FABE" />
             </desktop5:ItemType>
           </desktop4:FileExplorerContextMenus>
         </desktop4:Extension>

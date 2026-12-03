@@ -36,7 +36,7 @@
 - **发送窗口**：Mica 背景、系统强调色、跟随浅色/深色主题、圆角。上半部分是附近设备，下半部分是待发送文件（可拖入）。点设备开始发送，进度显示在设备卡片上。
 - **接收**：系统通知（Toast），标题“iPhone 想发送 2 张照片”，按钮“接受 / 拒绝”。点按钮用 `nekodrop:` 协议激活客户端（未打包应用的标准做法，不需要 COM 激活器）。完成后再发一条“已保存到 下载\nekodrop”，点击打开文件夹。
 - **资源管理器**：
-  - 右键菜单“用 nekodrop 发送”（`HKCU\Software\Classes\*\shell\nekodrop`，支持多选）。Windows 11 中位于“显示更多选项”里；顶层菜单需要打包应用 + `IExplorerCommand`，列为后续工作。
+  - 右键菜单“用 nekodrop 发送”：优先通过 MSIX 稀疏包 `nekodrop.shell`（`IExplorerCommand`，支持多选）统一提供 Windows 11 一级菜单与 Windows 10/11 经典菜单入口；仅当稀疏包不可用或注册失败时，才回退写入传统注册表键（`HKCU\Software\Classes\*\shell\nekodrop` 与 `Directory\shell\nekodrop`），避免在经典菜单中重复出现两项。
   - “发送到 → nekodrop”快捷方式，两个入口都打开发送窗口并带上文件。
 - **设置**：设备名称、保存位置、联网模式、开机启动、总是接受的设备列表。
 
