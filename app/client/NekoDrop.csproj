@@ -21,6 +21,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Locales/*.json" WithCulture="false" LogicalName="NekoDrop.Locales.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/cat-mark.svg" WithCulture="false" LogicalName="NekoDrop.Assets.cat-mark.svg" />
     <PackageReference Include="CoreJ2K" Version="2.4.2.112" />
     <PackageReference Include="CoreJ2K.Windows" Version="2.4.2.112" />
     <Using Remove="System.Windows.Forms" />
