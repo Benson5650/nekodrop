@@ -22,7 +22,7 @@
 - [@Zhanyuanium](https://github.com/Zhanyuanium)：Intel Wi-Fi 7 BE201（`8086:A840`）实验性按需与同时联网支持（[#182](../../../pull/182)、[#241](../../../pull/241)）、单次固件启动仅建一次 AWDL 监听端解决重连崩溃（[#243](../../../pull/243)），以及客户端按地址匹配传输请求（[#235](../../../pull/235)）。
 - [@fysdm](https://github.com/fysdm)：安装包体积与运行时内存优化——客户端与服务共享 .NET 8 运行时、裁剪嵌入式 Python 冗余模块、共用加密依赖、空闲自动释放主窗口等（[#187](../../../pull/187)、[#188](../../../pull/188)、[#189](../../../pull/189)、[#190](../../../pull/190)、[#191](../../../pull/191)）。
 - [@xiaohei2333](https://github.com/xiaohei2333)：提交了 RTL8922AE（Wi-Fi 7）的网卡列表适配（[#204](../../../pull/204)），同样的支持后来随 [#233](../../../pull/233) 合入。
-- [@ZyphrZero](https://github.com/ZyphrZero)：Intel AX201 少见 SoF/HR2 变体（`8086:7AF0` + `SUBSYS_00748086`）定向适配与详尽实机测试记录（[#230](../../../pull/230)，[docs/AX201-SOF.md](AX201-SOF.md)）。
+- [@ZyphrZero](https://github.com/ZyphrZero)：Intel AX201 少见 SoF/HR2 变体（`8086:7AF0` + `SUBSYS_00748086`）定向适配与详尽实机测试记录（[#230](../../../pull/230)，[docs/AX201-SOF.md](AX201-SOF.md)）；拖拽发送悬浮窗与默认发送设备（[#260](../../../pull/260)）、漫画主题统一样式（[#261](../../../pull/261)）、安装器 WOW64 修复（[#262](../../../pull/262)）、资源管理器右键菜单去重（[#264](../../../pull/264)）。
 - [@dddd-zdf](https://github.com/dddd-zdf)：Realtek RTL8922AE（`10EC:8922`，Wi-Fi 7）用户态无线电驱动（`rtw89radio`，[#233](../../../pull/233)）与 Block Ack 双向提速至 22–33 MB/s（[#256](../../../pull/256)），以及托盘退出时自动归还 Windows Wi-Fi（[#237](../../../pull/237)）。
 - [@xiaoyueRX](https://github.com/xiaoyueRX)：Realtek RTL8852BE（`10EC:B852` / `B85B`）实验性按需支持与真机固件/DMA 验证（[#242](../../../pull/242)）。
 - [@GUOLTAI](https://github.com/GUOLTAI)：Apple ID 登录 -22410 的完整排查，找出旧版 iTunes 残留的陈旧 ADI 才是根因（[#244](../../../issues/244)），并第一时间提醒大家不要执行恶意评论里的命令。
