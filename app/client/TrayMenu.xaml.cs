@@ -24,6 +24,7 @@ public partial class TrayMenu : Window
     public TrayMenu()
     {
         InitializeComponent();
+        RefreshThemeVisuals();
         AllowItem.Tag = A.Model.Allow ? "" : "";
         AutoAcceptItem.Tag = A.Settings.AutoAcceptMode != "off" ? "" : "";
         Deactivated += (_, _) => Shut();
@@ -80,14 +81,24 @@ public partial class TrayMenu : Window
     [DllImport("user32.dll")]
     static extern bool IsWindowVisible(IntPtr hwnd);
 
+    /// <summary>Refreshes Manga shadow, brand mark and highlight styling.</summary>
+    public void RefreshThemeVisuals()
+    {
+        var manga = Theme.Manga;
+        ModeShadow.Opacity = manga ? 0 : 0.2;
+        MenuShadow.Opacity = manga ? 0 : 0.2;
+        OpenAirMark.Visibility = manga ? Visibility.Collapsed : Visibility.Visible;
+        OpenItem.SetResourceReference(BackgroundProperty, manga ? "AccentSubtle" : "Card");
+    }
+
     /// <summary>Opens the network mode panel (also for --snapshot).</summary>
-    internal void OpenModes() { if (ModePanel.Visibility != Visibility.Visible) Mode_Click(this, new RoutedEventArgs()); }
+    internal void OpenModes() { if (ModeHost.Visibility != Visibility.Visible) Mode_Click(this, new RoutedEventArgs()); }
 
     void Mode_Click(object sender, RoutedEventArgs e)
     {
-        var open = ModePanel.Visibility != Visibility.Visible;
+        var open = ModeHost.Visibility != Visibility.Visible;
         var right = Left + ActualWidth;
-        ModePanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        ModeHost.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         ModeItem.SetResourceReference(BackgroundProperty, open ? "AccentSubtle" : "Transparent");
         if (open) BuildModes();
         // The panel opens to the left: keep the menu where it was.

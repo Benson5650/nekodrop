@@ -172,6 +172,9 @@ public partial class RadarView : UserControl
         if (e.PropertyName is nameof(Request.Receiving) or nameof(Request.Progress)) Dispatcher.BeginInvoke(HubReceiving);
     }
 
+    /// <summary>Refreshes theme-dependent hub visuals (cat mark vs monitor icon) after live theme switch.</summary>
+    public void RefreshThemeVisuals() => HubLook(_doneTimer is { IsEnabled: true });
+
     /// <summary>This PC as usual (accent, laptop or desktop), or done receiving (green, a check mark).</summary>
     void HubLook(bool done)
     {

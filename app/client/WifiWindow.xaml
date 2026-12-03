@@ -24,7 +24,7 @@
     </Grid.RowDefinitions>
 
     <!-- Title bar -->
-    <Border Grid.Row="0" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="16,0,8,0">
+    <Border Grid.Row="0" BorderBrush="{DynamicResource Frame}" BorderThickness="0,0,0,1" Padding="16,0,8,0">
       <DockPanel>
         <Button DockPanel.Dock="Right" Style="{StaticResource TitleButton}" Click="Close_Click" VerticalAlignment="Center"
                 AutomationProperties.Name="Close">
@@ -36,11 +36,13 @@
         </StackPanel>
       </DockPanel>
     </Border>
+    <Border Grid.Row="0" Height="3" VerticalAlignment="Bottom" Background="{DynamicResource Stripe}" IsHitTestVisible="False"
+            Visibility="{DynamicResource SkinOnly}"/>
 
     <!-- Not in concurrent mode: Windows runs Wi-Fi -->
     <StackPanel x:Name="NotConcurrent" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="32" Visibility="Collapsed">
       <Border Width="48" Height="48" CornerRadius="24" Background="{DynamicResource Card}" BorderBrush="{DynamicResource BorderStrong}"
-              BorderThickness="1" HorizontalAlignment="Center" Margin="0,0,0,12">
+              BorderThickness="{DynamicResource SkinLine}" HorizontalAlignment="Center" Margin="0,0,0,12">
         <TextBlock Style="{StaticResource Icon}" Text="&#xE701;" FontSize="22" Foreground="{DynamicResource Text2}" HorizontalAlignment="Center"/>
       </Border>
       <TextBlock Text="{local:T wifi.notConcurrent}" FontSize="15" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"/>
@@ -52,7 +54,11 @@
     <ScrollViewer x:Name="Concurrent" Grid.Row="1" VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="16">
         <!-- Current connection -->
-        <TextBlock Text="{local:T wifi.current}" Style="{StaticResource Caption}"/>
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
+          <Border Width="5" Height="13" CornerRadius="1.5" Margin="0,0,6,0" Background="{DynamicResource Accent}"
+                  BorderBrush="{DynamicResource Frame}" BorderThickness="1" VerticalAlignment="Center" Visibility="{DynamicResource SkinOnly}"/>
+          <TextBlock Text="{local:T wifi.current}" Style="{StaticResource Caption}" Margin="0" VerticalAlignment="Center"/>
+        </StackPanel>
         <Border x:Name="CurrentCard" Style="{StaticResource WinCard}" Padding="0" Margin="0,0,0,16">
           <Grid>
             <StackPanel Margin="14,12">
@@ -100,7 +106,11 @@
                 </StackPanel>
               </Button>
             </StackPanel>
-            <TextBlock Text="{local:T wifi.nearby}" Style="{StaticResource Caption}" Margin="0" VerticalAlignment="Center"/>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Border Width="5" Height="13" CornerRadius="1.5" Margin="0,0,6,0" Background="{DynamicResource Accent}"
+                      BorderBrush="{DynamicResource Frame}" BorderThickness="1" VerticalAlignment="Center" Visibility="{DynamicResource SkinOnly}"/>
+              <TextBlock Text="{local:T wifi.nearby}" Style="{StaticResource Caption}" Margin="0" VerticalAlignment="Center"/>
+            </StackPanel>
             <TextBlock x:Name="ScanText" FontSize="11" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" Margin="8,0,0,0"/>
           </DockPanel>
           <TextBlock x:Name="ErrorText" FontSize="12" Foreground="{DynamicResource Error}" TextWrapping="Wrap" Margin="0,0,0,6" Visibility="Collapsed"/>
@@ -127,7 +137,11 @@
           </Border>
 
           <!-- Saved networks -->
-          <TextBlock x:Name="SavedTitle" Style="{StaticResource Caption}"/>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
+            <Border Width="5" Height="13" CornerRadius="1.5" Margin="0,0,6,0" Background="{DynamicResource Accent}"
+                    BorderBrush="{DynamicResource Frame}" BorderThickness="1" VerticalAlignment="Center" Visibility="{DynamicResource SkinOnly}"/>
+            <TextBlock x:Name="SavedTitle" Style="{StaticResource Caption}" Margin="0" VerticalAlignment="Center"/>
+          </StackPanel>
           <Border Style="{StaticResource WinCard}">
             <StackPanel x:Name="SavedList"/>
           </Border>

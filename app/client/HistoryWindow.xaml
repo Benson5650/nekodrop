@@ -14,7 +14,7 @@
     </Grid.RowDefinitions>
 
     <!-- Title bar -->
-    <Border Grid.Row="0" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="16,0,8,0">
+    <Border Grid.Row="0" BorderBrush="{DynamicResource Frame}" BorderThickness="0,0,0,1" Padding="16,0,8,0">
       <DockPanel>
         <Button DockPanel.Dock="Right" Style="{StaticResource TitleButton}" Click="Close_Click" VerticalAlignment="Center"
                 AutomationProperties.Name="Close">
@@ -26,9 +26,11 @@
         </StackPanel>
       </DockPanel>
     </Border>
+    <Border Grid.Row="0" Height="3" VerticalAlignment="Bottom" Background="{DynamicResource Stripe}" IsHitTestVisible="False"
+            Visibility="{DynamicResource SkinOnly}"/>
 
     <!-- Filter & Search -->
-    <Border Grid.Row="1" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="16,10">
+    <Border Grid.Row="1" BorderBrush="{DynamicResource Frame}" BorderThickness="0,0,0,1" Padding="16,10">
       <DockPanel>
         <Border DockPanel.Dock="Left" Style="{StaticResource SegmentBox}" VerticalAlignment="Center" Margin="0,0,10,0">
           <StackPanel Orientation="Horizontal">
@@ -103,7 +105,7 @@
     </ScrollViewer>
 
     <!-- Footer -->
-    <Border Grid.Row="3" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="16,0">
+    <Border Grid.Row="3" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Frame}" BorderThickness="0,1,0,0" Padding="16,0">
       <DockPanel>
         <Button x:Name="ClearButton" DockPanel.Dock="Right" Style="{StaticResource QuietButton}" Content="{local:T hist.clear}"
                 Click="Clear_Click" VerticalAlignment="Center"/>

@@ -55,6 +55,7 @@ public partial class SendWindow : Window
             if (e.Data.GetData(DataFormats.FileDrop) is string[] paths)
                 foreach (var p in paths) if (!A.Model.Files.Contains(p)) A.Model.Files.Add(p);
         };
+        RefreshThemeVisuals();
         Refresh();
     }
 
@@ -213,6 +214,12 @@ public partial class SendWindow : Window
             _defaultAuto.Reset();
         }
         RefreshDefaultAutoBanner();
+    }
+
+    public void RefreshThemeVisuals()
+    {
+        SendAirMark.Visibility = Theme.Manga ? Visibility.Collapsed : Visibility.Visible;
+        Radar.RefreshThemeVisuals();
     }
 
     void OnChanged(object? s, NotifyCollectionChangedEventArgs e) => Refresh();

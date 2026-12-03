@@ -232,13 +232,21 @@ public partial class SettingsWindow : Window
     void TrustedAdd_Click(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu { PlacementTarget = TrustedAdd, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        if (TryFindResource("WinContextMenu") is Style menuStyle) menu.Style = menuStyle;
+        var itemStyle = TryFindResource("WinMenuItem") as Style;
         foreach (var key in A.Settings.RecentSenders.Where(k => !_trusted.Contains(k)))
         {
             var item = new MenuItem { Header = key.Replace("|", " · ") };
+            if (itemStyle is not null) item.Style = itemStyle;
             item.Click += (_, _) => { _trusted.Add(key); ShowTrusted(); };
             menu.Items.Add(item);
         }
-        if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = L.T("set.trustedAddNone"), IsEnabled = false });
+        if (menu.Items.Count == 0)
+        {
+            var empty = new MenuItem { Header = L.T("set.trustedAddNone"), IsEnabled = false };
+            if (itemStyle is not null) empty.Style = itemStyle;
+            menu.Items.Add(empty);
+        }
         menu.IsOpen = true;
     }
 
@@ -874,6 +882,13 @@ public partial class SettingsWindow : Window
         if (e.WidthChanged) RenderRelayFlow();
     }
 
+    /// <summary>Refreshes theme-dependent dynamic visuals (relay flow canvas and card badge) after live theme switch.</summary>
+    public void RefreshThemeVisuals()
+    {
+        RenderRelayFlow();
+        ShowCard(A.Service.Last);
+    }
+
     /// <summary>
     /// The rules as a picture: each source on the left, this PC in the middle,
     /// each destination on the right, with an arrow for every rule; a rule
@@ -886,14 +901,18 @@ public partial class SettingsWindow : Window
         canvas.Children.Clear();
         var width = canvas.ActualWidth;
         if (width < 200) return;
+        var manga = Theme.Manga;
         var accent = (Brush)FindResource("Accent");
         var dim = (Brush)FindResource("TextSecondary");
-        var border = (Brush)FindResource("Border");
-        var card = (Brush)FindResource("Card");
+        var border = (Brush)FindResource(manga ? "Frame" : "Border");
+        var card = (Brush)FindResource(manga ? "DialogSurface" : "Card");
+        var line = (Thickness)FindResource("SkinLine");
         var settings = PreviewSettings();
         /* One colour per destination: its box and every arrow into it, so a rule can be followed through the PC. */
-        /* Theme accent first, then fixed hues that read on light and dark (the theme's other colours are grey unless "colourful"). */
-        Brush[] palette = [accent, Hue(0x2E, 0x9E, 0x5B), Hue(0xD0, 0x80, 0x10), Hue(0x8E, 0x5B, 0xD6)];
+        /* Manga themes stay within their ink / comic semantic palette; Fluent uses accent plus fixed readable hues. */
+        Brush[] palette = manga
+            ? [accent, (Brush)FindResource("Sending"), (Brush)FindResource("Success"), (Brush)FindResource("Asking")]
+            : [accent, Hue(0x2E, 0x9E, 0x5B), Hue(0xD0, 0x80, 0x10), Hue(0x8E, 0x5B, 0xD6)];
         static Brush Hue(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }
 
         var sources = new List<RelayEnd>();
@@ -939,11 +958,12 @@ public partial class SettingsWindow : Window
         {
             var b = new Border
             {
-                Width = colW, Height = boxH, CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(edge is null ? 1 : 1.5),
+                Width = colW, Height = boxH, CornerRadius = new CornerRadius(7),
+                BorderThickness = edge is null ? line : new Thickness(Math.Max(1.5, line.Left)),
                 BorderBrush = edge ?? border, Background = card, Padding = new Thickness(8, 2, 8, 2),
             };
             var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            sp.Children.Add(new TextBlock { Text = e.Name, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis });
+            sp.Children.Add(new TextBlock { Text = e.Name, FontSize = 12, FontWeight = manga ? FontWeights.SemiBold : FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis });
             sp.Children.Add(new TextBlock { Text = RelayEnd.ProtocolLabel(e.Protocol), FontSize = 10, Foreground = dim });
             b.Child = sp;
             Canvas.SetLeft(b, x);
@@ -971,9 +991,10 @@ public partial class SettingsWindow : Window
         for (int i = 0; i < targets.Count; i++) Box(targets[i], width - colW, RowY(i, targets.Count), palette[i % palette.Length]);
         var pc = new Border
         {
-            Width = pcW, Height = 44, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
-            BorderBrush = (Brush)FindResource("BorderStrong"), Background = card,
-            Child = new TextBlock { Text = "nekodrop", FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            Width = pcW, Height = 44, CornerRadius = new CornerRadius(8),
+            BorderThickness = manga ? (Thickness)FindResource("SkinCardBorder") : new Thickness(1),
+            BorderBrush = (Brush)FindResource(manga ? "Frame" : "BorderStrong"), Background = card,
+            Child = new TextBlock { Text = "nekodrop", FontSize = 12, FontWeight = manga ? FontWeights.SemiBold : FontWeights.Normal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
         };
         Canvas.SetLeft(pc, pcX);
         Canvas.SetTop(pc, midY - 22);

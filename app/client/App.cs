@@ -618,7 +618,9 @@ public sealed class App : Application
     {
         var lang = Array.IndexOf(_startArgs, "--lang");
         if (lang >= 0 && lang + 1 < _startArgs.Length) L.Use(_startArgs[lang + 1]);
-        _theme = Theme.Build(Settings.Accent, _startArgs.Contains("--dark") ? true : _startArgs.Contains("--light") ? false : null,
+        var accentIdx = Array.IndexOf(_startArgs, "--accent");
+        var accent = accentIdx >= 0 && accentIdx + 1 < _startArgs.Length ? _startArgs[accentIdx + 1] : Settings.Accent;
+        _theme = Theme.Build(accent, _startArgs.Contains("--dark") ? true : _startArgs.Contains("--light") ? false : null,
                              _startArgs.Contains("--colourful"));
         Resources.MergedDictionaries.Add(_theme);
         EnsureStyles();
@@ -679,6 +681,7 @@ public sealed class App : Application
             ("drag-float-staged", () => DragFloatWindow.ForSnapshot("staged"), 0),
             ("drag-float-pinned", () => DragFloatWindow.ForSnapshot("staged-pinned"), 0),
             ("warning", () => new WarningWindow(L.T("send.folderTitle"), L.F("send.folderLead", "规则"), L.T("send.unsupportedType")), 0),
+            ("appleid", () => new AppleIdWindow(), 0),
             ("main", () => Main("ready"), 1000),
             ("main-list", () => { Settings.DeviceView = "list"; return Main("ready"); }, 1000),
             ("settings-general", () => new SettingsWindow("general"), 0),
@@ -705,7 +708,7 @@ public sealed class App : Application
                 var phone = new RelayEnd(RelayEnd.Mta, "OnePlus 12", "OnePlus 12");
                 Settings.RelayRules = Relay.Save([new RelayRule(iphone, phone), new RelayRule(ipad, phone), new RelayRule(phone, iphone)]);
                 return new SettingsWindow("mta");
-            }, 0),
+            }, 1250),
             ("settings-mta-empty", () =>
             {
                 Settings.MtaOn = true;
@@ -760,11 +763,11 @@ public sealed class App : Application
             // The background, then the content as laid out (a VisualBrush would stretch
             // it to the picture when the layout is taller than the window).
             var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)width, (int)height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
-            if (w is not TrayMenu && w is not DragFloatWindow)
+            if (w is not TrayMenu && w is not DragFloatWindow && w is not WarningWindow)
             {
                 var back = new System.Windows.Media.DrawingVisual();
                 using (var dc = back.RenderOpen())
-                    dc.DrawRectangle((System.Windows.Media.Brush)Resources["MicaSolid"], null, new Rect(0, 0, width, height));
+                    dc.DrawRectangle((System.Windows.Media.Brush)Resources[Theme.Manga ? "Window" : "MicaSolid"], null, new Rect(0, 0, width, height));
                 bmp.Render(back);
             }
             bmp.Render(root);
@@ -1089,6 +1092,19 @@ public sealed class App : Application
         _theme = fresh;
         EnsureStyles();
         _dragFloat?.RefreshThemeVisuals();
+        foreach (Window w in Current.Windows)
+        {
+            Native.SyncBackdrop(w);
+            switch (w)
+            {
+                case MainWindow mw: mw.RefreshThemeVisuals(); break;
+                case SendWindow sw: sw.RefreshThemeVisuals(); break;
+                case SettingsWindow set: set.RefreshThemeVisuals(); break;
+                case WifiWindow wifi: wifi.RefreshThemeVisuals(); break;
+                case TrayMenu tm: tm.RefreshThemeVisuals(); break;
+                case WarningWindow ww: ww.RefreshThemeVisuals(); break;
+            }
+        }
     }
 
     /// <summary>After the language setting changes: menus, Explorer verb and open windows follow.</summary>

@@ -9,12 +9,22 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework">
 
-  <!-- A card: paper with an ink outline -->
+  <!-- A card: paper with an ink outline and a crisp 2 px solid bottom ink step -->
   <Style x:Key="WinCard" TargetType="Border">
     <Setter Property="Background" Value="{DynamicResource Card}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource Frame}"/>
-    <Setter Property="BorderThickness" Value="{DynamicResource SkinLine}"/>
+    <Setter Property="BorderThickness" Value="{DynamicResource SkinCardBorder}"/>
     <Setter Property="CornerRadius" Value="10"/>
+  </Style>
+  <!-- Request bubble on the radar: comic panel outline + bottom ink step, zero blurry shadow -->
+  <Style x:Key="AskBubble" TargetType="Border">
+    <Setter Property="Width" Value="140"/>
+    <Setter Property="Height" Value="70"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding" Value="8,7"/>
+    <Setter Property="Background" Value="{DynamicResource DialogSurface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Frame}"/>
+    <Setter Property="BorderThickness" Value="{DynamicResource SkinCardBorder}"/>
   </Style>
   <Style x:Key="Rule" TargetType="Border">
     <Setter Property="Height" Value="1"/>
@@ -78,6 +88,36 @@
               <Setter TargetName="step" Property="Opacity" Value="0.25"/>
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="focus" Property="Visibility" Value="Visible"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Title bar icon buttons: visible warm/grey hover fill + crisp ink outline -->
+  <Style x:Key="TitleButton" TargetType="Button">
+    <Setter Property="Width" Value="28"/>
+    <Setter Property="Height" Value="28"/>
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="b" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="b" Property="Background" Value="{DynamicResource CardHover}"/>
+              <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Frame}"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.82"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+              <Setter TargetName="b" Property="BorderThickness" Value="1.5"/>
+            </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -200,6 +240,58 @@
     <Setter Property="Padding" Value="2"/>
   </Style>
 
+  <!-- Mode cards (network / Apple ID receive choices): comic panel outline + bottom ink step when selected -->
+  <Style x:Key="ModeCard" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Margin" Value="0,8,0,0"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Grid Margin="0,0,0,2">
+            <Border x:Name="step" CornerRadius="9" Background="{DynamicResource Frame}" Visibility="Collapsed" IsHitTestVisible="False">
+              <Border.RenderTransform><TranslateTransform Y="2"/></Border.RenderTransform>
+            </Border>
+            <Border x:Name="b" CornerRadius="9" BorderThickness="{DynamicResource SkinLine}" BorderBrush="{DynamicResource Frame}"
+                    Background="{DynamicResource DialogSurface}" Padding="10">
+              <DockPanel>
+                <Grid DockPanel.Dock="Left" Width="14" Height="14" Margin="0,2,10,0" VerticalAlignment="Top">
+                  <Ellipse x:Name="ring" Stroke="{DynamicResource Frame}" StrokeThickness="1.5" Fill="{DynamicResource DialogSurface}"/>
+                  <Ellipse x:Name="dot" Width="6" Height="6" Fill="{DynamicResource Accent}" Visibility="Hidden"/>
+                </Grid>
+                <StackPanel>
+                  <TextBlock Text="{TemplateBinding Content}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                  <TextBlock Text="{TemplateBinding Tag}" FontSize="12" Foreground="{DynamicResource Text2}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="step" Property="Visibility" Value="Visible"/>
+              <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Frame}"/>
+              <Setter TargetName="b" Property="Background" Value="{DynamicResource AccentSubtle}"/>
+              <Setter TargetName="ring" Property="Stroke" Value="{DynamicResource Accent}"/>
+              <Setter TargetName="dot" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="b" Property="Background" Value="{DynamicResource CardHover}"/>
+            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsChecked" Value="True"/>
+                <Condition Property="IsMouseOver" Value="True"/>
+              </MultiTrigger.Conditions>
+              <Setter TargetName="b" Property="Background" Value="{DynamicResource AccentSubtle}"/>
+            </MultiTrigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- Text boxes: white with an ink outline -->
   <Style x:Key="WinTextBox" TargetType="TextBox">
     <Setter Property="Foreground" Value="{DynamicResource Text}"/>
@@ -245,6 +337,80 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <!-- Combo boxes: white paper with ink outline and a 3 px bottom ink step on the drop-down -->
+  <Style x:Key="WinComboItem" TargetType="ComboBoxItem">
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Padding" Value="10,6"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ComboBoxItem">
+          <Border x:Name="b" CornerRadius="6" Margin="4,1" Padding="{TemplateBinding Padding}"
+                  Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsHighlighted" Value="True">
+              <Setter TargetName="b" Property="Background" Value="{DynamicResource CardHover}"/>
+              <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Frame}"/>
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="b" Property="Background" Value="{DynamicResource AccentSubtle}"/>
+              <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Frame}"/>
+              <Setter Property="FontWeight" Value="SemiBold"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="WinCombo" TargetType="ComboBox">
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="ItemContainerStyle" Value="{DynamicResource WinComboItem}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ComboBox">
+          <Grid>
+            <ToggleButton x:Name="toggle" Focusable="False" ClickMode="Press"
+                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+              <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                  <Border x:Name="b" CornerRadius="7" BorderThickness="{DynamicResource SkinLine}" BorderBrush="{DynamicResource Frame}"
+                          Background="{DynamicResource DialogSurface}"/>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource CardHover}"/></Trigger>
+                    <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </ToggleButton.Template>
+            </ToggleButton>
+            <DockPanel IsHitTestVisible="False" Margin="10,6,10,6">
+              <TextBlock DockPanel.Dock="Right" FontFamily="{DynamicResource IconFont}" Text="&#xE70D;" FontSize="10"
+                         VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{DynamicResource Text}"/>
+              <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+            </DockPanel>
+            <Popup IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+              <Grid Margin="0,4,0,3" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+                <Border CornerRadius="10" Background="{DynamicResource Frame}" IsHitTestVisible="False">
+                  <Border.RenderTransform><TranslateTransform Y="3"/></Border.RenderTransform>
+                </Border>
+                <Border CornerRadius="10" BorderThickness="{DynamicResource SkinLine}" BorderBrush="{DynamicResource Frame}"
+                        Background="{DynamicResource DialogSurface}" Padding="0,4">
+                  <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                    <ItemsPresenter/>
+                  </ScrollViewer>
+                </Border>
+              </Grid>
+            </Popup>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- Manga context menu: solid ink outline with 3 px bottom ink step -->
   <Style x:Key="WinContextMenu" TargetType="ContextMenu">
     <Setter Property="HasDropShadow" Value="False"/>
