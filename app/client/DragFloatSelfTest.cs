@@ -36,7 +36,10 @@ static class DragFloatSelfTest
         Check(DragWatcher.IsSuppressedNotificationState(2), "QUNS_BUSY suppressed");
         Check(DragWatcher.IsSuppressedNotificationState(3), "QUNS_RUNNING_D3D_FULL_SCREEN suppressed");
         Check(DragWatcher.IsSuppressedNotificationState(4), "QUNS_PRESENTATION_MODE suppressed");
-        Check(DragWatcher.IsSuppressedNotificationState(6), "QUNS_APP suppressed");
+        Check(DragWatcher.IsSuppressedNotificationState(7), "QUNS_APP suppressed");
+        Check(!DragWatcher.IsSuppressedNotificationState(6), "QUNS_QUIET_TIME allowed");
+        Check(DragWatcher.IsShellWindowClass("Progman") && DragWatcher.IsShellWindowClass("WorkerW"), "desktop foreground recognized");
+        Check(!DragWatcher.IsShellWindowClass("Chrome_WidgetWin_1"), "app foreground not treated as desktop");
         Check(!DragWatcher.IsSuppressedNotificationState(5), "QUNS_ACCEPTS_NOTIFICATIONS allowed");
         Check(!DragWatcher.IsSuppressedNotificationState(1), "QUNS_NOT_PRESENT allowed");
 

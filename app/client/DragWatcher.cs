@@ -87,6 +87,8 @@ public sealed class DragWatcher : IDisposable
     System.Drawing.Point _candidateOrigin;
     uint _candidateThread;
     long _candidateAt;
+    long _suppressLoggedAt = long.MinValue / 2;
+    long _movingAt;
 
     /// <summary>Raised on the UI thread when an external file/OLE drag starts.</summary>
     public event Action? DragStarted;
@@ -120,6 +122,7 @@ public sealed class DragWatcher : IDisposable
         {
             case EVENT_SYSTEM_MOVESIZESTART:
                 _movingWindow = true;
+                _movingAt = Environment.TickCount64;
                 CancelPending();
                 break;
 
@@ -128,19 +131,19 @@ public sealed class DragWatcher : IDisposable
                 break;
 
             case EVENT_OBJECT_SHOW:
-                if (idObject != OBJID_WINDOW || hwnd == IntPtr.Zero || _movingWindow || _active) return;
+                if (idObject != OBJID_WINDOW || hwnd == IntPtr.Zero || MovingWindow() || _active) return;
                 if (!Native.AnyDragButtonDown()) return;
                 if (IsDragImageClass(ClassNameOf(hwnd)) && !IsSuppressed())
                     ActivateDrag();
                 break;
 
             case EVENT_SYSTEM_DRAGDROPSTART:
-                if (_movingWindow || _active || !Native.AnyDragButtonDown() || IsSuppressed()) return;
+                if (MovingWindow() || _active || !Native.AnyDragButtonDown() || IsSuppressed()) return;
                 ActivateDrag();
                 break;
 
             case EVENT_SYSTEM_CAPTURESTART:
-                if (_movingWindow || _active || !Native.AnyDragButtonDown() || IsSuppressed()) return;
+                if (MovingWindow() || _active || !Native.AnyDragButtonDown() || IsSuppressed()) return;
                 if (HasVisibleSysDragImage())
                 {
                     ActivateDrag();
@@ -156,6 +159,13 @@ public sealed class DragWatcher : IDisposable
                     CancelPending();
                 break;
         }
+    }
+
+    // A move/size loop whose end event never arrived must not block drags for good.
+    bool MovingWindow()
+    {
+        if (_movingWindow && Environment.TickCount64 - _movingAt > 30_000) _movingWindow = false;
+        return _movingWindow;
     }
 
     void BeginCandidate(uint thread)
@@ -198,7 +208,7 @@ public sealed class DragWatcher : IDisposable
             return;
         }
 
-        if (_movingWindow || IsSuppressed())
+        if (MovingWindow() || IsSuppressed())
         {
             CancelPending();
             return;
@@ -229,8 +239,16 @@ public sealed class DragWatcher : IDisposable
         try
         {
             if (_shouldSuppress()) return true;
-            if (SHQueryUserNotificationState(out var state) == 0 && IsSuppressedNotificationState(state))
+            if (SHQueryUserNotificationState(out var state) == 0 && IsSuppressedNotificationState(state)
+                && !(state == 2 && IsShellWindowClass(ClassNameOf(GetForegroundWindow()))))
+            {
+                if (Environment.TickCount64 - _suppressLoggedAt > 10_000)
+                {
+                    _suppressLoggedAt = Environment.TickCount64;
+                    _log?.Invoke($"drag-watch: not shown, Windows reports a full-screen state ({state})");
+                }
                 return true;
+            }
         }
         catch (Exception e)
         {
@@ -278,9 +296,14 @@ public sealed class DragWatcher : IDisposable
         name is "CLIPBRDWNDCLASS" or "OleMainThreadWndClass";
 
     // Suppress during full-screen games (QUNS_RUNNING_D3D_FULL_SCREEN=3), presentation mode (4),
-    // busy full-screen (2), or full-screen Store apps (6).
+    // busy full-screen (2), or full-screen Store apps (QUNS_APP=7). Quiet time (6) is not full-screen.
     internal static bool IsSuppressedNotificationState(int state) =>
-        state is 2 or 3 or 4 or 6;
+        state is 2 or 3 or 4 or 7;
+
+    // Windows reports QUNS_BUSY (2) while the desktop itself is in the foreground, because the
+    // desktop window covers the screen: dragging a desktop icon must still show the window.
+    internal static bool IsShellWindowClass(string name) =>
+        name is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
 
     public void Dispose()
     {

@@ -1,13 +1,14 @@
 # Changelog / 更新日志
 
 > Release channels / 发布通道：
-> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v2.6.0`**（首个稳定基线为 `v0.1.22`）。
+> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v2.6.5`**（首个稳定基线为 `v0.1.22`）。
 > - **Hourly（每时预览版 / Pre-release）**：持续迭代的预览版（客户端默认也会收到；取消勾选「包括预览版」就只收稳定版）；GitHub Releases 仅滚动保留最新 4 个每时版 + 稳定版（最多 5 个 Release），历史 Git Tag 全部保留。
 
 ---
 
-## v2.6.5 (Preview / 预览版)
+## v2.6.5 (Stable / 稳定版)
 
+- **拖文件时悬浮窗不出来**（#260 的后续修复）：桌面在前台时（例如刚点过桌面上的文件），Windows 会报告「全屏忙碌」，nekodrop 把它当成全屏游戏，就不弹出悬浮窗；现在桌面在前台时照常弹出。同时修正了「安静时段」被误当成全屏、拖动窗口后偶尔一直不弹的问题。已在真机上验证。/ **The drop window did not appear when the desktop was in front** (follow-up to #260): Windows reports "busy" (as for a full-screen app) whenever the desktop has focus, so the window was suppressed. It now shows over the desktop; Quiet Hours is no longer treated as full screen, and a stuck window-move state can no longer hide it for good. Verified on hardware.
 - **拖到屏幕边上发送**（[#260](https://github.com/zheznanohana/nekodrop/pull/260)，感谢 @ZyphrZero）：从资源管理器拖文件、或从浏览器拖网页链接时，屏幕边缘会浮出一个小胶囊；拖上去可以直接发给某台设备，或者先放进暂存区，再选几台设备同时发。悬浮窗可以拖到任意位置并记住，也可以置顶。在「设置 → 常规」里可以关掉或换停靠的边（默认开启）。/ **Drag to the screen edge to send** ([#260](https://github.com/zheznanohana/nekodrop/pull/260), thanks @ZyphrZero): while you drag files from Explorer or a link from a browser, a small capsule appears at the screen edge. Drop on a device to send right away, or stage the items and send them to several devices at once. The window can be moved anywhere (the position is remembered) and pinned on top. Turn it off or choose its edge in Settings → General (on by default).
 - **默认发送设备**（#260）：在雷达或列表里右键设备即可设为默认（「设置 → 常规」里也能管理），资源管理器右键发送和全局快捷键会直接发给这些设备，不在线的最多等 12 秒，全部成功后窗口自动关闭。五种协议都支持。没设默认设备时行为不变。/ **Default send devices** (#260): right-click a device on the radar or list to make it a default (or manage them in Settings → General). Explorer's Send and the global shortcut then send straight to them, waiting up to 12 s for ones that are offline, and close when all succeed. Works for all five protocols; nothing changes until you pick one.
 - **漫画主题统一样式**（[#261](https://github.com/zheznanohana/nekodrop/pull/261)，感谢 @ZyphrZero）：墨色漫画和美漫主题下所有窗口、菜单和控件风格一致；Windows 11 上不再被 Mica 染成桌面壁纸的蓝色；修好了猫头图标右上角的缺口。/ **Consistent Manga themes** (#261, thanks @ZyphrZero): every window, menu and control follows the Ink and Comic themes, Windows 11 Mica no longer tints the paper blue, and the cat mark lost its notch.
