@@ -65,30 +65,35 @@ Other verified numbers: Realtek RTL8852CE ~**24.5 MB/s** (on demand); MediaTek M
 
 ## Supported Wi-Fi Cards
 
-Uses your laptop or desktop's built-in PCIe / CNVi Wi-Fi card — no external USB adapter needed. Cards are grouped into four support tiers based on real-hardware verification and maintenance:
+Uses your laptop or desktop's built-in PCIe / CNVi Wi-Fi card — no external USB adapter needed. Cards are ranked into five support tiers based on real-hardware verification and measured throughput:
 
-- **Stable**: Maintainer owns real hardware and regression-tests before major stable releases (two-way AirDrop, large files, and clean Wi-Fi hand-back).
-- **Community**: Verified on real hardware by community contributors for two-way AirDrop and clean hand-back (maintainer does not own this card; troubleshooting relies on diagnostic reports).
-- **Experimental**: Partially verified, not yet tested end-to-end with Apple devices, or has known caveats; keep one-click Wi-Fi restore handy and please share a diagnostic report.
-- **Unsupported**: No upstream firmware or open user-mode driver path.
+| Tier | Criteria |
+|---|---|
+| <img src="docs/badges/tier-diamond.png" alt="Diamond" height="24"> | Concurrent Wi-Fi + stable two-way AirDrop with measured throughput **≥ 20 MB/s in both directions** (with benchmark records) |
+| <img src="docs/badges/tier-platinum.png" alt="Platinum" height="24"> | Concurrent Wi-Fi + stable two-way AirDrop and clean Wi-Fi hand-back to Windows |
+| <img src="docs/badges/tier-gold.png" alt="Gold" height="24"> | Stable two-way AirDrop in On-demand mode and clean Wi-Fi hand-back to Windows |
+| <img src="docs/badges/tier-silver.png" alt="Silver" height="24"> | Two-way AirDrop verified on real hardware, but with notable known caveats or single-machine initial testing only |
+| <img src="docs/badges/tier-bronze.png" alt="Bronze" height="24"> | Built-in driver compiles, or firmware / DMA bring-up verified, but end-to-end AirDrop with Apple devices is not yet tested |
+| <img src="docs/badges/tier-unsupported.png" alt="Unsupported" height="24"> | No upstream firmware or open user-mode driver path |
 
-| Vendor | Backend | Cards | Modes | Support Tier |
+| Vendor | Backend | Cards | Modes | Tier |
 |---|---|---|---|---|
-| **Intel** | `iwxradio` | AX201 (standard Qu/QuZ CNVi, e.g. `43F0`) | Concurrent Wi-Fi / On demand | **Stable** |
-| **Intel** | `iwxradio` | AX200 · AX210 · AX211 (standard) · AX203 (Arrow Lake) · AX411 / Killer AX1690 · 9560 · 9462 | Concurrent Wi-Fi / On demand | Community |
-| **Intel** | `iwxradio` | Rare AX201 SoF/HR2 variant ([notes](docs/AX201-SOF.md), `7AF0` + `SUBSYS_00748086`) | Concurrent Wi-Fi / On demand | Experimental (requires manual ch 149 20 MHz) |
-| **Intel** | `iwxradio` | AX211 (Meteor Lake CNVi, `8086:7E40`, Ma) | Concurrent Wi-Fi / On demand | Experimental (tested two-way on one card) |
-| **Intel** | `iwxradio` | BE200 (Wi-Fi 7, MLD, `8086:272B`) | On demand (Concurrent disabled for now) | Experimental (untested on real hardware) |
-| **Intel** | `iwxradio` | BE201 (Wi-Fi 7, CNVi, `8086:A840`) | Concurrent (experimental) / On demand | Experimental (tested two-way on one card) |
-| **MediaTek / AMD** | `mtradio` | MT7902 · MT7925 / AMD RZ717 | 5 GHz Concurrent Wi-Fi / On demand | Community |
-| **MediaTek / AMD** | `mtkradio` | MT7922 / AMD RZ616 | 5 GHz Concurrent Wi-Fi (exp.) / On demand | Experimental (two-way tested on demand) |
-| **MediaTek / AMD** | `mtkradio` | MT7921 / AMD RZ608 | On demand | Experimental (untested on real hardware) |
-| **Realtek** | `devourer` | RTL8852CE | On demand | Community |
-| **Realtek** | `devourer` | RTL8852BE (`10EC:B852` / `B85B`) | On demand | Experimental (FW/DMA verified, Apple AirDrop untested) |
-| **Realtek** | `rtw89radio` | [RTL8922AE (`10EC:8922`, Wi-Fi 7)](docs/RTL8922AE.md) | On demand only | Experimental (two-way AirDrop tested with an iPhone) |
-| Other | — | Qualcomm, Broadcom, Intel BE211, legacy Intel 9260 / 9560 (8th–9th gen), USB adapters | — | Unsupported |
+| **Intel** | `iwxradio` | AX201 (standard Qu/QuZ CNVi, e.g. `43F0`) · AX211 (standard) | Concurrent Wi-Fi / On demand | <img src="docs/badges/tier-diamond.png" alt="Diamond" height="24"> |
+| **Intel** | `iwxradio` | AX200 · AX210 · AX203 (Arrow Lake) · AX411 / Killer AX1690 · 9560 · 9462 | Concurrent Wi-Fi / On demand | <img src="docs/badges/tier-platinum.png" alt="Platinum" height="24"> |
+| **Intel** | `iwxradio` | Rare AX201 SoF/HR2 variant ([notes](docs/AX201-SOF.md), `7AF0` + `SUBSYS_00748086`) | Concurrent Wi-Fi / On demand | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>Requires manual ch 149 20 MHz</sub> |
+| **Intel** | `iwxradio` | AX211 (Meteor Lake CNVi, `8086:7E40`, Ma) | Concurrent Wi-Fi / On demand | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>Single-card test, slow off ch 149</sub> |
+| **Intel** | `iwxradio` | BE201 (Wi-Fi 7, CNVi, `8086:A840`) | Concurrent (experimental) / On demand | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>Concurrent RX stalls, FW reboot on rejoin</sub> |
+| **Intel** | `iwxradio` | BE200 (Wi-Fi 7, MLD, `8086:272B`) | On demand (Concurrent disabled for now) | <img src="docs/badges/tier-bronze.png" alt="Bronze" height="24"><br><sub>Untested on real hardware</sub> |
+| **MediaTek / AMD** | `mtradio` | MT7925 / AMD RZ717 | 5 GHz Concurrent Wi-Fi / On demand | <img src="docs/badges/tier-diamond.png" alt="Diamond" height="24"> |
+| **MediaTek / AMD** | `mtradio` | MT7902 | 5 GHz Concurrent Wi-Fi / On demand | <img src="docs/badges/tier-platinum.png" alt="Platinum" height="24"> |
+| **MediaTek / AMD** | `mtkradio` | MT7922 / AMD RZ616 | 5 GHz Concurrent Wi-Fi (exp.) / On demand | <img src="docs/badges/tier-gold.png" alt="Gold" height="24"> |
+| **MediaTek / AMD** | `mtkradio` | MT7921 / AMD RZ608 | On demand | <img src="docs/badges/tier-bronze.png" alt="Bronze" height="24"><br><sub>Untested on real hardware</sub> |
+| **Realtek** | `devourer` | RTL8852CE | On demand | <img src="docs/badges/tier-gold.png" alt="Gold" height="24"> |
+| **Realtek** | `rtw89radio` | [RTL8922AE (`10EC:8922`, Wi-Fi 7)](docs/RTL8922AE.md) | On demand only | <img src="docs/badges/tier-gold.png" alt="Gold" height="24"><br><sub>Measured 22–33 MB/s</sub> |
+| **Realtek** | `devourer` | RTL8852BE (`10EC:B852` / `B85B`) | On demand | <img src="docs/badges/tier-bronze.png" alt="Bronze" height="24"><br><sub>FW / DMA verified, Apple AirDrop untested</sub> |
+| Other | — | Qualcomm, Broadcom, Intel BE211, legacy Intel 9260 / 9560 (8th–9th gen), USB adapters | — | <img src="docs/badges/tier-unsupported.png" alt="Unsupported" height="24"> |
 
-> **Promotion & demotion:** **Experimental** cards are promoted to **Community** once verified with real-hardware diagnostic reports covering two-way AirDrop and clean Wi-Fi hand-back. If a community card hits a serious regression with no active maintainer, it may be demoted back to **Experimental**.
+> **Promotion & demotion:** Any card advances tiers (Bronze → Silver → Gold → Platinum → Diamond) once verified with real-hardware diagnostic reports and throughput measurements meeting that tier's criteria; cards with serious unmaintained regressions may be demoted.
 > Unlisted cards are not supported for AWDL. Full PCI IDs, firmware, and porting guide: **[Card compatibility](docs/COMPATIBILITY.md)** · **[Card status & porting a new card](docs/CARDS.md)**.
 
 ## Install & Restore
